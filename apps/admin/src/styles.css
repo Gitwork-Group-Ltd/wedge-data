@@ -320,10 +320,7 @@ dialog h2 { font-size: var(--text-h3); letter-spacing: 0.06em; padding-inline-en
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-3); }
   .rows { margin: 0 calc(-1 * var(--space-4)) calc(-1 * var(--space-4)); }
   .panel > .visually-hidden + .rows { margin-block-start: calc(-1 * var(--space-4)); }
-  .panel > .visually-hidden + .rows { margin-block-start: calc(-1 * var(--space-6)); }
-.panel > .visually-hidden + .rows li:first-child { border: 0; }
-.panel > .visually-hidden + .rows li:first-child > * { border-start-start-radius: var(--radius-lg); border-start-end-radius: var(--radius-lg); }
-.rows li > * { padding-inline: var(--space-4); }
+  .rows li > * { padding-inline: var(--space-4); }
   .bar { padding: var(--space-3) var(--space-4); inset-block-end: var(--space-2); }
   .bar p { flex-basis: 100%; }
   .bar button { flex: 1; }
