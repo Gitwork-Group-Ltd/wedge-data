@@ -1,7 +1,7 @@
 /** The AI's standing job, with a scripted model. Every place here is made up. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { D1Adapter } from "../src/lib/db.js";
-import { sortModels, organise, sortVenues } from "../src/services/organise.js";
+import { canBelong, checkedKind, sortModels, organise, sortVenues } from "../src/services/organise.js";
 import { harness, post, REVIEWER, VIEWER, type Harness } from "./helpers.js";
 
 describe("the AI keeps things sorted", () => {
@@ -24,6 +24,24 @@ describe("the AI keeps things sorted", () => {
     expect(prompts[0]).toContain('2. "Fictional Heath Pro Shop", GB. Nearby: a) "Fictional Heath Golf Club"');
     expect(await rows()).toEqual([{ venue_id: "v1", kind: "course", part_of: null }, { venue_id: "v2", kind: "shop_or_lessons", part_of: "v1" }, { venue_id: "v3", kind: "indoor", part_of: null }]);
     expect(await sortVenues(h.env, db)).toBe(0); expect(prompts).toHaveLength(1);
+  });
+
+  it("overrules the AI when the name is plain, and won't back a guess", () => {
+    expect(checkedKind("Fictional Park Golf Club", "shop_or_lessons")).toBe("course");
+    expect(checkedKind("Invented Bottom Pitch & Putt", "mini_golf")).toBe("course");
+    expect(checkedKind("Fictional Golf Club Games Room", "other")).toBe("other");
+    expect(checkedKind("Imaginary Golf Centre", "range")).toBe("unsure");
+    expect(checkedKind("Imaginary Golf Centre and Driving Range", "range")).toBe("range");
+    expect(checkedKind("Eclipse Imaginary Golf", "indoor")).toBe("unsure");
+  });
+
+  it("only lets a place belong to a course, and a course only to one that shares its name", () => {
+    const club = (name: string) => ({ name, kind: "course" as const });
+    expect(canBelong(club("Fictional Town Golf Club"), { name: "H B Golf Management Ltd." })).toBe(false);
+    expect(canBelong(club("Fictional Town Golf Club"), { name: "Invented Heights Golf Course" })).toBe(false);
+    expect(canBelong(club("Fictional Heath Short Course"), { name: "Fictional Heath Golf Club" })).toBe(true);
+    expect(canBelong({ name: "A Coach Golf", kind: "shop_or_lessons" }, { name: "Fictional Heath Golf Club" })).toBe(true);
+    expect(canBelong({ name: "Invented Golf Centre", kind: "unsure" }, { name: "Fictional Heath Golf Club" })).toBe(false);
   });
 
   it("only suggests: the API says nothing until a person accepts", async () => {

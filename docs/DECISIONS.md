@@ -110,3 +110,4 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - Yards on the Courses list is the longest course from its longest tees, on golfapi.io's card. It's shown only to people who sign in, like the rest of that data, and isn't in `/v1`.
 - The AI puts equipment models into ranges from their names. A range is kept only if its words are in the model's name, and it isn't published.
 - The AI sums up three notes a run instead of one. On its first evening it used about 600 of its 9,000 daily neurons, so the timer was the limit, not the allowance.
+- The AI sorting a venue is overruled when its name is plain: a "Golf Club" is a course, and a "Golf Centre" is unsure unless the name says range. A place can only belong to a course, and one course to another only if they share a name.

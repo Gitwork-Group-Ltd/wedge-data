@@ -7,6 +7,7 @@ import type { Env } from "../env.js";
 import { D1Adapter, type SqlDb } from "../lib/db.js";
 import { badRequest, notFound } from "../lib/errors.js";
 import { nowIso } from "../lib/ids.js";
+import { normaliseName } from "../lib/normalise.js";
 import { AuditRepo } from "../repo/audit.js";
 import { aiLimit, aiReady, aiUsed, askAi } from "./ai.js";
 import { notForAi, unsupported } from "./ask.js";
@@ -26,6 +27,28 @@ const SORT = {
   type: "object", required: ["venues"],
   properties: { venues: { type: "array", items: { type: "object", required: ["n", "kind"], properties: { n: { type: "integer" }, kind: { type: "string", enum: [...KINDS] }, part_of: { type: "string", description: "The letter of a nearby place, or empty" } } } } },
 };
+
+const COURSE = /\b(golf (club|course|links|resort)|country club|links|pitch (and|&|n) putt|par[ -]?3|municipal golf)\b/i;
+/** Words that mean the name is about something at a club, not the club. */
+const BESIDE = /\b(shop|store|rooms?|restaurant|bar|caf[eé]|range|simulators?|indoor|virtual|society|academy|lessons|coaching|fitting|repairs?|mini|crazy|adventure|disc|foot ?golf|management|ltd|limited|events?|tours?|travel|museum|gym)\b/i;
+/** What a name has to say before we call it one of these. */
+const SAYS: Partial<Record<Kind, RegExp>> = {
+  range: /range|practice|toptracer|topgolf|top golf/i, mini_golf: /mini|crazy|adventure|foot ?golf|disc|frisbee|putt/i, indoor: /indoor|sim|virtual|swing|trackman|lounge|studio|\bbays?\b/i,
+};
+/** A name that's plain about being a golf club or course. */
+export const plainCourse = (name: string) => COURSE.test(name) && !BESIDE.test(name);
+/** The AI's answer, unless the name itself says otherwise. A guess the name doesn't back up is "unsure". */
+export const checkedKind = (name: string, said: Kind): Kind => (plainCourse(name) ? "course" : SAYS[said] && !SAYS[said]!.test(name) ? "unsure" : said);
+
+const COMMON = new Set("the and of at golf club course country centre center park links ltd limited academy resort hotel range shop driving pro new old north south east west upper lower st saint par three".split(" "));
+const telling = (name: string) => new Set(normaliseName(name).split(" ").filter((w) => w.length > 2 && !COMMON.has(w)));
+/** Whether one place can belong to another. The main one has to be a course, and a course only belongs to one that shares its name. */
+export function canBelong(part: { name: string; kind: Kind }, main: { name: string; kind?: Kind }): boolean {
+  if (!plainCourse(main.name) && main.kind !== "course") return false;
+  if (part.kind === "shop_or_lessons" || part.kind === "other" || part.kind === "indoor") return true;
+  const words = telling(main.name);
+  return [...telling(part.name)].some((w) => words.has(w));
+}
 
 /** Sorts the next few venues. Goes through them once, in the order they arrived, so nothing is read twice. */
 export async function sortVenues(env: Env, db: SqlDb): Promise<number> {
@@ -71,7 +94,11 @@ ${list.join("\n")}`, SORT);
   for (const a of Array.isArray(said?.venues) ? said.venues : []) {
     const v = rows[Number(a?.n) - 1];
     if (!v || !KINDS.includes(a.kind as Kind)) continue;
-    sorts.set(v.id, { kind: a.kind as Kind, part_of: near.get(v.id)!["abcd".indexOf(String(a.part_of || "-").toLowerCase())]?.id ?? null });
+    sorts.set(v.id, { kind: checkedKind(v.name!, a.kind as Kind), part_of: near.get(v.id)!["abcd".indexOf(String(a.part_of || "-").toLowerCase())]?.id ?? null });
+  }
+  for (const [id, s] of sorts) {
+    const main = near.get(id)!.find((x) => x.id === s.part_of);
+    if (main && !canBelong({ name: rows.find((v) => v.id === id)!.name!, kind: s.kind }, { name: main.name, kind: sorts.get(main.id)?.kind })) s.part_of = null;
   }
   // Two places can't each be part of the other: the one we've held longest is the main one. And a part never has parts of its own.
   for (const [id, s] of sorts) if (s.part_of && s.part_of > id && sorts.get(s.part_of)?.part_of === id) s.part_of = null;
