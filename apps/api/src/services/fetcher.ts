@@ -106,7 +106,7 @@ async function robotsFor(db: SqlDb, url: string): Promise<string | null> {
 
 export async function fetchFor(env: Env, db: SqlDb, i: IntegrationRow, target: string): Promise<Fetched> {
   let url = checkUrl(target);
-  const headers: Record<string, string> = { accept: i.kind === "api" ? "application/json" : i.kind === "rss" ? "application/rss+xml, application/atom+xml, application/xml, text/html" : "text/html" };
+  const headers: Record<string, string> = { accept: i.kind === "api" ? "application/json, application/geo+json, text/csv;q=0.9, */*;q=0.5" : i.kind === "rss" ? "application/rss+xml, application/atom+xml, application/xml, text/html" : "text/html" };
   const crawl = i.kind !== "api";
   if (i.auth_type !== "none") {
     const secret = secretFor(env, i.secret_name);

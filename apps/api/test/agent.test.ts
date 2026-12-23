@@ -235,6 +235,8 @@ describe("MCP, for Hermes", () => {
     expect(r).toMatchObject({ isError: true });
     expect((await rpc("tools/call", { name: "publish", arguments: {} })).body.error.code).toBe(-32602);
     expect((await h.fetch("/mcp", post({ jsonrpc: "2.0", id: 1, method: "tools/list" }))).status).toBe(401);
-    expect((await h.fetch("/mcp", { ...post({}), token: h.tokens.read_api })).status).toBe(403);
+    // A read key gets its own lookup tools here (see connect.test.ts) and none of the agent's.
+    expect((await h.json("/mcp", { ...post({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "next_page" } }), token: h.tokens.read_api })).body.error.message).toBe("Unknown tool");
+    expect((await h.fetch("/mcp", { ...post({}), token: h.tokens.pipeline })).status).toBe(403);
   });
 });

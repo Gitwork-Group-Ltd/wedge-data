@@ -1,4 +1,5 @@
 /** What an integration may do, testing one, and collecting from it. */
+import { applyMapping, readBody, type Mapping } from "@hub/schema";
 import type { Env } from "../env.js";
 import type { SqlDb } from "../lib/db.js";
 import { badRequest, conflict, forbidden, notFound } from "../lib/errors.js";
@@ -8,9 +9,10 @@ import { IntegrationsRepo, type IntegrationRow } from "../repo/integrations.js";
 import { SourcesRepo, type SourceRow } from "../repo/sources.js";
 import { checkUrl, fetchFor } from "./fetcher.js";
 import { assertSourceUsable } from "./guard.js";
+import { runStep } from "./mapped.js";
 
 /** What the source's terms allow this integration to do. Fails closed. */
-export function assertIntegrationAllowed(i: Pick<IntegrationRow, "purpose" | "kind">, source: SourceRow | null): SourceRow {
+export function assertIntegrationAllowed(i: Pick<IntegrationRow, "purpose" | "kind" | "mapping_json">, source: SourceRow | null): SourceRow {
   if (!source) throw notFound("Source is not in the registry");
   // Compare-only: nothing is stored, so storage rights aren't needed. The terms must still be reviewed.
   if (i.purpose === "compare") {
@@ -18,8 +20,9 @@ export function assertIntegrationAllowed(i: Pick<IntegrationRow, "purpose" | "ki
     return source;
   }
   assertSourceUsable(source, "store");
-  // Everything we fetch is read by the AI agent, so the terms have to allow that too.
-  if (i.kind !== "push") assertSourceUsable(source, "ai");
+  // A mapped import never goes near the AI agent. Everything else we fetch does, so the terms have to allow it.
+  if (i.mapping_json) assertSourceUsable(source, "publish");
+  else if (i.kind !== "push") assertSourceUsable(source, "ai");
   return source;
 }
 
@@ -48,6 +51,13 @@ export async function testConnection(env: Env, db: SqlDb, i: IntegrationRow): Pr
     const p = readHtml(r.text, r.url);
     if (p.text.length < 40) return { ok: false, detail: "The page has no readable text. It may be built with JavaScript.", found: [] };
     return { ok: true, detail: `Page read, ${p.text.length.toLocaleString("en-GB")} characters and ${p.links.length} links`, found: p.title ? [p.title] : [] };
+  }
+  if (i.mapping_json) {
+    const read = r.cut ? null : readBody(r.text, r.type);
+    if (!read) return { ok: false, detail: r.cut ? "The answer is too big to read in one go. Ask for fewer at a time." : `Answered (${r.status}), but not with data the hub can read`, found: [] };
+    const { rows, skipped, total } = applyMapping(read.body, JSON.parse(i.mapping_json) as Mapping);
+    const why = [...new Set(skipped.map((s) => s.why))].join(", ");
+    return { ok: rows.length > 0, detail: `${rows.length} of ${total} records on the first page can be used${why ? ` (others have ${why})` : ""}`, found: rows.slice(0, 5).map((x) => String(x.values.name)) };
   }
   if (r.cut) return { ok: true, detail: `Connected (${r.status}). The answer is too big to read whole, so narrow it with the address`, found: [] };
   try {
@@ -82,6 +92,9 @@ export interface RunResult {
   ok: boolean;
   queued: number;
   detail: string;
+  /** Another page is waiting, so call again. */
+  more?: boolean;
+  import_id?: string;
 }
 
 /** Looks for something new. A feed queues entries not seen before; a page or API is queued to be read again. */
@@ -89,6 +102,7 @@ export async function collect(env: Env, db: SqlDb, i: IntegrationRow): Promise<R
   if (!i.enabled) throw conflict("switched_off", "Switch it on first");
   if (i.kind === "push" || i.purpose === "compare" || !i.url) throw badRequest("invalid_field", "There is nothing to collect from this one");
   assertIntegrationAllowed(i, await new SourcesRepo(db).get(i.source_id));
+  if (i.mapping_json) return runStep(env, db, i, JSON.parse(i.mapping_json) as Mapping);
   let result: RunResult;
   if (i.kind === "rss") {
     const r = await fetchFor(env, db, i, i.url);
@@ -113,7 +127,12 @@ export async function collect(env: Env, db: SqlDb, i: IntegrationRow): Promise<R
 export async function collectDue(env: Env, db: SqlDb): Promise<void> {
   for (const i of await new IntegrationsRepo(db).due(4)) {
     try {
-      await collect(env, db, i);
+      let r = await collect(env, db, i);
+      // A long list gets a few pages each time round, leaving the usual gap between requests. The rest waits for the next run.
+      for (let n = 0; r.more && r.ok && n < 4; n++) {
+        await new Promise((f) => setTimeout(f, Number(env.SITE_GAP_MS ?? 5000) + 100));
+        r = await collect(env, db, (await new IntegrationsRepo(db).get(i.id))!);
+      }
     } catch (e) {
       await new IntegrationsRepo(db).recordRun(i.id, false, e instanceof Error ? e.message.slice(0, 300) : "Failed");
     }

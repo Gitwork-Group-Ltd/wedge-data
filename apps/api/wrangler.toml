@@ -16,6 +16,8 @@ ENVIRONMENT = "development"
 ACCESS_TEAM_DOMAIN = "example.cloudflareaccess.com"
 ACCESS_AUD = "replace-with-access-application-aud-tag"
 OSM_API_ENABLED = "false"
+# Used in links the hub sends to other platforms.
+PUBLIC_ORIGIN = "http://localhost:8787"
 
 [[d1_databases]]
 binding = "CORE_DB"
@@ -34,6 +36,12 @@ binding = "LICENSED_DB"
 database_name = "hub_licensed"
 database_id = "00000000-0000-0000-0000-000000000002"
 migrations_dir = "migrations/licensed"
+
+[[d1_databases]]
+binding = "BRAIN_DB"
+database_name = "hub_brain"
+database_id = "00000000-0000-0000-0000-000000000003"
+migrations_dir = "migrations/brain"
 
 [triggers]
 # One dispatcher every 15 minutes, one daily job (usage reset, exports). Free plan allows 5.

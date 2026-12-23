@@ -1,18 +1,22 @@
 /** Admin routes. People only, through Cloudflare Access. Tokens are refused by requireUser. */
 import { Hono } from "hono";
-import { PROPOSAL_STATES, ROLES, SOURCE_KINDS, SOURCE_REVIEW_STATES, TOKEN_SCOPES, type ProposalState, type Role, type RootType, type SourceKind, type SourceReviewState, type TokenScope } from "@hub/schema";
+import { checkMapping, PROPOSAL_STATES, ROLES, SOURCE_KINDS, SOURCE_REVIEW_STATES, TOKEN_SCOPES, suggest, type ProposalState, type Role, type RootType, type SourceKind, type SourceReviewState, type TokenScope } from "@hub/schema";
 import { requireUser } from "../auth/middleware.js";
 import { actorId, isProduction, type AppBindings } from "../env.js";
 import { bool01, isoDate, jsonBody, str } from "../lib/body.js";
 import { D1Adapter } from "../lib/db.js";
 import { badRequest, conflict, forbidden, notFound } from "../lib/errors.js";
 import { normaliseName } from "../lib/normalise.js";
-import { IntegrationsRepo, type IntegrationInput } from "../repo/integrations.js";
+import { nowIso, uuidv7 } from "../lib/ids.js";
+import { IntegrationsRepo, type IntegrationInput, type IntegrationRow } from "../repo/integrations.js";
 import { AuditRepo } from "../repo/audit.js";
 import { RecordsRepo } from "../repo/records.js";
 import { SourcesRepo, type NewSource } from "../repo/sources.js";
 import { TokensRepo } from "../repo/tokens.js";
 import { UsersRepo } from "../repo/users.js";
+import { brainDb, readNote, recentNotes, searchNotes, shelves } from "../services/brain.js";
+import { getHook, latest, shown, signingKey, testHook, type HookRow } from "../services/hooks.js";
+import { look } from "../services/mapped.js";
 import { checkUrl, secretFor } from "../services/fetcher.js";
 import { assertIntegrationAllowed, collect, testConnection } from "../services/integrations.js";
 import { assertSourceUsable } from "../services/guard.js";
@@ -184,7 +188,7 @@ function parseIntegration(b: Record<string, unknown>): IntegrationInput {
   if (!Number.isInteger(hours) || (hours as number) < 1 || (hours as number) > 8760) throw badRequest("invalid_field", "every_hours must be a whole number from 1 to 8760");
   const base = {
     name: str(b, "name", { required: true, max: 100 })!, kind, source_id: str(b, "source_id", { required: true })!, provides: str(b, "provides", { max: 200 }),
-    purpose: "import" as const, url: null, auth_type: "none" as const, auth_header: null, secret_name: null, every_hours: hours as number, course_id: null,
+    purpose: "import" as const, url: null, auth_type: "none" as const, auth_header: null, secret_name: null, every_hours: hours as number, course_id: null, mapping_json: null as string | null,
   };
   if (kind === "push") return base;
   const url = checkUrl(str(b, "url", { required: true })!);
@@ -197,7 +201,9 @@ function parseIntegration(b: Record<string, unknown>): IntegrationInput {
   if (secret_name && !/^INTEGRATION_[A-Z0-9_]+$/.test(secret_name)) {
     throw badRequest("invalid_field", "secret_name is the name of a Worker secret and must look like INTEGRATION_ACME_KEY. Never paste the key itself.");
   }
-  return { ...base, purpose: oneOf(b, "purpose", ["import", "compare"] as const), url, auth_type, auth_header, secret_name, course_id: str(b, "course_id") };
+  const mapping = b.mapping == null ? null : checkMapping(b.mapping);
+  if (b.mapping != null && !mapping) throw badRequest("invalid_field", "The field mapping isn't valid");
+  return { ...base, purpose: mapping ? "import" as const : oneOf(b, "purpose", ["import", "compare"] as const), mapping_json: mapping && JSON.stringify(mapping), url, auth_type, auth_header, secret_name, course_id: str(b, "course_id") };
 }
 
 /** The source and course an integration points at have to exist, and be the same sort: fictional or real. */
@@ -281,6 +287,81 @@ admin.post("/integrations/:id/run", requireUser("admin"), async (c) => {
   await new AuditRepo(db).log(actorId(c.var.actor), "integration.run", "integration", i.id, { ok: r.ok, detail: r.detail });
   return c.json(r);
 });
+
+/** Reads an address once and says what's there, so its fields can be matched before anything is saved. */
+admin.post("/connect/look", requireUser("admin"), async (c) => {
+  const i = parseIntegration({ ...(await jsonBody(c)), kind: "api", purpose: "import", name: "look", mapping: null });
+  const db = new D1Adapter(c.env.CORE_DB);
+  const source = assertSourceUsable(await new SourcesRepo(db).get(i.source_id), "publish");
+  const shape = await look(c.env, db, { ...i, id: "look" } as IntegrationRow);
+  if ("error" in shape) return c.json({ ok: false, detail: shape.error, wait: shape.wait });
+  const system = source.name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^[^a-z]+|_+$/g, "").slice(0, 31) || "source";
+  return c.json({ ok: true, shape, mapping: shape.kind === "records" ? suggest(shape, system) : null });
+});
+
+// ---------------------------------------------------------------- telling other platforms
+const HOOK_ROOTS = ["venue", "course", "equipment"];
+function parseHook(b: Record<string, unknown>) {
+  const roots = b.roots ?? HOOK_ROOTS;
+  if (!Array.isArray(roots) || !roots.length || roots.some((r) => !HOOK_ROOTS.includes(r as string))) throw badRequest("invalid_field", `roots must list some of ${HOOK_ROOTS.join(", ")}`);
+  return { name: str(b, "name", { required: true, max: 100 })!, url: checkUrl(str(b, "url", { required: true })!), style: oneOf(b, "style", ["events", "slack"] as const), roots: JSON.stringify([...new Set(roots)]) };
+}
+admin.get("/hooks", requireUser("viewer"), async (c) => {
+  const db = new D1Adapter(c.env.CORE_DB);
+  return c.json({ hooks: (await db.all<HookRow>("SELECT * FROM hooks ORDER BY created_at")).map(shown), signing: (c.env.WEBHOOK_KEY?.length ?? 0) >= 32 });
+});
+admin.post("/hooks", requireUser("admin"), async (c) => {
+  const h = parseHook(await jsonBody(c));
+  const db = new D1Adapter(c.env.CORE_DB);
+  const [id, by, now] = [uuidv7(), actorId(c.var.actor), nowIso()];
+  await db.run("INSERT INTO hooks (id, name, url, style, roots, cursor, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)", [id, h.name, h.url, h.style, h.roots, await latest(db), by, now, now]).catch((e) => { throw uniqueName(e); });
+  await new AuditRepo(db).log(by, "hook.created", "hook", id, { name: h.name, site: new URL(h.url).host, style: h.style });
+  return c.json({ id, enabled: false, signing_key: h.style === "events" && c.env.WEBHOOK_KEY ? await signingKey(c.env, { id, key_version: 1 }) : null }, 201);
+});
+admin.post("/hooks/:id/test", requireUser("admin"), async (c) => {
+  const db = new D1Adapter(c.env.CORE_DB);
+  const h = await getHook(db, c.req.param("id"));
+  const r = await testHook(c.env, db, h);
+  await new AuditRepo(db).log(actorId(c.var.actor), "hook.tested", "hook", h.id, r);
+  return c.json(r);
+});
+admin.post("/hooks/:id/enabled", requireUser("admin"), async (c) => {
+  const b = await jsonBody(c);
+  if (typeof b.enabled !== "boolean") throw badRequest("invalid_field", "enabled must be true or false");
+  const db = new D1Adapter(c.env.CORE_DB);
+  const h = await getHook(db, c.req.param("id"));
+  if (b.enabled && h.last_ok !== 1) throw conflict("not_tested", "Send a test that works before switching this on");
+  await db.run("UPDATE hooks SET enabled = ?, failures = 0, next_try_at = NULL, updated_at = ? WHERE id = ?", [b.enabled ? 1 : 0, nowIso(), h.id]);
+  await new AuditRepo(db).log(actorId(c.var.actor), b.enabled ? "hook.enabled" : "hook.disabled", "hook", h.id);
+  return c.json({ ok: true });
+});
+/** A new signing key. The old one stops working straight away. */
+admin.post("/hooks/:id/key", requireUser("admin"), async (c) => {
+  const db = new D1Adapter(c.env.CORE_DB);
+  const h = await getHook(db, c.req.param("id"));
+  const key_version = h.key_version + 1;
+  const signing_key = await signingKey(c.env, { id: h.id, key_version });
+  await db.run("UPDATE hooks SET key_version = ?, updated_at = ? WHERE id = ?", [key_version, nowIso(), h.id]);
+  await new AuditRepo(db).log(actorId(c.var.actor), "hook.key_changed", "hook", h.id);
+  return c.json({ signing_key });
+});
+admin.delete("/hooks/:id", requireUser("admin"), async (c) => {
+  const db = new D1Adapter(c.env.CORE_DB);
+  const h = await getHook(db, c.req.param("id"));
+  await db.run("DELETE FROM hooks WHERE id = ?", [h.id]);
+  await new AuditRepo(db).log(actorId(c.var.actor), "hook.deleted", "hook", h.id, { name: h.name });
+  return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- notes
+admin.get("/notes", requireUser("viewer"), async (c) => {
+  const db = brainDb(c.env);
+  const q = (c.req.query("q") ?? "").slice(0, 300).trim();
+  if (q) return c.json(await searchNotes(db, { q, shelf: c.req.query("shelf"), kind: c.req.query("kind"), limit: 30 }));
+  const [all, recent] = await Promise.all([shelves(db), recentNotes(db)]);
+  return c.json({ shelves: all, recent });
+});
+admin.get("/notes/:id", requireUser("viewer"), async (c) => c.json(await readNote(brainDb(c.env), c.req.param("id"))));
 
 /** What the agent has read, is reading and has waiting. */
 admin.get("/work", requireUser("viewer"), async (c) => {
@@ -437,8 +518,11 @@ admin.post("/tokens", requireUser("admin"), async (c) => {
   if (!(TOKEN_SCOPES as readonly string[]).includes(scope)) throw badRequest("invalid_field", `scope must be one of ${TOKEN_SCOPES.join(", ")}`);
   const db = new D1Adapter(c.env.CORE_DB);
   const by = actorId(c.var.actor);
-  const { id, token } = await new TokensRepo(db).create(str(b, "name", { required: true, max: 100 })!, scope as TokenScope, by, isoDate(b, "expires_at", false));
-  await new AuditRepo(db).log(by, "token.created", "token", id, { scope });
+  const notes = scope === "read_api" && b.notes === true;
+  const shelf = scope === "intake" ? str(b, "shelf", { max: 31 }) : null;
+  if (shelf && !/^[a-z][a-z0-9_-]{1,30}$/.test(shelf)) throw badRequest("invalid_field", "shelf must be a short name in lower case, such as foundry");
+  const { id, token } = await new TokensRepo(db).create(str(b, "name", { required: true, max: 100 })!, scope as TokenScope, by, isoDate(b, "expires_at", false), null, { notes, shelf });
+  await new AuditRepo(db).log(by, "token.created", "token", id, { scope, ...(notes ? { notes } : {}), ...(shelf ? { shelf } : {}) });
   return c.json({ id, token, note: "Shown once. Store it in a secret manager." }, 201);
 });
 

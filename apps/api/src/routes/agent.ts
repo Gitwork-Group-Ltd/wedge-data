@@ -1,6 +1,7 @@
 /**
  * The agent's door, twice: plain JSON for the bundled Ollama runner, and MCP for Hermes and
- * other agents. Both call the same functions, with an agent-scoped key.
+ * other agents. Both call the same functions, with an agent-scoped key. With a read key, /mcp is
+ * how Claude, Foundry and other assistants look things up.
  */
 import { Hono } from "hono";
 import { requireToken } from "../auth/middleware.js";
@@ -8,6 +9,7 @@ import type { AppBindings, Env } from "../env.js";
 import { jsonBody, str } from "../lib/body.js";
 import { D1Adapter } from "../lib/db.js";
 import { badRequest, HttpError } from "../lib/errors.js";
+import { READ_RULES, readTools, type ReadTool } from "../services/assistant.js";
 import { FIELD_GUIDE, findCourses, followLink, nextItem, skipItem, submitFindings } from "../services/agent.js";
 
 const RULES =
@@ -83,32 +85,38 @@ agent.post("/:tool", async (c) => {
 
 const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
-/** MCP over streamable HTTP, without sessions: each POST gets one JSON answer. */
+/** MCP over streamable HTTP, without sessions: each POST gets one JSON answer. What a key sees depends on its scope. */
 export const mcp = new Hono<AppBindings>();
-mcp.use("*", requireToken(["agent"]));
+mcp.use("*", requireToken(["agent", "read_api"]));
 mcp.on(["GET", "DELETE"], "/", (c) => c.body(null, 405, { Allow: "POST" }));
 mcp.post("/", async (c) => {
   const m = await jsonBody(c);
   if (m.id === undefined) return c.body(null, 202); // a notification needs no answer
   const reply = (body: object) => c.json({ jsonrpc: "2.0", id: m.id, ...body });
   const params = (m.params ?? {}) as Args;
+  const me = c.var.actor;
+  if (me.kind !== "token") throw badRequest("unknown_tool", "Use a key");
+  const reading = me.scope === "read_api";
+  const tools = reading ? readTools(me.notes && !!c.env.BRAIN_DB) : TOOLS;
   switch (m.method) {
     case "initialize":
-      return reply({ result: { protocolVersion: VERSIONS.includes(params.protocolVersion as string) ? params.protocolVersion : VERSIONS[1], capabilities: { tools: {} }, serverInfo: { name: "golf-data-hub", version: "1.0.0" }, instructions: `Call next_page, read it, then submit_values or skip_page. Repeat until next_page returns null. ${RULES}` } });
+      return reply({ result: { protocolVersion: VERSIONS.includes(params.protocolVersion as string) ? params.protocolVersion : VERSIONS[1], capabilities: { tools: {} }, serverInfo: { name: "golf-data-hub", version: "1.1.0" }, instructions: reading ? READ_RULES : `Call next_page, read it, then submit_values or skip_page. Repeat until next_page returns null. ${RULES}` } });
     case "ping":
       return reply({ result: {} });
     case "tools/list":
-      return reply({ result: { tools: TOOLS.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })) } });
+      return reply({ result: { tools: tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema, ...(reading ? { annotations: { readOnlyHint: true, openWorldHint: false } } : {}) })) } });
     case "tools/call": {
-      const tool = byName.get(String(params.name));
+      const name = String(params.name);
+      const args = (params.arguments ?? {}) as Args;
+      const tool = tools.find((t) => t.name === name);
       if (!tool) return reply({ error: { code: -32602, message: "Unknown tool" } });
       try {
-        const out = await tool.run(c.env, tokenId(c), (params.arguments ?? {}) as Args);
+        const out = reading ? await (tool as ReadTool).run(c.env, c.req.header("authorization") ?? `Bearer ${c.req.header("x-api-key")}`, args) : await (tool as Tool).run(c.env, tokenId(c), args);
         return reply({ result: { content: [{ type: "text", text: JSON.stringify(out) }] } });
       } catch (e) {
         // Refusals go back to the model so it can correct itself. Faults do not carry details.
         if (e instanceof HttpError && e.status < 500) return reply({ result: { isError: true, content: [{ type: "text", text: e.message }] } });
-        console.error("mcp tool failed", tool.name, e instanceof Error ? e.message : "unknown");
+        console.error("mcp tool failed", name, e instanceof Error ? e.message : "unknown");
         return reply({ error: { code: -32603, message: "Internal error" } });
       }
     }

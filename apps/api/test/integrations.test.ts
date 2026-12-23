@@ -159,7 +159,7 @@ describe("data map and outputs", () => {
     expect(input("Map compare")).toMatchObject({ to: "hub", tag: "COMPARE", tone: "off" });
     expect(map.hub).toMatchObject({ venues: 1, courses: 0 });
     expect(map.review.proposals).toBeGreaterThan(0);
-    expect(map.outputs.map((o: any) => [o.id, o.tone])).toEqual([["api", "on"], ["changes", "on"], ["export", "on"], ["osm", "off"]]);
+    expect(map.outputs.map((o: any) => [o.id, o.tone])).toEqual([["api", "on"], ["changes", "on"], ["export", "on"], ["assistants", "on"], ["hooks", "off"], ["osm", "off"]]);
 
     // Losing the source's approval shows straight away.
     const row = (await h.json("/admin/api/integrations", { as: ADMIN })).body.integrations.find((x: any) => x.name === "Map push");

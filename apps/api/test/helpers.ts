@@ -37,7 +37,7 @@ export function splitSql(sql: string): string[] {
   return out;
 }
 
-export async function migrate(db: D1Database, which: "core" | "osm" | "licensed") {
+export async function migrate(db: D1Database, which: "core" | "osm" | "licensed" | "brain") {
   const dir = fileURLToPath(new URL(`../migrations/${which}/`, import.meta.url).href);
   for (const f of readdirSync(dir).filter((x) => x.endsWith(".sql")).sort()) await db.batch(splitSql(readFileSync(dir + f, "utf8")).map((s) => db.prepare(s)));
 }
@@ -58,7 +58,7 @@ export async function harness(overrides: Partial<Env> = {}): Promise<Harness> {
     modules: true,
     script: "export default { fetch() { return new Response('ok') } }",
     compatibilityDate: "2026-07-01",
-    d1Databases: { CORE_DB: "core", OSM_DB: "osm", LICENSED_DB: "licensed" },
+    d1Databases: { CORE_DB: "core", OSM_DB: "osm", LICENSED_DB: "licensed", BRAIN_DB: "brain" },
   });
   const CORE_DB = (await mf.getD1Database("CORE_DB")) as unknown as D1Database;
   const OSM_DB = (await mf.getD1Database("OSM_DB")) as unknown as D1Database;
@@ -66,12 +66,14 @@ export async function harness(overrides: Partial<Env> = {}): Promise<Harness> {
   await migrate(OSM_DB, "osm");
   const LICENSED_DB = (await mf.getD1Database("LICENSED_DB")) as unknown as D1Database;
   await migrate(LICENSED_DB, "licensed");
+  const BRAIN_DB = (await mf.getD1Database("BRAIN_DB")) as unknown as D1Database;
+  await migrate(BRAIN_DB, "brain");
 
   const { publicKey, privateKey } = await generateKeyPair("RS256");
   const jwk = { ...(await exportJWK(publicKey)), kid: "k1", alg: "RS256", use: "sig" };
   const env: Env = {
-    CORE_DB, OSM_DB, LICENSED_DB, ENVIRONMENT: "test", ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD,
-    ACCESS_JWKS_OVERRIDE: JSON.stringify({ keys: [jwk] }), OSM_API_ENABLED: "false", SITE_GAP_MS: "0", ...overrides,
+    CORE_DB, OSM_DB, LICENSED_DB, BRAIN_DB, ENVIRONMENT: "test", ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD,
+    ACCESS_JWKS_OVERRIDE: JSON.stringify({ keys: [jwk] }), OSM_API_ENABLED: "false", SITE_GAP_MS: "0", HOOK_GRACE_MS: "0", WEBHOOK_KEY: "test-only-signing-secret-0123456789abcdef", PUBLIC_ORIGIN: "https://hub.example.test", ...overrides,
   };
   const db = new D1Adapter(CORE_DB);
   const users = new UsersRepo(db);

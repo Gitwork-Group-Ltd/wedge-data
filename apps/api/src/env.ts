@@ -5,6 +5,8 @@ export interface Env {
   OSM_DB: D1Database;
   /** A paid provider's data. Absent once every provider has been phased out. */
   LICENSED_DB?: D1Database;
+  /** Wedge's own notes. Never part of the Data API. */
+  BRAIN_DB?: D1Database;
   FILES?: R2Bucket;
   ENVIRONMENT: string;
   ACCESS_TEAM_DOMAIN: string;
@@ -14,11 +16,16 @@ export interface Env {
   OSM_API_ENABLED?: string;
   /** Least time between two requests to one site, in ms. Default 5000. */
   SITE_GAP_MS?: string;
+  /** Signs messages to other platforms. A Worker secret, at least 32 characters. */
+  WEBHOOK_KEY?: string;
+  /** This hub's own address, for links in messages sent by the timer. */
+  PUBLIC_ORIGIN?: string;
+  HOOK_GRACE_MS?: string;
 }
 
 export type Actor =
   | { kind: "user"; email: string; role: Role }
-  | { kind: "token"; id: string; scope: TokenScope; name: string; sourceId: string | null; integrationId: string | null };
+  | { kind: "token"; id: string; scope: TokenScope; name: string; sourceId: string | null; integrationId: string | null; notes: boolean; shelf: string | null };
 
 export function actorId(a: Actor): string {
   return a.kind === "user" ? a.email : `token:${a.id}`;

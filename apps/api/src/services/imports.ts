@@ -3,10 +3,13 @@
  * publishes it. Publishing runs one part at a time, so it fits the Worker's limits and can be resumed.
  *
  * A venue that looks like one we already have is never merged by guesswork: a clear match only
- * gains the new id, and a doubtful one is held back for a person.
+ * gains the new id, and a doubtful one is held back for a person. A venue already linked to the
+ * source has its gaps filled and that source's own values brought up to date; where another source
+ * says something different, nothing changes and a person is shown both.
  */
 import { checkFieldValue, FIELDS, type FieldMap, type VenueSnapshot } from "@hub/schema";
 import { matchPlaces } from "@hub/matching";
+import { compare, liveFor } from "./compare.js";
 import type { SqlDb } from "../lib/db.js";
 import { badRequest, conflict, notFound } from "../lib/errors.js";
 import { nowIso, sha256Hex, stableStringify, uuidv7 } from "../lib/ids.js";
@@ -29,7 +32,7 @@ export interface VenueRow {
 export interface BatchRow {
   id: string; source_id: string; source_record_id: string; title: string; source_name: string; licence: string;
   state: "uploading" | "needs_review" | "publishing" | "done" | "rejected";
-  parts: number; venues: number; published: number; linked: number; held: number;
+  parts: number; venues: number; published: number; linked: number; changed: number; held: number;
   created_by: string; created_at: string; decided_by: string | null; decided_at: string | null; note: string | null;
 }
 
@@ -101,6 +104,21 @@ export async function batchSample(db: SqlDb, id: string) {
   return { sample: rows.flatMap((r) => (JSON.parse(r.rows_json) as VenueRow[]).slice(0, 5)), held: held.flatMap((h) => JSON.parse(h.held_json) as unknown[]).slice(0, 100) };
 }
 
+/** New versions of venues we already have. A version someone else just published makes the whole part fail and run again. */
+function changedStmts(actor: string, now: string, note: string, fixture: number, rows: string) {
+  const g = (k: string) => `json_extract(j.value,'$.${k}')`;
+  const cols: [string, string][] = [["name", "name"], ["normalised_name", "n"], ...["country_code", "region", "locality", "address", "postcode", "latitude", "longitude", "website", "phone"].map((c) => [c, c] as [string, string])];
+  return [
+    {
+      sql: `INSERT INTO publications (id, root_type, root_id, version, snapshot_json, snapshot_hash, published_by, published_at, note, is_fixture)
+            SELECT ${g("id")}, 'venue', ${g("root")}, ${g("version")}, ${g("json")}, ${g("hash")}, ?, ?, ?, ? FROM json_each(?) j`,
+      params: [actor, now, note, fixture, rows],
+    },
+    { sql: `UPDATE published_heads SET publication_id = ${g("id")}, updated_at = ? FROM json_each(?) j WHERE root_type = 'venue' AND root_id = ${g("root")}`, params: [now, rows] },
+    { sql: `UPDATE venues SET ${cols.map(([c, k]) => `${c} = COALESCE(${g(`set.${k}`)}, venues.${c})`).join(", ")}, updated_at = ? FROM json_each(?) j WHERE venues.id = ${g("root")}`, params: [now, rows] },
+  ];
+}
+
 /** Publishes the next part. Call until done. A part either publishes whole or not at all. */
 export async function publishNextPart(db: SqlDb, actor: string, id: string): Promise<BatchRow> {
   const b = await getBatch(db, id);
@@ -115,11 +133,26 @@ export async function publishNextPart(db: SqlDb, actor: string, id: string): Pro
   const record = (await db.first<{ fetched_at: string; is_fixture: number }>("SELECT fetched_at, is_fixture FROM source_records WHERE id = ?", [b.source_record_id]))!;
   const rows = JSON.parse(next.rows_json) as VenueRow[];
 
+  const live = await liveFor(db, rows);
   const known = new Set((await db.all<{ k: string }>(
     `SELECT system || ':' || value AS k FROM external_ids WHERE status = 'linked' AND (system, value) IN (SELECT json_extract(value,'$.system'), json_extract(value,'$.value') FROM json_each(?))`,
     [JSON.stringify(rows.map((r) => r.id))],
   )).map((r) => r.k));
   const todo = rows.filter((r) => !known.has(`${r.id.system}:${r.id.value}`));
+  const held: unknown[] = [];
+  const said = (row: VenueRow, field: string) => ({
+    value: row.values[field]!, unit: null, claim_id: `import:${id}:${row.id.value}:${field}`, source_id: source.id, source_name: source.name, licence: source.licence, observed_at: record.fetched_at, approved_by: actor, approved_at: now,
+  });
+  const changed: { id: string; root: string; version: number; json: string; hash: string; set: VenueRow["values"] & { n?: string } }[] = [];
+  for (const row of rows) {
+    const l = live.get(`${row.id.system}:${row.id.value}`);
+    if (!l || changed.some((c) => c.root === l.venue)) continue;
+    const d = compare(l.snapshot, row.values, source.id);
+    if (d.clash.length) held.push({ row, like: { id: l.venue, name: l.snapshot.fields.name?.value ?? null }, clash: d.clash });
+    if (!Object.keys(d.set).length) continue;
+    const json = stableStringify({ ...l.snapshot, fields: { ...l.snapshot.fields, ...Object.fromEntries(Object.keys(d.set).map((f) => [f, said(row, f)])) } } satisfies VenueSnapshot);
+    changed.push({ id: uuidv7(), root: l.venue, version: l.version + 1, json, hash: await sha256Hex(json), set: { ...d.set, ...(d.set.name ? { n: normaliseName(String(d.set.name)) } : {}) } });
+  }
 
   // Files are in map order, so one box around the part covers its neighbours.
   const lat = todo.map((r) => r.values.latitude as number);
@@ -134,16 +167,13 @@ export async function publishNextPart(db: SqlDb, actor: string, id: string): Pro
 
   const fresh: { id: string; row: VenueRow; json: string; hash: string }[] = [];
   const links: { venue: string; row: VenueRow; score: number; reasons: string[] }[] = [];
-  const held: unknown[] = [];
   for (const row of todo) {
     const place = { name: String(row.values.name), lat: row.values.latitude as number, lon: row.values.longitude as number };
     const best = near.map((v) => ({ v, m: matchPlaces(place, v) })).filter((x) => x.m.verdict !== "different").sort((x, y) => Number(y.m.verdict === "same") - Number(x.m.verdict === "same") || y.m.score - x.m.score)[0];
     if (best?.m.verdict === "same") { links.push({ venue: best.v.id, row, score: best.m.score, reasons: best.m.reasons }); continue; }
     if (best) { held.push({ row, like: { id: best.v.id, name: best.v.name }, reasons: best.m.reasons }); continue; }
     const venue = uuidv7();
-    const fields: FieldMap = Object.fromEntries(Object.entries(row.values).map(([field, value]) => [field, {
-      value, unit: null, claim_id: `import:${id}:${row.id.value}:${field}`, source_id: source.id, source_name: source.name, licence: source.licence, observed_at: record.fetched_at, approved_by: actor, approved_at: now,
-    }]));
+    const fields: FieldMap = Object.fromEntries(Object.keys(row.values).map((field) => [field, said(row, field)]));
     const json = stableStringify({ kind: "venue", id: venue, fields } satisfies VenueSnapshot);
     fresh.push({ id: venue, row, json, hash: await sha256Hex(json) });
   }
@@ -174,11 +204,12 @@ export async function publishNextPart(db: SqlDb, actor: string, id: string): Pro
             SELECT ${g("id")}, 'venue', ${g("venue")}, ${g("system")}, ${g("value")}, 'auto', ${g("score")}, ${g("reasons")}, ?, ? FROM json_each(?)`,
       params: [actor, now, ids],
     },
+    ...(changed.length ? changedStmts(actor, now, b.title, record.is_fixture, JSON.stringify(changed)) : []),
     { sql: "UPDATE import_parts SET done = 1, held_json = ? WHERE batch_id = ? AND part = ?", params: [held.length ? JSON.stringify(held) : null, id, next.part] },
     {
-      sql: `UPDATE import_batches SET published = published + ?, linked = linked + ?, held = held + ?, decided_by = COALESCE(decided_by, ?), decided_at = COALESCE(decided_at, ?),
+      sql: `UPDATE import_batches SET published = published + ?, linked = linked + ?, changed = changed + ?, held = held + ?, decided_by = COALESCE(decided_by, ?), decided_at = COALESCE(decided_at, ?),
             state = CASE WHEN EXISTS (SELECT 1 FROM import_parts WHERE batch_id = ? AND done = 0) THEN 'publishing' ELSE 'done' END WHERE id = ?`,
-      params: [fresh.length, links.length, held.length, actor, now, id, id],
+      params: [fresh.length, links.length, changed.length, held.length, actor, now, id, id],
     },
     ...(next.part === 1 ? [auditStmt(actor, "import.published", "source", source.id, { import_id: id, title: b.title, venues: b.venues })] : []),
   ];

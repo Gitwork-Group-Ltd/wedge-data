@@ -6,12 +6,14 @@ import { requireToken } from "../auth/middleware.js";
 import { isProduction, type AppBindings, type Env } from "../env.js";
 import { jsonBody } from "../lib/body.js";
 import { D1Adapter, type SqlDb } from "../lib/db.js";
-import { badRequest, forbidden, notFound } from "../lib/errors.js";
+import { badRequest, errorResponse, forbidden, notFound } from "../lib/errors.js";
 import { sha256Hex, stableStringify } from "../lib/ids.js";
 import { normaliseName } from "../lib/normalise.js";
 import { openapi } from "../openapi.js";
 
 export const v1 = new Hono<AppBindings>();
+// Set here as well as on the app, because assistants call these routes directly.
+v1.onError((e, c) => errorResponse(c, e));
 
 // The spec is public; everything else needs a read key.
 v1.get("/openapi.json", (c) => c.json(openapi));

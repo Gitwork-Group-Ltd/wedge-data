@@ -14,21 +14,25 @@ export interface TokenRow {
   integration_id: string | null;
   source_id: string | null;
   integration_enabled: 0 | 1 | null;
+  /** May also search Wedge's notes. */
+  notes: 0 | 1;
+  /** For a key that sends notes in: the only shelf it can write to. */
+  shelf: string | null;
 }
 
-const SELECT = `SELECT t.id, t.name, t.scope, t.expires_at, t.revoked_at, t.last_used_at, t.created_at, t.created_by, t.integration_id,
+const SELECT = `SELECT t.id, t.name, t.scope, t.expires_at, t.revoked_at, t.last_used_at, t.created_at, t.created_by, t.integration_id, t.notes, t.shelf,
   i.source_id, i.enabled AS integration_enabled FROM api_tokens t LEFT JOIN integrations i ON i.id = t.integration_id`;
 
 export class TokensRepo {
   constructor(private readonly db: SqlDb) {}
 
   /** Creates a token and returns the plaintext once. Only its hash is stored. */
-  async create(name: string, scope: TokenScope, createdBy: string, expiresAt: string | null, integrationId: string | null = null) {
+  async create(name: string, scope: TokenScope, createdBy: string, expiresAt: string | null, integrationId: string | null = null, extra: { notes?: boolean; shelf?: string | null } = {}) {
     const token = newToken();
     const id = uuidv7();
     await this.db.run(
-      "INSERT INTO api_tokens (id, name, token_hash, scope, created_by, created_at, expires_at, integration_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      [id, name, await sha256Hex(token), scope, createdBy, nowIso(), expiresAt, integrationId],
+      "INSERT INTO api_tokens (id, name, token_hash, scope, created_by, created_at, expires_at, integration_id, notes, shelf) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [id, name, await sha256Hex(token), scope, createdBy, nowIso(), expiresAt, integrationId, extra.notes ? 1 : 0, extra.shelf ?? null],
     );
     return { id, token };
   }
