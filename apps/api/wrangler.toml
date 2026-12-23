@@ -44,5 +44,11 @@ database_id = "00000000-0000-0000-0000-000000000003"
 migrations_dir = "migrations/brain"
 
 [triggers]
-# One dispatcher every 15 minutes, one daily job (usage reset, exports). Free plan allows 5.
-crons = ["*/15 * * * *", "17 3 * * *"]
+# Collecting, then telling other platforms. Free plan allows 5.
+crons = ["*/15 * * * *", "7,22,37,52 * * * *"]
+
+# How often one address may ask to register an assistant.
+[[ratelimits]]
+name = "REGISTER_LIMIT"
+namespace_id = "1001"
+simple = { limit = 5, period = 60 }

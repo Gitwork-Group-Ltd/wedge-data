@@ -37,3 +37,17 @@ export function stableStringify(value: unknown): string {
   const keys = Object.keys(value as Record<string, unknown>).sort();
   return `{${keys.map((k) => `${JSON.stringify(k)}:${stableStringify((value as Record<string, unknown>)[k])}`).join(",")}}`;
 }
+
+/** A list as JSON texts of about a megabyte each. D1 refuses any single value over two. */
+export function chunkJson(items: unknown[], limit = 1_000_000): string[] {
+  const out: string[] = [];
+  const size = new TextEncoder();
+  let part: string[] = [], n = 0;
+  for (const x of items) {
+    const t = JSON.stringify(x), b = size.encode(t).length;
+    if (part.length && n + b > limit) { out.push(`[${part.join(",")}]`); part = []; n = 0; }
+    part.push(t); n += b + 1;
+  }
+  if (part.length) out.push(`[${part.join(",")}]`);
+  return out;
+}

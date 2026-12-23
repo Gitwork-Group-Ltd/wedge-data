@@ -126,18 +126,24 @@ export async function collect(env: Env, db: SqlDb, i: IntegrationRow): Promise<R
   return result;
 }
 
-/** Called by the timer. A few at a time, to stay inside the free plan's limits. */
+/**
+ * Called by the timer. One connection and up to three pages at a time, to stay inside the free plan's limits.
+ * The visit is noted before it starts, so one that gets cut short goes to the back of the queue instead of blocking it.
+ */
 export async function collectDue(env: Env, db: SqlDb): Promise<void> {
-  for (const i of await new IntegrationsRepo(db).due(4)) {
-    try {
-      let r = await collect(env, db, i);
-      // A long list gets a few pages each time round, leaving the usual gap between requests. The rest waits for the next run.
-      for (let n = 0; r.more && r.ok && n < 4; n++) {
-        await new Promise((f) => setTimeout(f, Number(env.SITE_GAP_MS ?? 5000) + 100));
-        r = await collect(env, db, (await new IntegrationsRepo(db).get(i.id))!);
-      }
-    } catch (e) {
-      await new IntegrationsRepo(db).recordRun(i.id, false, e instanceof Error ? e.message.slice(0, 300) : "Failed");
+  const repo = new IntegrationsRepo(db);
+  const [i] = await repo.due(1);
+  if (!i) return;
+  await repo.recordRun(i.id, false, "Started, but didn't finish");
+  try {
+    let r = await collect(env, db, i);
+    // The usual gap between requests still applies. What's left waits for the next run.
+    for (let n = 0; r.more && r.ok && n < 2; n++) {
+      await new Promise((f) => setTimeout(f, Number(env.SITE_GAP_MS ?? 5000) + 100));
+      r = await collect(env, db, (await repo.get(i.id))!);
     }
+    if (r.more) await repo.recordRun(i.id, true, r.detail);
+  } catch (e) {
+    await repo.recordRun(i.id, false, e instanceof Error ? e.message.slice(0, 300) : "Failed");
   }
 }

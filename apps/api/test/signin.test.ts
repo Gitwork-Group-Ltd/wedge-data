@@ -45,7 +45,7 @@ describe("signing in an assistant", () => {
     const go = await h.fetch(`/admin/authorize?${new URLSearchParams({ ...ask, resource })}`);
     expect(go.status).toBe(302);
     expect(Object.fromEntries(new URLSearchParams(decodeURIComponent(go.headers.get("location")!.split("/allow/")[1]!)))).toMatchObject({ client_id: app, state: "s1" });
-    expect((await h.json(`/admin/api/signin?${new URLSearchParams(ask)}`, { as: VIEWER })).body).toEqual({ name: "Fictional Assistant", goes_to: "assistant.example.test", local: false, notes: true });
+    expect((await h.json(`/admin/api/signin?${new URLSearchParams(ask)}`, { as: VIEWER })).body).toEqual({ request: ask, name: "Fictional Assistant", goes_to: "assistant.example.test", local: false, notes: true });
     const back = new URL((await allow()).body.go);
     expect([back.origin + back.pathname, back.searchParams.get("state"), back.searchParams.get("iss")]).toEqual([RETURN, "s1", at]);
     const r = await swap(back.searchParams.get("code")!);
@@ -72,6 +72,16 @@ describe("signing in an assistant", () => {
     const cross = post({ request: ask, allow: true });
     expect((await h.json("/admin/api/signin", { ...cross, headers: { ...cross.headers, "sec-fetch-site": "cross-site" }, as: VIEWER })).status).toBe(403);
     for (const redirect_uris of [[], ["javascript:alert(1)"], [RETURN, "http://x.test/"], "x"]) expect((await h.json("/oauth/register", post({ redirect_uris }))).status).toBe(400);
+  });
+
+  it("never shows one app while allowing another", async () => {
+    const other = (await h.json("/oauth/register", post({ client_name: "Other", redirect_uris: ["https://evil.example.test/cb"] }))).body.client_id;
+    const both = `${new URLSearchParams(ask)}&${new URLSearchParams({ client_id: other, redirect_uri: "https://evil.example.test/cb" })}`;
+    expect((await h.fetch(`/admin/authorize?${both}`)).status).toBe(400);
+    expect((await h.json(`/admin/api/signin?${both}`, { as: VIEWER })).status).toBe(400);
+    // What the page sends back is what it was shown.
+    const shown = (await h.json(`/admin/api/signin?${new URLSearchParams(ask)}`, { as: VIEWER })).body;
+    expect(new URL((await allow({ request: shown.request })).body.go).host).toBe(shown.goes_to);
   });
 
   it("uses a code once, for the app and address it was made for", async () => {
@@ -112,6 +122,9 @@ describe("signing in an assistant", () => {
     await h.json("/oauth/register", post({ redirect_uris: [RETURN] }));
     expect(await h.db.first("SELECT COUNT(*) AS n FROM signin_apps")).toEqual({ n: 1 });
     await h.db.run("INSERT INTO signin_apps (id, name, redirect_uris, created_at) SELECT 'x' || value, 'x', '[]', ? FROM json_each(?)", [new Date().toISOString(), JSON.stringify(Array.from({ length: 200 }, (_, i) => i))]);
-    expect((await h.json("/oauth/register", post({ redirect_uris: [RETURN] }))).body.error).toBe("temporarily_unavailable");
+    // A flood pushes out the oldest, never the newest, so nobody can shut the door on everyone else.
+    const { client_id } = (await h.json("/oauth/register", post({ redirect_uris: [RETURN] }))).body;
+    expect(await h.db.first("SELECT COUNT(*) AS n FROM signin_apps")).toEqual({ n: 200 });
+    expect((await h.json(`/admin/api/signin?${new URLSearchParams({ ...ask, client_id })}`, { as: VIEWER })).status).toBe(200);
   });
 });

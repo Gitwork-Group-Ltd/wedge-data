@@ -2,7 +2,7 @@
 import type { Env } from "../env.js";
 import { D1Adapter, type SqlDb } from "../lib/db.js";
 import { badRequest, conflict, notFound } from "../lib/errors.js";
-import { nowIso, sha256Hex } from "../lib/ids.js";
+import { chunkJson, nowIso, sha256Hex } from "../lib/ids.js";
 
 export const MAX_NOTES = 50;
 const MAX_BODY = 200_000;
@@ -15,7 +15,7 @@ export function brainDb(env: Env): SqlDb {
   return new D1Adapter(env.BRAIN_DB);
 }
 
-/** Keys and passwords get pasted into notes. They never belong in a search result. */
+/** Keys and passwords get pasted into notes. They never belong in a search result. Each pattern reads a stretch of text once, so none can be made slow. */
 export function redact(text: string): { text: string; found: number } {
   let found = 0;
   const cut = () => { found++; return "[removed]"; };
@@ -23,15 +23,15 @@ export function redact(text: string): { text: string; found: number } {
     .replace(/-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)/g, cut)
     .replace(/\b(sk|pk|rk|whsec|ghp|gho|ghs|github_pat|glpat|xox[abeprs]|foundry_[a-z]+)[-_][A-Za-z0-9_-]{12,}/g, cut)
     .replace(/\bAIza[A-Za-z0-9_-]{30,}/g, cut).replace(/\b(AKIA|ASIA)[A-Z0-9]{16}\b/g, cut)
-    .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}(\.[A-Za-z0-9_-]+)?/g, cut)
-    .replace(/\b[a-z][a-z0-9+]*:\/\/[^\s:/@]+:[^\s@/]+@/gi, cut)
-    .replace(/\b(password|passwd|secret|api[ _-]?key|access[ _-]?token|bearer)(\s*(?:is|:|=)\s*|\s+)["'`]?(?=[^\s"'`]*\d)[^\s"'`,;]{8,}/gi, (_m, word: string, gap: string) => { found++; return `${word}${gap}[removed]`; });
+    .replace(/(?<![\w.-])[\w.-]{24,}/g, (run) => { const at = run.search(/eyJ[\w-]{10}/); return at >= 0 && run.indexOf(".", at + 13) > 0 ? run.slice(0, at) + cut() : run; })
+    .replace(/[a-z0-9+]{0,20}:\/\/[^\s:/@]+:[^\s@/]+@/gi, cut)
+    .replace(/\b(password|passwd|secret|api[ _-]?key|access[ _-]?token|bearer)(\s*(?:is|:|=)\s*|\s+)["'`]?(?=[^\s"'`]{0,200}\d)[^\s"'`,;]{8,}/gi, (_m, word: string, gap: string) => { found++; return `${word}${gap}[removed]`; });
   return { text: out, found };
 }
 
-export async function addNotes(db: SqlDb, shelf: { id: string; name: string; about: string }, raw: unknown) {
+export async function addNotes(db: SqlDb, shelf: { id: string; name: string; about: string }, raw: unknown, max = MAX_NOTES) {
   if (!/^[a-z][a-z0-9_-]{1,30}$/.test(shelf.id)) throw badRequest("invalid_field", "shelf needs an id in lower case");
-  if (!Array.isArray(raw) || raw.length === 0 || raw.length > MAX_NOTES) throw badRequest("invalid_field", `Send between 1 and ${MAX_NOTES} notes at a time`);
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > max) throw badRequest("invalid_field", `Send between 1 and ${max} notes at a time`);
   let removed = 0;
   const now = nowIso();
   const notes = await Promise.all(raw.map(async (n: NoteIn, i) => {
@@ -48,11 +48,12 @@ export async function addNotes(db: SqlDb, shelf: { id: string; name: string; abo
   await db.run("INSERT INTO shelves (id, name, about, synced_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(id) DO UPDATE SET name = CASE ?5 WHEN '' THEN name ELSE ?5 END, about = CASE excluded.about WHEN '' THEN about ELSE excluded.about END, synced_at = excluded.synced_at", [shelf.id, shelf.name || shelf.id, shelf.about, now, shelf.name]);
   const g = (k: string) => `json_extract(value,'$.${k}')`;
   // Unchanged notes are left alone, so sending everything again costs next to nothing.
-  const { changes } = await db.run(
+  let changes = 0;
+  for (const part of chunkJson(notes)) changes += (await db.run(
     `INSERT INTO notes (id, shelf, kind, title, url, date, body, hash, updated_at) SELECT ${g("id")}, ?, ${["kind", "title", "url", "date", "body", "hash"].map(g).join(", ")}, ? FROM json_each(?) WHERE true
      ON CONFLICT(id) DO UPDATE SET title = excluded.title, url = excluded.url, date = excluded.date, body = excluded.body, hash = excluded.hash, updated_at = excluded.updated_at WHERE notes.hash <> excluded.hash`,
-    [shelf.id, now, JSON.stringify(notes)],
-  );
+    [shelf.id, now, part],
+  )).changes;
   return { received: notes.length, saved: changes > 0 ? "changed" : "unchanged", removed_secrets: removed };
 }
 

@@ -4,14 +4,14 @@ import { Loaded, Title } from "../ui.js";
 
 /** Shown when Claude or another assistant asks to connect. The server has already checked the request. */
 export function Allow({ query, me }: { query: string; me: Me }) {
-  const load = useLoad<{ name: string; goes_to: string; local: boolean; notes: boolean }>(`/signin?${query}`);
+  const load = useLoad<{ request: Record<string, string>; name: string; goes_to: string; local: boolean; notes: boolean }>(`/signin?${query}`);
   const [notes, setNotes] = useState(true);
   const [state, setState] = useState<"" | "busy" | "gone">("");
   const [error, setError] = useState("");
   async function reply(allow: boolean) {
     setState("busy"); setError("");
     try {
-      const { go } = await api("/signin", { body: { request: Object.fromEntries(new URLSearchParams(query)), allow, notes } });
+      const { go } = await api("/signin", { body: { request: load.data!.request, allow, notes } });
       setState("gone");
       location.href = go;
     } catch (e) { setError((e as ApiError).message); setState(""); }

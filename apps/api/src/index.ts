@@ -5,12 +5,14 @@ import { deliverDue } from "./services/hooks.js";
 import { collectDue } from "./services/integrations.js";
 
 const app = createApp();
+/** Must match wrangler.toml. */
+const HOOKS_CRON = "7,22,37,52 * * * *";
 
 export default {
   fetch: app.fetch,
-  /** Every 15 minutes: collect from whatever is due, and tell other platforms what was published. */
-  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+  /** Two timers, each every 15 minutes, so they don't share one run's limits: telling other platforms what was published, and collecting. */
+  async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     const db = new D1Adapter(env.CORE_DB);
-    ctx.waitUntil(Promise.allSettled([collectDue(env, db), deliverDue(env, db)]));
+    ctx.waitUntil(event.cron === HOOKS_CRON ? deliverDue(env, db) : collectDue(env, db));
   },
 } satisfies ExportedHandler<Env>;

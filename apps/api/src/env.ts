@@ -21,6 +21,8 @@ export interface Env {
   /** This hub's own address, for links in messages sent by the timer. */
   PUBLIC_ORIGIN?: string;
   HOOK_GRACE_MS?: string;
+  /** Slows down anyone registering assistants over and over. */
+  REGISTER_LIMIT?: { limit(o: { key: string }): Promise<{ success: boolean }> };
 }
 
 export type Actor =

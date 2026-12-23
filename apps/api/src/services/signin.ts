@@ -46,19 +46,21 @@ export function sameRedirect(registered: string, asked: string): boolean {
 export async function register(db: SqlDb, b: Record<string, unknown>) {
   const uris = b.redirect_uris;
   if (!Array.isArray(uris) || !uris.length || uris.length > 10 || !uris.every((u) => typeof u === "string" && okRedirect(u))) throw new SignInError("invalid_redirect_uri", "redirect_uris must be https addresses, or on the person's own machine");
-  // Anyone can call this, so what nobody has allowed is cleared out and capped.
+  // Anyone can call this, so what nobody has allowed is cleared out: after a day, or once newer ones push it out.
   await db.batch([
     { sql: "DELETE FROM signin_codes WHERE expires_at < ?", params: [nowIso()] },
     { sql: "DELETE FROM signin_apps WHERE created_at < ? AND id NOT IN (SELECT app_id FROM signin_grants) AND id NOT IN (SELECT app_id FROM signin_codes)", params: [later(-day)] },
+    { sql: "DELETE FROM signin_apps WHERE id IN (SELECT id FROM signin_apps WHERE id NOT IN (SELECT app_id FROM signin_grants) AND id NOT IN (SELECT app_id FROM signin_codes) ORDER BY created_at DESC, id DESC LIMIT -1 OFFSET ?)", params: [MAX_UNUSED_APPS - 1] },
   ]);
-  const unused = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM signin_apps WHERE id NOT IN (SELECT app_id FROM signin_grants)");
-  if (unused!.n >= MAX_UNUSED_APPS) throw new SignInError("temporarily_unavailable", "Too many apps are waiting to be allowed. Try again tomorrow.");
   // eslint-disable-next-line no-control-regex
   const name = (typeof b.client_name === "string" ? b.client_name.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g, "").replace(/\s+/g, " ").trim().slice(0, 60) : "") || "An assistant";
   const id = uuidv7();
   await db.run("INSERT INTO signin_apps (id, name, redirect_uris, created_at) VALUES (?, ?, ?, ?)", [id, name, JSON.stringify(uris), nowIso()]);
   return { client_id: id, client_id_issued_at: Math.floor(Date.now() / 1000), client_name: name, redirect_uris: uris, grant_types: ["authorization_code", "refresh_token"], response_types: ["code"], token_endpoint_auth_method: "none" };
 }
+
+/** What an app may ask for. Only these are ever read, checked or shown. */
+export const ASKED = ["response_type", "client_id", "redirect_uri", "state", "code_challenge", "code_challenge_method", "scope", "resource"];
 
 interface Asked { app: { id: string; name: string }; redirect: string; challenge: string; state: string | null }
 

@@ -68,12 +68,14 @@ export async function testHook(env: Env, db: SqlDb, h: HookRow) {
 /** The newest publication a new hook starts after, so it isn't sent the whole back catalogue. */
 export const latest = async (db: SqlDb) => (await db.first<{ id: string | null }>("SELECT MAX(id) AS id FROM publications"))?.id ?? "";
 
+/** Half a minute's grace, so something published at the same moment can't slip behind the cursor. */
+const settled = (env: Env) => new Date(Date.now() - Number(env.HOOK_GRACE_MS ?? 30_000)).toISOString();
+
 export async function deliver(env: Env, db: SqlDb, h: HookRow, origin: string): Promise<{ sent: number; ok: boolean; detail: string; more: boolean }> {
-  // Half a minute's grace, so something published at the same moment can't slip behind the cursor.
   const rows = await db.all<Change>(
     `SELECT p.id, p.root_type, p.root_id, p.version, p.published_at, CASE WHEN p.rollback_of IS NULL THEN 'published' ELSE 'rolled_back' END AS change, json_extract(p.snapshot_json, '$.fields.name.value') AS name
      FROM publications p WHERE p.id > ? AND p.published_at <= ? AND p.root_type IN (SELECT value FROM json_each(?)) ${isProduction(env) ? "AND p.is_fixture = 0" : ""} ORDER BY p.id LIMIT ${BATCH}`,
-    [h.cursor, new Date(Date.now() - Number(env.HOOK_GRACE_MS ?? 30_000)).toISOString(), h.roots],
+    [h.cursor, settled(env), h.roots],
   );
   if (!rows.length) return { sent: 0, ok: true, detail: "Nothing to send", more: false };
   const counts = [["venue", "venue", "venues"], ["course", "course", "courses"], ["equipment", "club model", "club models"]].flatMap(([k, one, many]) => { const n = rows.filter((r) => r.root_type === k).length; return n ? [`${n} ${n === 1 ? one : many}`] : []; }).join(" and ");
@@ -89,7 +91,12 @@ export async function deliver(env: Env, db: SqlDb, h: HookRow, origin: string): 
 /** Called by the timer. */
 export async function deliverDue(env: Env, db: SqlDb): Promise<void> {
   if (!env.PUBLIC_ORIGIN) return;
-  for (const h of await db.all<HookRow>("SELECT * FROM hooks WHERE enabled = 1 AND (next_try_at IS NULL OR next_try_at <= ?) ORDER BY last_at IS NOT NULL, last_at LIMIT 5", [nowIso()])) {
+  // Only those with something waiting, so quiet ones never hold up the rest.
+  const due = await db.all<HookRow>(
+    `SELECT * FROM hooks h WHERE enabled = 1 AND (next_try_at IS NULL OR next_try_at <= ?)
+       AND EXISTS (SELECT 1 FROM publications p WHERE p.id > h.cursor AND p.published_at <= ? AND p.root_type IN (SELECT value FROM json_each(h.roots)) ${isProduction(env) ? "AND p.is_fixture = 0" : ""})
+     ORDER BY last_at IS NOT NULL, last_at LIMIT 5`, [nowIso(), settled(env)]);
+  for (const h of due) {
     try { await deliver(env, db, h, env.PUBLIC_ORIGIN); } catch (e) { await db.run("UPDATE hooks SET last_ok = 0, last_at = ?, last_detail = ? WHERE id = ?", [nowIso(), e instanceof Error ? e.message.slice(0, 200) : "Failed", h.id]); }
   }
 }

@@ -31,3 +31,6 @@ CREATE TABLE signin_grants (
 );
 CREATE INDEX signin_grants_app ON signin_grants(app_id);
 CREATE INDEX signin_grants_old ON signin_grants(old_hash);
+
+-- Finding a venue's neighbours, one row of an import at a time.
+CREATE INDEX venues_place ON venues(latitude, longitude);

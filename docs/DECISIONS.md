@@ -28,6 +28,7 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 | 2026-12-23 | Fetched notes are searchable straight away, with no approval step. Their source must allow storing and AI use | They're private, never part of the golf data, and assistants can search them |
 | 2026-12-23 | Assistants connect to `/mcp` by signing in through Cloudflare Access and choosing Allow. Behind it is an ordinary read key, renewed every 8 hours | Nobody pastes keys into Claude, and each connection is revoked on its own |
 | 2026-12-23 | Any app may register to ask for sign-in, but gets nothing until a person allows it | The MCP specification expects it. The page shows where the app returns to |
+| 2026-12-23 | The timer collects from one connection at a time, up to three pages, every 15 minutes. Notifications have their own timer | Cloudflare's free plan allows 50 database statements a run. Pressing Run in the hub goes through every page straight away |
 
 ## Known gaps
 
@@ -66,3 +67,4 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - Search is the hub's own: any word order, with near misses offered when nothing matches. It replaces the need for Algolia.
 - The hub works out course handicap and playing handicap, not a Handicap Index. Only golf unions may issue one.
 - Plays-like yardages use common rules of thumb and haven't been checked against real shots.
+- A very large page (over about 500 KB) can use more processing time than Cloudflare's free plan allows. The hub skips past it, but it won't finish until the page is made smaller or the plan is upgraded.

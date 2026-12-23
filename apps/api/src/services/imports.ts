@@ -45,9 +45,12 @@ export async function getBatch(db: SqlDb, id: string): Promise<BatchRow> {
 /** Every value is checked against the field registry, exactly as a single proposal is. */
 export function checkVenueRows(rows: unknown): VenueRow[] {
   if (!Array.isArray(rows) || rows.length === 0 || rows.length > PART_SIZE) throw badRequest("invalid_rows", `Send between 1 and ${PART_SIZE} venues at a time`);
+  const seen = new Set<string>();
   return rows.map((r: VenueRow, i) => {
     const fail = (why: string) => badRequest("invalid_rows", `Venue ${i + 1}: ${why}`);
     if (typeof r?.id?.system !== "string" || !SYSTEM_RE.test(r.id.system) || typeof r.id.value !== "string" || !r.id.value || r.id.value.length > 100) throw fail("needs an id with a system and a value");
+    if (seen.has(`${r.id.system}:${r.id.value}`)) throw fail("has the same id as another one in this part");
+    seen.add(`${r.id.system}:${r.id.value}`);
     if (!r.values || typeof r.values !== "object") throw fail("has no values");
     const values: VenueRow["values"] = {};
     for (const [field, v] of Object.entries(r.values)) {
@@ -154,20 +157,20 @@ export async function publishNextPart(db: SqlDb, actor: string, id: string): Pro
     changed.push({ id: uuidv7(), root: l.venue, version: l.version + 1, json, hash: await sha256Hex(json), set: { ...d.set, ...(d.set.name ? { n: normaliseName(String(d.set.name)) } : {}) } });
   }
 
-  // Files are in map order, so one box around the part covers its neighbours.
-  const lat = todo.map((r) => r.values.latitude as number);
-  const lon = todo.map((r) => r.values.longitude as number);
-  const near = todo.length
-    ? await db.all<{ id: string; name: string | null; lat: number; lon: number }>(
-        `SELECT id, name, latitude AS lat, longitude AS lon FROM venues WHERE country_code IN (SELECT value FROM json_each(?)) AND latitude BETWEEN ? AND ? AND longitude BETWEEN ? AND ?
-         AND id NOT IN (SELECT entity_id FROM external_ids WHERE entity_type = 'venue' AND status = 'linked' AND system = ?) LIMIT 2000`,
-        [JSON.stringify([...new Set(todo.map((r) => r.values.country_code))]), Math.min(...lat) - 0.03, Math.max(...lat) + 0.03, Math.min(...lon) - 0.06, Math.max(...lon) + 0.06, todo[0]!.id.system],
+  // Each row looks around itself, because an API's records can be in any order.
+  const around = todo.length
+    ? await db.all<{ row: number; id: string; name: string | null; lat: number; lon: number }>(
+        `SELECT j.key AS row, v.id, v.name, v.latitude AS lat, v.longitude AS lon FROM json_each(?) j CROSS JOIN venues v INDEXED BY venues_place
+         WHERE v.latitude BETWEEN json_extract(j.value,'$[0]') - 0.03 AND json_extract(j.value,'$[0]') + 0.03 AND v.longitude BETWEEN json_extract(j.value,'$[1]') - 0.06 AND json_extract(j.value,'$[1]') + 0.06
+         AND NOT EXISTS (SELECT 1 FROM external_ids e WHERE e.entity_type = 'venue' AND e.entity_id = v.id AND e.status = 'linked' AND e.system = ?)`,
+        [JSON.stringify(todo.map((r) => [r.values.latitude, r.values.longitude])), todo[0]!.id.system],
       )
     : [];
 
   const fresh: { id: string; row: VenueRow; json: string; hash: string }[] = [];
   const links: { venue: string; row: VenueRow; score: number; reasons: string[] }[] = [];
-  for (const row of todo) {
+  for (const [n, row] of todo.entries()) {
+    const near = around.filter((v) => v.row === n);
     const place = { name: String(row.values.name), lat: row.values.latitude as number, lon: row.values.longitude as number };
     const best = near.map((v) => ({ v, m: matchPlaces(place, v) })).filter((x) => x.m.verdict !== "different").sort((x, y) => Number(y.m.verdict === "same") - Number(x.m.verdict === "same") || y.m.score - x.m.score)[0];
     if (best?.m.verdict === "same") { links.push({ venue: best.v.id, row, score: best.m.score, reasons: best.m.reasons }); continue; }
@@ -217,6 +220,8 @@ export async function publishNextPart(db: SqlDb, actor: string, id: string): Pro
     await db.batch(stmts);
   } catch (e) {
     if (!(e instanceof Error && /UNIQUE/i.test(e.message))) throw e;
+    // Fine if someone else published this part first. Otherwise something changed underneath it, and it can be tried again.
+    if (!(await db.first("SELECT 1 AS x FROM import_parts WHERE batch_id = ? AND part = ? AND done = 1", [id, next.part]))) throw conflict("changed_meanwhile", "Something else changed one of these venues at the same moment.");
   }
   return getBatch(db, id);
 }

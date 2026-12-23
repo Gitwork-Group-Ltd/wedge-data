@@ -13,7 +13,7 @@ const MAX_BYTES = 768 * 1024;
 const AGENT = "golf-data-hub";
 
 /** Public HTTPS hosts only: no IP addresses, internal names, odd ports or credentials in the URL. */
-export function checkUrl(raw: string): string {
+export function checkUrl(raw: string, nextPage = false): string {
   let u: URL;
   try {
     u = new URL(raw);
@@ -27,7 +27,8 @@ export function checkUrl(raw: string): string {
   if (!host.includes(".") || host.startsWith("[") || /^[\d.]+$/.test(host) || /(^|\.)(localhost|local|internal|lan|home|arpa)\.?$/.test(host)) {
     throw badRequest("invalid_field", "url must be a public web address");
   }
-  for (const k of u.searchParams.keys()) {
+  // A next page often comes with a page_token. The site made that one up itself, and it only goes back to the site.
+  if (!nextPage) for (const k of u.searchParams.keys()) {
     if (/key|token|secret|password|signature/i.test(k)) throw badRequest("invalid_field", `"${k}" in the url looks like a credential. Use a named secret.`);
   }
   u.hash = "";
@@ -104,8 +105,9 @@ async function robotsFor(db: SqlDb, url: string): Promise<string | null> {
   return robots;
 }
 
-export async function fetchFor(env: Env, db: SqlDb, i: IntegrationRow, target: string): Promise<Fetched> {
-  let url = checkUrl(target);
+export async function fetchFor(env: Env, db: SqlDb, i: IntegrationRow, target: string, nextPage = false): Promise<Fetched> {
+  let url = checkUrl(target, nextPage);
+  if (nextPage && siteOf(url) !== siteOf(i.url!)) return { ok: false, detail: "That address is on a different host" };
   const headers: Record<string, string> = { accept: i.kind === "api" ? "application/json, application/geo+json, text/csv;q=0.9, */*;q=0.5" : i.kind === "rss" ? "application/rss+xml, application/atom+xml, application/xml, text/html" : "text/html" };
   const crawl = i.kind !== "api";
   if (i.auth_type !== "none") {

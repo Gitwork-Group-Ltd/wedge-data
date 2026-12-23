@@ -6,13 +6,13 @@
 import { applyMapping, applyNotes, nextUrl, readBody, shapeOf, type MappedRow, type Mapping, type Shape } from "@hub/schema";
 import type { Env } from "../env.js";
 import type { SqlDb, Stmt } from "../lib/db.js";
-import { conflict } from "../lib/errors.js";
-import { nowIso, sha256Hex, uuidv7 } from "../lib/ids.js";
+import { conflict, HttpError } from "../lib/errors.js";
+import { chunkJson, nowIso, sha256Hex, uuidv7 } from "../lib/ids.js";
 import { IntegrationsRepo, type IntegrationRow } from "../repo/integrations.js";
 import { SourcesRepo } from "../repo/sources.js";
-import { addNotes, brainDb, MAX_NOTES } from "./brain.js";
+import { addNotes, brainDb } from "./brain.js";
 import { compare, liveFor } from "./compare.js";
-import { fetchFor } from "./fetcher.js";
+import { fetchFor, type Fetched } from "./fetcher.js";
 import { assertSourceUsable } from "./guard.js";
 import { PART_SIZE } from "./imports.js";
 
@@ -26,6 +26,14 @@ export async function look(env: Env, db: SqlDb, i: IntegrationRow): Promise<Shap
   if (!r.ok) return { error: r.detail, wait: r.wait === true };
   if (r.cut) return { error: "The answer is too big to read in one go. If it has pages, ask for fewer at a time.", wait: false };
   return shapeOf(r.text, r.type, r.url);
+}
+
+/** The next page to read. An address that can't be used ends the run, so it never gets stuck on it. */
+async function read(env: Env, db: SqlDb, i: IntegrationRow, url: string): Promise<Fetched> {
+  try { return await fetchFor(env, db, i, url, url !== i.url); } catch (e) {
+    if (e instanceof HttpError) return { ok: false, detail: e.message };
+    throw e;
+  }
 }
 
 async function abandon(db: SqlDb, i: IntegrationRow, s: Sync | null) {
@@ -46,19 +54,19 @@ export async function step(env: Env, db: SqlDb, i: IntegrationRow, m: Mapping): 
     if (open) throw conflict("list_waiting", "The last list from this one is still waiting to be checked");
   }
   const url = s?.url ?? i.url!;
-  const got = await fetchFor(env, db, i, url);
+  const got = await read(env, db, i, url);
   if (!got.ok) {
     if (got.wait) return { ok: false, queued: 0, detail: got.detail, more: true };
     await abandon(db, i, s);
     return { ok: false, queued: 0, detail: got.detail };
   }
-  const read = got.cut ? null : readBody(got.text, got.type);
-  if (!read) {
+  const data = got.cut ? null : readBody(got.text, got.type);
+  if (!data) {
     await abandon(db, i, s);
     return { ok: false, queued: 0, detail: got.cut ? "The answer is too big to read in one go" : "It no longer answers with data the hub can read" };
   }
   const now = nowIso();
-  const { rows, skipped, total } = applyMapping(read.body, m);
+  const { rows, skipped, total } = applyMapping(data.body, m);
   if (!s && total > 0 && !rows.length) return { ok: false, queued: 0, detail: `None of the ${total} records could be used: ${[...new Set(skipped.map((x) => x.why))].join(", ")}. Check the fields.` };
 
   const fresh = !s;
@@ -79,13 +87,15 @@ export async function step(env: Env, db: SqlDb, i: IntegrationRow, m: Mapping): 
     { sql: `INSERT INTO source_records (id, source_id, url, title, fetched_at, idempotency_key, created_by, created_at, integration_id, is_fixture) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, params: [s.record, source.id, i.url, i.name, now, `sync:${s.record}`, `integration:${i.id}`, now, i.id, source.kind === "fixture" ? 1 : 0] },
     { sql: `INSERT INTO import_batches (id, source_id, source_record_id, title, file_hash, state, parts, created_by, created_at) VALUES (?, ?, ?, ?, ?, 'uploading', 1, ?, ?)`, params: [s.batch, source.id, s.record, `${i.name}, ${new Date(now).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}`, `sync:${s.batch}`, `integration:${i.id}`, now] },
   );
-  for (let k = 0; k < news.length; k += PART_SIZE) stmts.push({ sql: "INSERT INTO import_parts (batch_id, part, rows_json) VALUES (?, ?, ?)", params: [s.batch, ++s.parts, JSON.stringify(news.slice(k, k + PART_SIZE))] });
+  const parts: { part: number; rows: string }[] = [];
+  for (let k = 0; k < news.length; k += PART_SIZE) parts.push({ part: ++s.parts, rows: JSON.stringify(news.slice(k, k + PART_SIZE)) });
+  for (const p of chunkJson(parts)) stmts.push({ sql: "INSERT INTO import_parts (batch_id, part, rows_json) SELECT ?, json_extract(value,'$.part'), json_extract(value,'$.rows') FROM json_each(?)", params: [s.batch, p] });
   s.rows += news.length;
   s.read += total;
   for (const x of skipped) s.skipped[x.why] = (s.skipped[x.why] ?? 0) + 1;
   if (news.length) s.hash = await sha256Hex(s.hash + JSON.stringify(marks));
 
-  const next = s.page < MAX_PAGES ? nextUrl(read.body, m, url, s.page, total) : null;
+  const next = s.page < MAX_PAGES ? nextUrl(data.body, m, url, s.page, total) : null;
   if (next) {
     Object.assign(s, { url: next, page: s.page + 1 });
     stmts.push({ sql: "UPDATE integrations SET sync_json = ? WHERE id = ?", params: [JSON.stringify(s), i.id] });
@@ -120,17 +130,17 @@ export async function stepNotes(env: Env, db: SqlDb, i: IntegrationRow, m: Mappi
   const s: NoteSync = i.sync_json ? JSON.parse(i.sync_json) : { url: i.url!, page: 1, read: 0, kept: 0, skipped: {} };
   const save = (v: string | null) => db.run("UPDATE integrations SET sync_json = ? WHERE id = ?", [v, i.id]);
   const stop = async (detail: string): Promise<StepResult> => { await save(null); return { ok: false, queued: 0, detail }; };
-  const got = await fetchFor(env, db, i, s.url);
+  const got = await read(env, db, i, s.url);
   if (!got.ok) return got.wait ? { ok: false, queued: 0, detail: got.detail, more: true } : stop(got.detail);
-  const read = got.cut ? null : readBody(got.text, got.type);
-  if (!read) return stop(got.cut ? "The answer is too big to read in one go. Ask for fewer at a time." : "It no longer answers with data the hub can read");
-  const { rows, skipped, total } = applyNotes(read.body, m);
+  const data = got.cut ? null : readBody(got.text, got.type);
+  if (!data) return stop(got.cut ? "The answer is too big to read in one go. Ask for fewer at a time." : "It no longer answers with data the hub can read");
+  const { rows, skipped, total } = applyNotes(data.body, m);
   for (const x of skipped) s.skipped[x.why] = (s.skipped[x.why] ?? 0) + 1;
   if (s.page === 1 && total > 0 && !rows.length) return stop(`None of the ${total} records could be used: ${Object.keys(s.skipped).join(", ")}. Check the fields.`);
-  for (let k = 0; k < rows.length; k += MAX_NOTES) await addNotes(brainDb(env), { id: m.system, name: i.name.slice(0, 60), about: "" }, rows.slice(k, k + MAX_NOTES));
+  if (rows.length) await addNotes(brainDb(env), { id: m.system, name: i.name.slice(0, 60), about: "" }, rows, rows.length);
   s.read += total;
   s.kept += rows.length;
-  const next = s.page < MAX_PAGES ? nextUrl(read.body, m, s.url, s.page, total) : null;
+  const next = s.page < MAX_PAGES ? nextUrl(data.body, m, s.url, s.page, total) : null;
   if (next) {
     await save(JSON.stringify({ ...s, url: next, page: s.page + 1 }));
     return { ok: true, queued: s.kept, detail: `Page ${s.page} read, ${s.read.toLocaleString("en-GB")} records so far`, more: true };

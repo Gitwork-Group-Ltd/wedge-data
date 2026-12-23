@@ -21,7 +21,7 @@ import { checkUrl, secretFor } from "../services/fetcher.js";
 import { assertIntegrationAllowed, collect, testConnection } from "../services/integrations.js";
 import { assertSourceUsable } from "../services/guard.js";
 import { addPart, batchSample, createBatch, getBatch, publishNextPart, rejectBatch } from "../services/imports.js";
-import { answer, checkRequest } from "../services/signin.js";
+import { answer, ASKED, checkRequest } from "../services/signin.js";
 import { originOf } from "./signin.js";
 import { agentState, dataMap, integrationStatus } from "../services/layers.js";
 import { decideClaim, headSnapshot, proposalDetail, rejectProposal, submitProposal, type ClaimInput } from "../services/proposals.js";
@@ -516,9 +516,13 @@ admin.put("/users/:email", requireUser("admin"), async (c) => {
 
 /** An assistant asking to connect: who it says it is, and where it would go back to. */
 admin.get("/signin", requireUser("viewer"), async (c) => {
-  const a = await checkRequest(new D1Adapter(c.env.CORE_DB), c.req.query(), originOf(c));
+  const twice = c.req.queries();
+  if (ASKED.some((k) => (twice[k]?.length ?? 0) > 1)) throw badRequest("unsupported", "This sign-in request says the same thing twice, so it was stopped.");
+  const request = c.req.query();
+  const a = await checkRequest(new D1Adapter(c.env.CORE_DB), request, originOf(c));
   const to = new URL(a.redirect);
-  return c.json({ name: a.app.name, goes_to: ["https:", "http:"].includes(to.protocol) ? to.host : `an app on this computer (${to.protocol})`, local: to.protocol !== "https:", notes: !!c.env.BRAIN_DB });
+  // The page sends back exactly what was checked here, never its own reading of the address.
+  return c.json({ request, name: a.app.name, goes_to: ["https:", "http:"].includes(to.protocol) ? to.host : `an app on this computer (${to.protocol})`, local: to.protocol !== "https:", notes: !!c.env.BRAIN_DB });
 });
 admin.post("/signin", requireUser("viewer"), async (c) => {
   const b = await jsonBody(c);

@@ -30,8 +30,8 @@ export function compare(now: VenueSnapshot, values: MappedRow["values"], sourceI
     else if (ours.source_id === sourceId) { if (ours.value !== theirs) out.set[field] = theirs; }
     else if (!sameValue(field, ours.value as string | number, theirs)) out.clash.push({ field, ours: ours.value as string | number, from: ours.source_name, theirs });
   }
-  // Half a location is worse than none.
-  if (("latitude" in out.set) !== ("longitude" in out.set)) { delete out.set.latitude; delete out.set.longitude; }
+  // Half of one source's location and half of another's is worse than none.
+  for (const [a, b] of [["latitude", "longitude"], ["longitude", "latitude"]] as const) if (a in out.set && !(b in out.set) && now.fields[b]?.source_id !== sourceId) delete out.set[a];
   return out;
 }
 

@@ -73,8 +73,9 @@ export function parseCsv(text: string): Obj[] {
     else cell += c;
   }
   if (cell || row.length) { row.push(cell.replace(/\r$/, "")); rows.push(row); }
-  const head = (rows.shift() ?? []).map((h, i) => h.trim().replaceAll(".", "_") || `column_${i + 1}`);
-  return rows.filter((r) => r.some((c) => c.trim())).map((r) => Object.fromEntries(head.map((h, i) => [h, r[i]?.trim() || null])));
+  const head = (rows.shift() ?? []).slice(0, 200).map((h, i) => h.trim().replaceAll(".", "_") || `column_${i + 1}`);
+  // Only the cells a row has, so a wide heading over many short rows stays quick.
+  return rows.filter((r) => r.some((c) => c.trim())).map((r) => Object.fromEntries(r.slice(0, head.length).map((c, i) => [head[i]!, c.trim() || null])));
 }
 
 const ENTITY: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "\u2013", mdash: "\u2014", hellip: "\u2026", lsquo: "\u2018", rsquo: "\u2019", ldquo: "\u201c", rdquo: "\u201d", pound: "\u00a3", eacute: "\u00e9" };
@@ -84,11 +85,21 @@ const entities = (t: string) => t.replace(/&(#x?[0-9a-f]{1,6}|[a-z]{2,8});/gi, (
   return n > 31 && n < 0x110000 && !(n >= 0xd800 && n < 0xe000) ? String.fromCodePoint(n) : " ";
 });
 
-/** Web markup as plain text. Text that isn't markup is left as it is. */
+/** Web markup as plain text. Text that isn't markup is left as it is. Every pattern stops at the next "<", so no page can make it slow. */
 export function plain(t: string): string {
-  if (!/<\/?[a-z][^<>]*>/i.test(t)) return /&(#\d+|[a-z]+);/i.test(t) ? entities(t).trim() : t.trim();
-  return entities(t.replace(/<(script|style)\b[^>]*>[\s\S]*?(<\/\1\s*>|$)/gi, "").replace(/<li\b[^>]*>/gi, "\n- ").replace(/<(br|\/p|\/div|\/h[1-6]|\/ul|\/ol|\/tr|\/blockquote)\b[^>]*>/gi, "\n").replace(/<\/?[a-z][^<>]*>/gi, ""))
+  if (!/<\/?[a-z][^<>]*>/i.test(t)) return /&(#\d{1,7}|[a-z]{1,8});/i.test(t) ? entities(t).trim() : t.trim();
+  return entities(t.replace(/<(script|style)\b[^<>]*>[\s\S]*?(<\/\1\s*>|$)/gi, "").replace(/<li\b[^<>]*>/gi, "\n- ").replace(/<(br|\/p|\/div|\/h[1-6]|\/ul|\/ol|\/tr|\/blockquote)\b[^<>]*>/gi, "\n").replace(/<\/?[a-z][^<>]*>/gi, ""))
     .replace(/[ \t]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/** Atom keeps its link in an attribute, sometimes with others beside it. */
+function atomLink(e: string): string | null {
+  for (const [tag] of [...e.matchAll(/<link\b[^<>]{1,1000}>/gi)].slice(0, 20)) {
+    const rel = /\srel=["']([a-z]{1,30})["']/i.exec(tag)?.[1];
+    const href = /\shref=["']([^"'\s]{1,900})["']/i.exec(tag)?.[1];
+    if (href && (!rel || rel.toLowerCase() === "alternate")) return href;
+  }
+  return null;
 }
 
 /** RSS and Atom entries as records. Null when it isn't a feed. */
@@ -107,7 +118,7 @@ function readFeedRows(text: string): Obj[] | null {
       }
       return null;
     };
-    const link = get("link") ?? /<link\b(?![^>]*rel=["'](?!alternate))[^>]*href=["']([^"']+)["']/i.exec(e)?.[1] ?? null;
+    const link = get("link") ?? atomLink(e);
     return { id: get("guid", "id") ?? link, title: get("title"), link: link && entities(link), date: get("updated", "published", "pubDate", "dc:date"), content: get("content:encoded", "content", "description", "summary") };
   });
 }
