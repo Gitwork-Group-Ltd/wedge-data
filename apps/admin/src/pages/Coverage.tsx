@@ -23,7 +23,6 @@ const pct = (x: number | null) => (x === null ? <span className="muted">None</sp
 
 function verdict(r: Against): { label: string; tone: "good" | "warn" | "plain" } {
   const s = PARTS.map((p) => share(r, p)).filter((x) => x !== null);
-  if (!r.clubs) return { label: "Not loaded yet", tone: "plain" };
   if (s.every((x) => x >= READY)) return { label: "Ready to leave", tone: "good" };
   return s.every((x) => x >= HALF) ? { label: "Getting there", tone: "warn" } : { label: "Still needed", tone: "plain" };
 }
@@ -89,7 +88,9 @@ export function Coverage() {
                             <tr key={c.code}>
                               <th scope="row">{countryName(c.code)}</th>
                               <td data-label="Our venues">{n(c.venues)}</td>
-                              {total.clubs > 0 && <>{PARTS.map((p) => <td key={p.label} data-label={p.label}>{c.clubs ? pct(share(c, p)) : <span className="muted">Not loaded</span>}</td>)}<td data-label="golfapi.io"><Tag tone={v.tone}>{v.label}</Tag></td></>}
+                              {total.clubs > 0 && (c.clubs
+                                ? <>{PARTS.map((p) => <td key={p.label} data-label={p.label}>{pct(share(c, p))}</td>)}<td data-label="golfapi.io"><Tag tone={v.tone}>{v.label}</Tag></td></>
+                                : <td colSpan={4} data-label="golfapi.io"><span className="muted">Not loaded yet</span></td>)}
                             </tr>
                           );
                         })}
