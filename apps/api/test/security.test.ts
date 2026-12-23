@@ -208,7 +208,7 @@ describe("OpenAPI", () => {
   it("documents every /v1 route and nothing else", async () => {
     const spec = (await h.json("/v1/openapi.json")).body;
     const { v1 } = await import("../src/routes/v1.js");
-    const routed = v1.routes.filter((r) => r.method === "GET" && r.path !== "/openapi.json").map((r) => r.path.replace(/:(\w+)/g, "{$1}"));
+    const routed = v1.routes.filter((r) => r.method !== "ALL" && r.path !== "/openapi.json").map((r) => r.path.replace(/:(\w+)/g, "{$1}"));
     expect(Object.keys(spec.paths).sort()).toEqual([...new Set(routed)].sort());
     expect(TEAM).toBeTruthy();
   });

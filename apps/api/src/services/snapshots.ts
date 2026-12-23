@@ -217,10 +217,10 @@ export function materialiseStmts(snapshot: Snapshot): Stmt[] {
     const name = txt(fv(f, "name"));
     return [
       {
-        sql: `UPDATE venues SET status = 'published', name = ?, normalised_name = ?, country_code = ?, region = ?, locality = ?, latitude = ?, longitude = ?, website = ?, phone = ?, updated_at = ? WHERE id = ?`,
+        sql: `UPDATE venues SET status = 'published', name = ?, normalised_name = ?, country_code = ?, region = ?, locality = ?, latitude = ?, longitude = ?, website = ?, phone = ?, address = ?, postcode = ?, updated_at = ? WHERE id = ?`,
         params: [
           name, name ? normaliseName(name) : null, txt(fv(f, "country_code")), txt(fv(f, "region")), txt(fv(f, "locality")),
-          num(fv(f, "latitude")), num(fv(f, "longitude")), txt(fv(f, "website")), txt(fv(f, "phone")), now, snapshot.id,
+          num(fv(f, "latitude")), num(fv(f, "longitude")), txt(fv(f, "website")), txt(fv(f, "phone")), txt(fv(f, "address")), txt(fv(f, "postcode")), now, snapshot.id,
         ],
       },
     ];

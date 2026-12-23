@@ -1,8 +1,10 @@
 /** Public read API. Approved data only, served from immutable publications. API key required. */
 import { Hono, type Context } from "hono";
 import { EQUIPMENT_CATEGORIES, fv, snapshotValues, type Attribution, type CourseSnapshot, type EquipmentSnapshot, type FieldMap, type RootType, type Snapshot, type VenueSnapshot } from "@hub/schema";
+import { courseHandicap, playingHandicap, scoreRound } from "@hub/scoring";
 import { requireToken } from "../auth/middleware.js";
 import { isProduction, type AppBindings, type Env } from "../env.js";
+import { jsonBody } from "../lib/body.js";
 import { D1Adapter, type SqlDb } from "../lib/db.js";
 import { badRequest, forbidden, notFound } from "../lib/errors.js";
 import { sha256Hex, stableStringify } from "../lib/ids.js";
@@ -208,6 +210,24 @@ v1.get("/equipment/:id", async (c) => {
     variants: s.variants.map((v) => ({ id: v.id, key: v.key, values: plain(v.fields), provenance: provenance(v.fields) })),
     attribution: await attributions(db, s),
   });
+});
+
+/** Handicap strokes, net score and Stableford for one round. Nothing is stored. */
+v1.post("/scoring", async (c) => {
+  const b = await jsonBody(c, 20_000);
+  const n = (o: Record<string, unknown>, k: string) => { const v = o[k]; if (typeof v !== "number" || !Number.isFinite(v)) throw badRequest("invalid_field", `${k} must be a number`); return v; };
+  const holes = Array.isArray(b.holes) ? (b.holes as Record<string, unknown>[]) : [];
+  if (holes.length !== 9 && holes.length !== 18) throw badRequest("invalid_field", "holes must list 9 or 18 holes");
+  const card = holes.map((h) => ({ number: n(h, "number"), par: n(h, "par"), stroke_index: n(h, "stroke_index") }));
+  const tee = { par: card.reduce((t, h) => t + h.par, 0), course_rating: n(b, "course_rating"), slope_rating: n(b, "slope_rating") };
+  const [index, size] = [n(b, "handicap_index"), holes.length as 9 | 18];
+  try {
+    const playing = playingHandicap(index, tee, b.allowance === undefined ? 1 : n(b, "allowance"), size);
+    return c.json({ course_handicap: courseHandicap(index, tee, size), playing_handicap: playing, ...scoreRound(playing, card, holes.map((h) => (h.gross == null ? null : n(h, "gross")))) });
+  } catch (e) {
+    if (e instanceof RangeError) throw badRequest("invalid_field", e.message);
+    throw e;
+  }
 });
 
 v1.get("/changes", async (c) => {

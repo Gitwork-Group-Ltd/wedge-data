@@ -1,0 +1,118 @@
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { ADMIN, fixtureSource, harness, post, put, REVIEWER, VIEWER, type Harness } from "./helpers.js";
+
+// Every venue here is made up, in the sea off West Africa.
+const row = (value: string, name: string, latitude: number, more: object = {}) => ({ id: { system: "madeup", value }, values: { name, country_code: "GB", latitude, longitude: 0.5, locality: "Testham", ...more } });
+
+describe("bulk venue import", () => {
+  let h: Harness;
+  let sourceId: string;
+  const send = async (hash: string, parts: object[][], source = sourceId, as = REVIEWER) => {
+    const b = await h.json("/admin/api/imports", { ...post({ source_id: source, title: `File ${hash}`, fetched_at: "2026-12-20T00:00:00Z", file_hash: hash, parts: parts.length }), as });
+    if (b.status !== 201) return b;
+    for (const [i, rows] of parts.entries()) {
+      const r = await h.json(`/admin/api/imports/${b.body.id}/parts/${i + 1}`, { ...put({ rows }), as });
+      if (r.status !== 200) return r;
+    }
+    return b;
+  };
+  const publish = (id: string, as = REVIEWER) => h.json(`/admin/api/imports/${id}/publish`, { ...post({}), as });
+  const search = async (q: string) => (await h.json(`/admin/api/places?q=${encodeURIComponent(q)}`, { as: VIEWER })).body;
+
+  beforeAll(async () => { h = await harness(); });
+  afterAll(() => h.stop());
+
+  it("adds the file's sources as unreviewed, once, and refuses the data until one is approved", async () => {
+    const first = await h.json("/admin/api/sources/propose", { ...post({ sources: [fixtureSource] }), as: ADMIN });
+    const again = await h.json("/admin/api/sources/propose", { ...post({ sources: [fixtureSource] }), as: ADMIN });
+    expect(first.body.sources[0].review_status).toBe("unreviewed");
+    expect(again.body.sources[0].id).toBe(first.body.sources[0].id);
+    sourceId = first.body.sources[0].id;
+    expect((await send("a", [[row("1", "Fictional Heath Golf Club", 1)]])).status).toBe(403);
+    expect((await h.json("/admin/api/sources/propose", { ...post({ sources: [fixtureSource] }), as: REVIEWER })).status).toBe(403);
+    await h.json(`/admin/api/sources/${sourceId}/review`, { ...post({ status: "approved" }), as: ADMIN });
+  });
+
+  it("serves nothing until a person publishes, then serves it all with its source", async () => {
+    const b = await send("b", [[row("1", "Fictional Heath Golf Club", 1), row("2", "Imaginary Downs", 2, { postcode: "TE1 1ST" })], [row("3", "Saint Fiction Links", 3)]]);
+    expect((await h.json("/v1/venues", { token: h.tokens.read_api })).body.data).toEqual([]);
+    expect((await publish(b.body.id, VIEWER)).status).toBe(403);
+    expect((await publish(b.body.id)).body).toMatchObject({ state: "publishing", published: 2 });
+    expect((await publish(b.body.id)).body).toMatchObject({ state: "done", published: 3, held: 0 });
+    expect((await publish(b.body.id)).status).toBe(409);
+    const list = (await h.json("/v1/venues", { token: h.tokens.read_api })).body.data;
+    expect(list).toHaveLength(3);
+    const one = (await h.json(`/v1/venues/${list.find((v: any) => v.name === "Imaginary Downs").id}`, { token: h.tokens.read_api })).body;
+    expect(one.values.postcode).toBe("TE1 1ST");
+    expect(one.provenance.name).toMatchObject({ source_id: sourceId, observed_at: "2026-12-20T00:00:00Z" });
+    expect(one.provenance.name.approved_by).toBeUndefined();
+    expect(one.attribution[0].attribution).toBe(fixtureSource.attribution);
+  });
+
+  it("sends the same file once, and skips venues it already has", async () => {
+    const same = await h.json("/admin/api/imports", { ...post({ source_id: sourceId, title: "x", fetched_at: "2026-12-20", file_hash: "b", parts: 2 }), as: REVIEWER });
+    expect(same.body).toMatchObject({ created: false, state: "done" });
+    const b = await send("c", [[row("1", "Fictional Heath Golf Club", 1), row("4", "Pretend Park", 4)]]);
+    expect((await publish(b.body.id)).body).toMatchObject({ published: 1, linked: 0, held: 0 });
+  });
+
+  it("links a clear match from another list and holds a doubtful one for a person", async () => {
+    const other = (r: any) => ({ ...r, id: { system: "elsewhere", value: r.id.value } });
+    const b = await send("d", [[other(row("z1", "Fictional Heath", 1.003)), other(row("z2", "Somewhere Else", 2.002)), other(row("z3", "Brand New Links", 9))]]);
+    expect((await publish(b.body.id)).body).toMatchObject({ published: 1, linked: 1, held: 1, state: "done" });
+    const detail = (await h.json(`/admin/api/imports/${b.body.id}`, { as: VIEWER })).body;
+    expect(detail.held[0].like.name).toBe("Imaginary Downs");
+    expect(detail.import).toMatchObject({ source_name: fixtureSource.name, licence: fixtureSource.licence });
+    expect((await search("Fictional Heath")).total).toBe(1);
+  });
+
+  it("refuses bad rows, too many rows and a missing part", async () => {
+    expect((await send("e", [[row("1", "Bad", 91)]])).body.error.message).toMatch(/latitude/);
+    expect((await send("f", [[{ ...row("1", "Bad", 1), values: { name: "Only a name" } }]])).body.error.message).toMatch(/country_code/);
+    expect((await send("g", [[row("1", "Bad", 1, { owner: "A Person" })]])).body.error.message).toMatch(/isn't a venue field/);
+    expect((await send("h", [Array.from({ length: 41 }, (_, i) => row(`n${i}`, `N ${i}`, 5))])).status).toBe(400);
+    const b = await h.json("/admin/api/imports", { ...post({ source_id: sourceId, title: "gap", fetched_at: "2026-12-20", file_hash: "i", parts: 2 }), as: REVIEWER });
+    expect((await h.json(`/admin/api/imports/${b.body.id}/parts/2`, { ...put({ rows: [row("q", "Q", 6)] }), as: REVIEWER })).status).toBe(409);
+    expect((await publish(b.body.id)).status).toBe(409);
+  });
+
+  it("rejects a list without publishing any of it", async () => {
+    const b = await send("j", [[row("r1", "Rejected Greens", 7)]]);
+    expect((await h.json(`/admin/api/imports/${b.body.id}/reject`, { ...post({ note: "Not golf" }), as: REVIEWER })).status).toBe(200);
+    expect((await publish(b.body.id)).status).toBe(409);
+    expect((await search("Rejected Greens")).total).toBe(0);
+  });
+
+  it("finds venues by any word, by town, and through typing mistakes", async () => {
+    expect((await search("heath fictional")).places.map((p: any) => p.name)).toEqual(["Fictional Heath Golf Club"]);
+    expect((await search("testham downs")).places.map((p: any) => p.name)).toEqual(["Imaginary Downs"]);
+    const typo = await search("Imagnary Dwons");
+    expect(typo.suggested).toBe(true);
+    expect(typo.places[0].name).toBe("Imaginary Downs");
+    expect((await search("zzzzzz")).places).toEqual([]);
+    expect((await h.json("/admin/api/places?country=FR", { as: VIEWER })).body.total).toBe(0);
+  });
+
+  it("stops publishing if the source loses its approval part way", async () => {
+    const b = await send("k", [[row("s1", "First Half", 11)], [row("s2", "Second Half", 12)]]);
+    await publish(b.body.id);
+    await h.json(`/admin/api/sources/${sourceId}/review`, { ...post({ status: "rejected" }), as: ADMIN });
+    expect((await publish(b.body.id)).status).toBe(403);
+    expect((await search("Second Half")).places.map((p: any) => p.name)).not.toContain("Second Half");
+  });
+});
+
+describe("scoring", () => {
+  let h: Harness;
+  beforeAll(async () => { h = await harness(); });
+  afterAll(() => h.stop());
+  const holes = Array.from({ length: 18 }, (_, i) => ({ number: i + 1, par: 4, stroke_index: i + 1, gross: 5 }));
+  it("scores a round, and explains a bad request", async () => {
+    const ask = (body: object, token = h.tokens.read_api) => h.json("/v1/scoring", { ...post(body), token });
+    const good = { handicap_index: 18, course_rating: 72, slope_rating: 113, holes };
+    expect((await ask(good)).body).toMatchObject({ course_handicap: 18, playing_handicap: 18, net: 72, points: 36 });
+    expect((await ask({ ...good, slope_rating: 1 })).status).toBe(400);
+    expect((await ask({ ...good, holes: holes.slice(0, 5) })).status).toBe(400);
+    expect((await ask(good, "nope")).status).toBe(401);
+  });
+});

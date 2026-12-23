@@ -9,14 +9,18 @@ import { badRequest, conflict, forbidden, notFound } from "../lib/errors.js";
 import { normaliseName } from "../lib/normalise.js";
 import { IntegrationsRepo, type IntegrationInput } from "../repo/integrations.js";
 import { AuditRepo } from "../repo/audit.js";
+import { RecordsRepo } from "../repo/records.js";
 import { SourcesRepo, type NewSource } from "../repo/sources.js";
 import { TokensRepo } from "../repo/tokens.js";
 import { UsersRepo } from "../repo/users.js";
 import { checkUrl, secretFor } from "../services/fetcher.js";
 import { assertIntegrationAllowed, collect, testConnection } from "../services/integrations.js";
+import { assertSourceUsable } from "../services/guard.js";
+import { addPart, batchSample, createBatch, getBatch, publishNextPart, rejectBatch } from "../services/imports.js";
 import { agentState, dataMap, integrationStatus } from "../services/layers.js";
-import { decideClaim, headSnapshot, proposalDetail, rejectProposal } from "../services/proposals.js";
+import { decideClaim, headSnapshot, proposalDetail, rejectProposal, submitProposal, type ClaimInput } from "../services/proposals.js";
 import { publishProposal, rollback, type WarningAck } from "../services/publish.js";
+import { searchPlaces } from "../services/search.js";
 
 export const admin = new Hono<AppBindings>();
 
@@ -80,6 +84,28 @@ admin.post("/sources", requireUser("admin"), async (c) => {
   return c.json({ id }, 201);
 });
 
+/**
+ * An uploaded file says where its data came from. Sources the hub doesn't know are added as
+ * unreviewed, with the terms filled in, so approving is all that's left for a person to do.
+ */
+admin.post("/sources/propose", requireUser("admin"), async (c) => {
+  const b = await jsonBody(c);
+  if (!Array.isArray(b.sources) || b.sources.length === 0 || b.sources.length > 20) throw badRequest("invalid_field", "sources must list between 1 and 20 sources");
+  const db = new D1Adapter(c.env.CORE_DB);
+  const repo = new SourcesRepo(db);
+  const by = actorId(c.var.actor);
+  const wanted = b.sources.map((s) => parseSource(s as Record<string, unknown>));
+  if (isProduction(c.env) && wanted.some((s) => s.kind === "fixture")) throw forbidden("Fictional fixtures are not allowed in production");
+  const have = new Map((await repo.list()).map((s) => [s.name, s]));
+  for (const s of wanted) {
+    if (have.has(s.name)) continue;
+    const id = await repo.create({ ...s, created_by: by });
+    await new AuditRepo(db).log(by, "source.created", "source", id, s);
+    have.set(s.name, (await repo.get(id))!);
+  }
+  return c.json({ sources: wanted.map((s) => have.get(s.name)!) });
+});
+
 admin.put("/sources/:id", requireUser("admin"), async (c) => {
   const s = parseSource(await jsonBody(c));
   const db = new D1Adapter(c.env.CORE_DB);
@@ -98,6 +124,48 @@ admin.post("/sources/:id/review", requireUser("admin"), async (c) => {
   const { changes } = await new SourcesRepo(db).review(c.req.param("id"), status as SourceReviewState, by);
   if (!changes) throw notFound("Source not found");
   await new AuditRepo(db).log(by, "source.reviewed", "source", c.req.param("id"), { status });
+  return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- uploads
+/** One model from an uploaded file. It joins the review queue like any other proposal. */
+admin.post("/imports/equipment", requireUser("reviewer"), async (c) => {
+  const b = await jsonBody(c);
+  const db = new D1Adapter(c.env.CORE_DB);
+  const by = actorId(c.var.actor);
+  const source = assertSourceUsable(await new SourcesRepo(db).get(str(b, "source_id", { required: true })!), "store");
+  const url = str(b, "url", { required: true })!;
+  if (!/^https?:\/\//.test(url)) throw badRequest("invalid_field", "url must be http(s)");
+  const at = isoDate(b, "fetched_at")!;
+  const title = str(b, "title", { required: true, max: 200 })!;
+  const key = `equipment-csv:${url}:${at}`;
+  if (!Array.isArray(b.claims)) throw badRequest("no_claims", "A proposal needs at least one claim");
+  const { id } = await new RecordsRepo(db).create({
+    source_id: source.id, url, title, fetched_at: at, content_hash: null, contributor_hash: null, metadata_json: null, idempotency_key: key, created_by: by, integration_id: null, is_fixture: source.kind === "fixture" ? 1 : 0,
+  });
+  const claims = (b.claims as ClaimInput[]).map((x) => ({ ...x, source_record_id: id, observed_at: at }));
+  return c.json(await submitProposal(db, by, "admin", { idempotency_key: key, title, root_type: "equipment", claims }), 201);
+});
+
+admin.get("/imports", requireUser("viewer"), async (c) => c.json({
+  imports: await new D1Adapter(c.env.CORE_DB).all(
+    `SELECT b.*, s.name AS source_name, s.licence, s.attribution FROM import_batches b JOIN sources s ON s.id = b.source_id ORDER BY b.created_at DESC LIMIT 50`),
+}));
+admin.post("/imports", requireUser("reviewer"), async (c) => {
+  const b = await jsonBody(c);
+  return c.json(await createBatch(new D1Adapter(c.env.CORE_DB), actorId(c.var.actor), {
+    source_id: str(b, "source_id", { required: true })!, title: str(b, "title", { required: true, max: 200 })!, url: str(b, "url"),
+    fetched_at: isoDate(b, "fetched_at")!, file_hash: str(b, "file_hash", { required: true, max: 64 })!, parts: b.parts as number,
+  }), 201);
+});
+admin.put("/imports/:id/parts/:part", requireUser("reviewer"), async (c) => c.json(await addPart(new D1Adapter(c.env.CORE_DB), c.req.param("id"), Number(c.req.param("part")), (await jsonBody(c)).rows)));
+admin.get("/imports/:id", requireUser("viewer"), async (c) => {
+  const db = new D1Adapter(c.env.CORE_DB);
+  return c.json({ import: await getBatch(db, c.req.param("id")), ...(await batchSample(db, c.req.param("id"))) });
+});
+admin.post("/imports/:id/publish", requireUser("reviewer"), async (c) => c.json(await publishNextPart(new D1Adapter(c.env.CORE_DB), actorId(c.var.actor), c.req.param("id"))));
+admin.post("/imports/:id/reject", requireUser("reviewer"), async (c) => {
+  await rejectBatch(new D1Adapter(c.env.CORE_DB), actorId(c.var.actor), c.req.param("id"), str(await jsonBody(c), "note", { max: 500 }));
   return c.json({ ok: true });
 });
 
@@ -281,29 +349,26 @@ admin.post("/proposals/:id/reject", requireUser("reviewer"), async (c) => {
 });
 
 // ---------------------------------------------------------------- courses and venues
-admin.get("/courses", requireUser("viewer"), async (c) => {
-  const q = normaliseName(c.req.query("q") ?? "");
+/** Venues and their courses in one list. Every word has to match somewhere; if nothing does, near misses are offered. */
+admin.get("/places", requireUser("viewer"), async (c) => {
   const db = new D1Adapter(c.env.CORE_DB);
-  const rows = await db.all(
-    `SELECT c.id, c.name, c.status, c.holes_count, c.par_total, v.name AS venue_name, v.country_code, p.version, p.published_at
-     FROM courses c JOIN venues v ON v.id = c.venue_id
-     LEFT JOIN published_heads h ON h.root_type = 'course' AND h.root_id = c.id LEFT JOIN publications p ON p.id = h.publication_id
-     WHERE (? = '' OR c.normalised_name LIKE ? ESCAPE '\\' OR v.normalised_name LIKE ? ESCAPE '\\')
-     ORDER BY c.normalised_name LIMIT 100`,
-    [q, `%${q}%`, `%${q}%`],
-  );
-  return c.json({ courses: rows });
+  return c.json(await searchPlaces(db, { q: c.req.query("q") ?? "", country: c.req.query("country") ?? "", page: Number(c.req.query("page") ?? 1) || 1 }));
 });
 
+/** Course names for the form that ties a connection to one course. */
+admin.get("/courses", requireUser("viewer"), async (c) => c.json({
+  courses: await new D1Adapter(c.env.CORE_DB).all("SELECT c.id, c.name, v.name AS venue_name FROM courses c JOIN venues v ON v.id = c.venue_id ORDER BY c.normalised_name LIMIT 500"),
+}));
+
 admin.get("/equipment", requireUser("viewer"), async (c) => {
-  const q = normaliseName(c.req.query("q") ?? "");
+  const words = normaliseName(c.req.query("q") ?? "").split(" ").filter(Boolean).slice(0, 8);
   // Unpublished models are found by their identity key, because their values aren't approved yet.
   const rows = await new D1Adapter(c.env.CORE_DB).all(
     `SELECT m.id, m.brand, m.name, m.category, m.model_year, m.status, m.natural_key, p.version, p.published_at,
        json_array_length(p.snapshot_json, '$.variants') AS variants
      FROM equipment_models m LEFT JOIN published_heads h ON h.root_type = 'equipment' AND h.root_id = m.id LEFT JOIN publications p ON p.id = h.publication_id
-     WHERE (? = '' OR m.normalised_name LIKE ? OR replace(replace(m.natural_key, ':', ' '), '-', ' ') LIKE ?) ORDER BY m.natural_key LIMIT 200`,
-    [q, `%${q}%`, `%${q}%`],
+     WHERE 1 = 1 ${words.map(() => "AND (m.normalised_name LIKE ? OR m.natural_key LIKE ?)").join(" ")} ORDER BY m.natural_key LIMIT 200`,
+    words.flatMap((w) => [`%${w}%`, `%${w}%`]),
   );
   return c.json({ equipment: rows });
 });
@@ -320,7 +385,11 @@ admin.get("/:root{courses|venues|equipment}/:id", requireUser("viewer"), async (
     [rootType, id],
   );
   if (!head && history.length === 0) throw notFound();
-  return c.json({ current: head, history, audit: await new AuditRepo(db).list({ entityType: rootType, entityId: id, limit: 50 }) });
+  const more = rootType === "venue" ? {
+    courses: await db.all(`SELECT c.id, c.name, c.holes_count, c.par_total, (SELECT p.version FROM published_heads h JOIN publications p ON p.id = h.publication_id WHERE h.root_type = 'course' AND h.root_id = c.id) AS version FROM courses c WHERE c.venue_id = ? ORDER BY c.normalised_name`, [id]),
+    ids: await db.all("SELECT system, value, method FROM external_ids WHERE entity_type = 'venue' AND entity_id = ? AND status = 'linked' ORDER BY system", [id]),
+  } : {};
+  return c.json({ ...more, current: head, history, audit: await new AuditRepo(db).list({ entityType: rootType, entityId: id, limit: 50 }) });
 });
 
 admin.post("/:root{courses|venues|equipment}/:id/rollback", requireUser("reviewer"), async (c) => {

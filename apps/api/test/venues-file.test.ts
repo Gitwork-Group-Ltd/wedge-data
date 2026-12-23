@@ -1,0 +1,36 @@
+import { describe, expect, it } from "vitest";
+// @ts-expect-error plain JavaScript, no types
+import { hubFile, phone, website } from "../scripts/venues-file.mjs";
+import { checkVenueRows } from "../src/services/imports.js";
+
+// Every venue here is made up.
+const v = (id: string, name: string, more: object = {}) => ({ id, name, lat: 1, lon: Number(id) / 10, confidence: 0.9, status: "open", address: "1 TEST LANE", locality: "TESTHAM", region: "GB-ENG", postcode: `te1 ${id}st`, country: "GB", phone: "+441234567890", website: `https://club${id}.example.test/`, from: ["meta"], ...more });
+const build = (rows: object[]) => hubFile(rows, { area: "Test", release: "2026-12-16.0", checked: "2026-12-23", countries: ["GB"] });
+const names = (f: any) => f.venues.flatMap((l: any) => l.rows.map((r: any) => r.values.name));
+
+describe("venue file", () => {
+  it("keeps courses and leaves out shops, coaches, closed clubs and other countries", () => {
+    const { file, left } = build([
+      v("1", "Fictional Heath Golf Club"), v("2", "Madeup Golf Course and Driving Range"), v("3", "Pretend Golf Shop"), v("4", "A Person PGA Golf Professional"), v("5", "Imaginary Golf Travel"),
+      v("6", "Gone Golf Club", { status: "permanently_closed" }), v("7", "Autre Golf Club", { country: "FR" }), v("8", "A Person", { website: "https://golf.example.test" }), v("9", "Testmaker Golf Academy"),
+    ]);
+    expect(names(file)).toEqual(["Fictional Heath Golf Club", "Madeup Golf Course and Driving Range"]);
+    expect(Object.values(left as Record<string, number>).reduce((a, b) => a + b, 0)).toBe(7);
+  });
+  it("joins the same club pinned twice, but not two clubs with one postcode", () => {
+    const { file } = build([v("1", "Fictional Heath Golf Club", { postcode: "TE1 1ST" }), v("2", "Fictional Heath GC", { postcode: "te11st", confidence: 0.7 }), v("3", "Imaginary Downs Golf Club", { postcode: "TE1 1ST" })]);
+    expect(names(file)).toEqual(["Fictional Heath Golf Club", "Imaginary Downs Golf Club"]);
+  });
+  it("keeps Foursquare rows apart under their own licence, and passes the hub's checks", () => {
+    const { file } = build([v("1", "Fictional Heath Golf Club"), v("2", "Imaginary Downs Golf Club", { from: ["Foursquare", "meta"] })]);
+    expect(file.sources.map((s: any) => s.licence)).toEqual(["CDLA-Permissive-2.0", "Apache-2.0"]);
+    expect(checkVenueRows(file.venues[0].rows)[0]!.values).toMatchObject({ address: "1 Test Lane", locality: "Testham", postcode: "TE1 1ST", region: "England" });
+  });
+  it("leaves out mobiles, social pages and tracking", () => {
+    expect(phone("+44 7700 900000", "GB")).toBeNull();
+    expect(phone("+44 1234 567890", "GB")).toBe("+441234567890");
+    expect(website("https://www.facebook.com/club")).toBeNull();
+    expect(website("https://club.example.test/golf?utm_source=x")).toBe("https://club.example.test/golf");
+    expect(website("javascript:alert(1)")).toBeNull();
+  });
+});
