@@ -40,16 +40,14 @@ export function Courses() {
 
 export function Course({ id, me }: { id: string; me: Me }) {
   const load = useLoad<CourseDetail>(`/courses/${id}`);
-  const [target, setTarget] = useState<CourseDetail["history"][number] | null>(null);
-  const [done, setDone] = useState("");
   return (
     <Loaded load={load}>
-      {({ current, history }) => {
+      {(d) => {
+        const { current, history } = d;
         const s = current!.snapshot as CourseSnapshot;
         return (
           <>
             <Title sub={`Version ${current!.version}, published ${fmtDate(history[0]?.published_at)}`}>{String(fv(s.fields, "name") ?? "Unnamed course")}</Title>
-            <p role="status" className={done ? "notice notice-good" : "visually-hidden"}>{done}</p>
             <dl className="facts">
               <div><dt>Holes</dt><dd>{fmtValue(fv(s.fields, "holes_count"))}</dd></div>
               <div><dt>Par</dt><dd>{fmtValue(fv(s.fields, "par_total"))}</dd></div>
@@ -63,22 +61,7 @@ export function Course({ id, me }: { id: string; me: Me }) {
                 number: h.number, par: { now: fv(h.fields, "par") },
                 tees: Object.fromEntries(h.tees.map((t) => [t.tee_set_id, { si: { now: fv(t.fields, "stroke_index") }, length: { now: fv(t.fields, "length") } }])),
               }))} />
-            <h2>History</h2>
-            <ol className="history">
-              {history.map((v) => (
-                <li key={v.id}>
-                  <div>
-                    <strong>Version {v.version}</strong>{" "}
-                    {v.id === current!.publication_id && <Tag tone="good">Live</Tag>}{v.rollback_of && <Tag>Rollback</Tag>}
-                    <p className="muted">{v.published_by}, {fmtTime(v.published_at)}{v.note && `. ${v.note}`}</p>
-                  </div>
-                  {v.id !== current!.publication_id && roleAtLeast(me.role, "reviewer") && <button onClick={() => { setDone(""); setTarget(v); }}>Restore version {v.version}</button>}
-                </li>
-              ))}
-            </ol>
-            {target && (
-              <Restore id={id} v={target} onClose={() => setTarget(null)} onDone={async (n) => { setTarget(null); await load.reload(); setDone(`Version ${target.version} restored as version ${n}.`); }} />
-            )}
+            <History path={`/courses/${id}`} detail={d} me={me} reload={load.reload} />
           </>
         );
       }}
@@ -86,7 +69,32 @@ export function Course({ id, me }: { id: string; me: Me }) {
   );
 }
 
-function Restore({ id, v, onClose, onDone }: { id: string; v: { id: string; version: number }; onClose: () => void; onDone: (n: number) => void }) {
+/** Past versions of anything published, with restore. Shared by courses and equipment. */
+export function History({ path, detail: { current, history }, me, reload }: { path: string; detail: CourseDetail; me: Me; reload: () => Promise<void> }) {
+  const [target, setTarget] = useState<CourseDetail["history"][number] | null>(null);
+  const [done, setDone] = useState("");
+  return (
+    <>
+      <h2>History</h2>
+      <p role="status" className={done ? "notice notice-good" : "visually-hidden"}>{done}</p>
+      <ol className="history">
+        {history.map((v) => (
+          <li key={v.id}>
+            <div>
+              <strong>Version {v.version}</strong>{" "}
+              {v.id === current!.publication_id && <Tag tone="good">Live</Tag>}{v.rollback_of && <Tag>Rollback</Tag>}
+              <p className="muted">{v.published_by}, {fmtTime(v.published_at)}{v.note && `. ${v.note}`}</p>
+            </div>
+            {v.id !== current!.publication_id && roleAtLeast(me.role, "reviewer") && <button onClick={() => { setDone(""); setTarget(v); }}>Restore version {v.version}</button>}
+          </li>
+        ))}
+      </ol>
+      {target && <Restore path={path} v={target} onClose={() => setTarget(null)} onDone={async (n) => { setTarget(null); await reload(); setDone(`Version ${target.version} restored as version ${n}.`); }} />}
+    </>
+  );
+}
+
+function Restore({ path, v, onClose, onDone }: { path: string; v: { id: string; version: number }; onClose: () => void; onDone: (n: number) => void }) {
   const [note, setNote] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -95,7 +103,7 @@ function Restore({ id, v, onClose, onDone }: { id: string; v: { id: string; vers
       <form onSubmit={async (e) => {
         e.preventDefault();
         setBusy(true);
-        try { onDone((await api(`/courses/${id}/rollback`, { body: { publication_id: v.id, note } })).version); }
+        try { onDone((await api(`${path}/rollback`, { body: { publication_id: v.id, note } })).version); }
         catch (x) { setError((x as ApiError).message); setBusy(false); }
       }}>
         <p>The API will serve version {v.version}'s values straight away. Later versions stay in the history.</p>

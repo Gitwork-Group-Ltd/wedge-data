@@ -2,13 +2,17 @@ import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { fv, roleAtLeast, type CourseSnapshot, type Issue } from "@hub/schema";
 import { api, useLoad, type ApiError, type Claim, type Me, type ProposalDetail } from "../api.js";
 import { Dialog, fmtDate, fmtValue, Loaded, Tag, Title } from "../ui.js";
+import { CATEGORY, SpecTable, type SpecRow } from "./SpecTable.js";
 import { Scorecard, type CardHole, type Cell } from "./Scorecard.js";
 
 const FIELD: Record<string, string> = {
   name: "Name", holes_count: "Holes", par_total: "Par", length_total: "Length", slope_rating: "Slope rating", course_rating: "Course rating", par: "Par",
+  loft_deg: "Loft (°)", lie_deg: "Lie (°)", length_in: "Length (in)", bounce_deg: "Bounce (°)", offset_mm: "Offset (mm)", head_volume_cc: "Head volume (cc)", head_weight_g: "Head weight (g)", set_makeup: "Set make-up",
   stroke_index: "Stroke index", length: "Length", country_code: "Country", locality: "Town", region: "Region", postcode: "Postcode", website: "Website",
 };
 const fieldName = (f: string) => FIELD[f] ?? f.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+/** Categories are stored as codes such as "fairway_wood". Show the words. */
+const shown = (c: Claim, v: Claim["value"]) => (c.field === "category" ? CATEGORY[String(v)] ?? String(v) : fmtValue(v, v === c.value ? c.unit : c.current?.unit));
 const slot = (c: Claim) => `${c.entity_id}:${c.field}`;
 function groupBy(claims: Claim[]) {
   const m = new Map<string, Claim[]>();
@@ -23,6 +27,15 @@ function withTeeNames(d: ProposalDetail): ProposalDetail {
   const clash = new Set([...names.values()].filter((n, i, all) => all.indexOf(n) !== i));
   const label = (key: string) => { const n = names.get(key); return n && n !== key && !clash.has(n) ? `${n} tees` : key; };
   return { ...d, claims: d.claims.map((c) => ({ ...c, label: c.entity_type === "tee_set" ? label(c.label) : c.label.replace(/, (.+)$/, (_, k: string) => `, ${label(k)}`) })) };
+}
+
+/** Published specs with this proposal's values laid over them. */
+function buildSpecs(d: ProposalDetail): SpecRow[] {
+  const rows = new Map<string, SpecRow>();
+  const row = (key: string) => rows.get(key) ?? rows.set(key, { key, values: {} }).get(key)!;
+  if (d.base?.kind === "equipment") for (const v of d.base.variants) for (const [f, x] of Object.entries(v.fields)) row(v.key).values[f] = { now: x.value };
+  for (const c of d.claims) if (c.entity_type === "equipment_variant" && c.status !== "rejected") row(c.label).values[c.field] = { now: c.value, was: c.current?.value ?? null, conflict: c.conflict };
+  return [...rows.values()].sort((a, b) => a.key.localeCompare(b.key, "en", { numeric: true }));
 }
 
 /** Published card with this proposal's values laid over it. */
@@ -87,7 +100,9 @@ export function Review({ id, me }: { id: string; me: Me }) {
         const can = open && roleAtLeast(me.role, "reviewer");
         const conflicts = [...groupBy(d.claims.filter((c) => c.conflict && c.status !== "rejected")).values()];
         const settled = d.claims.filter((c) => !conflicts.some((g) => g.includes(c)));
-        const main = settled.filter((c) => !isHole(c));
+        const specs = buildSpecs(d);
+        const options = settled.filter((c) => c.entity_type === "equipment_variant").sort((a, b) => a.label.localeCompare(b.label, "en", { numeric: true }));
+        const main = settled.filter((c) => !isHole(c) && c.entity_type !== "equipment_variant");
         const holes = settled.filter(isHole);
         const errors = d.issues.filter((i) => i.severity === "error");
         const blockedSources = [...new Set(d.claims.filter((c) => c.status !== "rejected" && !c.source.publishable).map((c) => c.source.name))];
@@ -116,8 +131,8 @@ export function Review({ id, me }: { id: string; me: Me }) {
 
             {main.length > 0 && (
               <section aria-labelledby="values">
-                <h2 id="values">{d.proposal.root_type === "venue" ? "Venue" : "Course and tees"}</h2>
-                <Claims claims={main} can={can} busy={busy} decide={decide} label="Course and tee values" />
+                <h2 id="values">{d.proposal.root_type === "venue" ? "Venue" : d.proposal.root_type === "equipment" ? "Model" : "Course and tees"}</h2>
+                <Claims claims={main} can={can} busy={busy} decide={decide} label={d.proposal.root_type === "equipment" ? "Model values" : "Course and tee values"} />
               </section>
             )}
 
@@ -130,6 +145,20 @@ export function Review({ id, me }: { id: string; me: Me }) {
                   <details>
                     <summary>Check hole values one by one ({holes.length})</summary>
                     <Claims claims={holes} can={can} busy={busy} decide={decide} label="Hole values" />
+                  </details>
+                )}
+              </section>
+            )}
+
+            {d.proposal.root_type === "equipment" && (
+              <section aria-labelledby="specs">
+                <h2 id="specs">Specification</h2>
+                <p className="muted">How the specs will read once published. Changes show the old value struck through.</p>
+                <SpecTable rows={specs} />
+                {options.length > 0 && (
+                  <details>
+                    <summary>Check spec values one by one ({options.length})</summary>
+                    <Claims claims={options} can={can} busy={busy} decide={decide} label="Specification values" />
                   </details>
                 )}
               </section>
@@ -217,9 +246,9 @@ function Claims({ claims, can, busy, decide, label }: { claims: Claim[]; can: bo
           {claims.map((c, i) => (
             <tr key={c.id} tabIndex={0} onKeyDown={(e) => onKey(e, c, i)} className={c.status === "rejected" ? "is-rejected" : undefined}>
               <th scope="row">{c.label}: {fieldName(c.field).toLowerCase()}</th>
-              <td data-label="Published now">{c.current ? fmtValue(c.current.value, c.current.unit) : <span className="muted">Not set</span>}</td>
+              <td data-label="Published now">{c.current ? shown(c, c.current.value) : <span className="muted">Not set</span>}</td>
               <td data-label="Proposed">
-                <strong>{fmtValue(c.value, c.unit)}</strong>
+                <strong>{shown(c, c.value)}</strong>
                 {c.current && c.current.value === c.value && (c.current.unit ?? null) === c.unit && <span className="muted"> No change</span>}
                 {c.other_proposals.map((o) => <p key={o.proposal_id} className="muted">Another proposal says <a href={`#/review/${o.proposal_id}`}>{fmtValue(o.value, o.unit)}</a></p>)}
               </td>

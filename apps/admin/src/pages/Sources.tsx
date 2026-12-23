@@ -3,7 +3,7 @@ import { roleAtLeast, SOURCE_KINDS, type SourceKind } from "@hub/schema";
 import { api, useLoad, type ApiError, type Me, type Source } from "../api.js";
 import { Dialog, Empty, fmtDate, Loaded, Tag, Title } from "../ui.js";
 
-const KIND: Record<SourceKind, string> = { open_data: "Open data", venue_site: "Club or venue website", user_contributed: "Contributed by players", provider_reference: "Commercial provider", osm: "OpenStreetMap", fixture: "Fictional test data" };
+const KIND: Record<SourceKind, string> = { open_data: "Open data", venue_site: "Golf club or venue website", maker_site: "Equipment maker website", user_contributed: "Contributed by players", provider_reference: "Commercial provider", osm: "OpenStreetMap", fixture: "Fictional test data" };
 const RIGHTS = [["can_store", "Store it"], ["can_redistribute", "Publish it"], ["can_use_with_ai", "Use it with AI"], ["share_alike", "Share-alike applies"]] as const;
 
 export function Sources({ me }: { me: Me }) {

@@ -104,8 +104,9 @@ thead th { font-size: 0.875rem; color: var(--soft); }
 .pair button { padding-inline: 0.7rem; min-block-size: 2.25rem; }
 kbd { font: inherit; font-weight: 600; border: 1px solid var(--field-line); border-radius: 4px; padding: 0 0.35rem; }
 table.card { width: auto; min-width: min(100%, 30rem); }
-table.card :is(th, td) { text-align: center; padding: 0.35rem 0.8rem; }
-table.card tbody tr:nth-child(9) > * { border-block-end: 2px solid var(--field-line); }
+table.card :is(th, td) { text-align: center; padding: 0.35rem 0.8rem; white-space: nowrap; }
+table.spec tbody th { position: sticky; inset-inline-start: 0; background: var(--sheet); }
+table.card:not(.spec) tbody tr:nth-child(9) > * { border-block-end: 2px solid var(--field-line); }
 table.card tfoot { font-weight: 700; }
 .cell-changed ins { text-decoration: none; font-weight: 700; background: var(--warn-bg); color: var(--warn); padding: 0 0.3rem; border-radius: 3px; }
 .cell-changed del { color: var(--soft); }

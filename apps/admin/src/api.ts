@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { ClaimValue, Issue, LengthUnit, PublishedValue, Role, Snapshot, SourceKind, SourceReviewState } from "@hub/schema";
+import type { ClaimValue, Issue, LengthUnit, PublishedValue, Role, RootType, Snapshot, SourceKind, SourceReviewState } from "@hub/schema";
 
 export class ApiError extends Error {
   constructor(public status: number, public code: string, message: string, public details?: any) {
@@ -64,7 +64,7 @@ export interface Claim {
   other_proposals: { proposal_id: string; title: string; value: ClaimValue; unit: string | null; source: string }[];
 }
 export interface ProposalDetail {
-  proposal: { id: string; root_type: "venue" | "course"; root_id: string; title: string; state: string; created_via: string; created_at: string; decided_by: string | null; decided_at: string | null; decision_note: string | null; is_fixture: number };
+  proposal: { id: string; root_type: RootType; root_id: string; title: string; state: string; created_via: string; created_at: string; decided_by: string | null; decided_at: string | null; decision_note: string | null; is_fixture: number };
   venue: { id: string; name: string | null } | null;
   base_version: number;
   base: Snapshot | null;
@@ -78,6 +78,7 @@ export interface Source {
   origin: "known" | "unknown"; review_status: SourceReviewState; reviewed_by: string | null; notes: string | null;
 }
 export interface CourseSummary { id: string; name: string | null; status: string; holes_count: number | null; par_total: number | null; venue_name: string | null; country_code: string | null; version: number | null; published_at: string | null }
+export interface EquipmentSummary { id: string; brand: string | null; name: string | null; category: string | null; model_year: number | null; status: string; natural_key: string; variants: number | null; version: number | null; published_at: string | null }
 export interface CourseDetail {
   current: { snapshot: Snapshot; version: number; publication_id: string } | null;
   history: { id: string; version: number; published_by: string; published_at: string; note: string | null; rollback_of: string | null; proposal_id: string | null }[];
