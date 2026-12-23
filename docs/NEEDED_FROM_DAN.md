@@ -1,0 +1,53 @@
+# Needed from Dan (v2)
+
+23 December 2026. Public, by Dan's decision.
+
+## Now (to start Phase 1)
+
+| # | Item | Why | Until then |
+|---|---|---|---|
+| 1 | **Plan approval** | Gate 0 | Nothing built |
+| 3 | **Cloudflare access**: scoped API token (Workers, D1, R2, Queues edit; Access read) and which account and zone to use | Deploying anything | Local `wrangler dev` only |
+| 4 | **Access team name, plus reviewer and admin emails** | JWT verification and roles. Emails go into Access and D1, never Git. | Test signer, fictional users |
+
+## Phase 2
+
+| # | Item | Why | Until then |
+|---|---|---|---|
+| 5 | **A read-only Wedge API service account for the hub**, separate from Foundry's, from the Wedge backend team | `/external/*` now needs a Bearer token. Course requests need auth too. I won't reuse Foundry's credentials. | Fictional fixtures |
+| 6 | **Hand-labelling time (1 to 2 hours)** on 50+ match candidates I prepare | Gate 2 precision | None for the gate |
+| 7 | **The community course database draft** from Sibghat and Sama | Keeps the schemas mergeable | I design to the brief and adapt later |
+| 8 | **Who consumes Foundry's `/api/golf/clubs` today?** | Plans the compatibility route and the switch-over | Compatibility route kept indefinitely |
+| 9 | **Slack channel for hub alerts** | New-request and job alerts | Alerts only in the admin |
+
+## Phase 3
+
+| # | Item | Why | Until then |
+|---|---|---|---|
+| 10 | **Approval for Workers Paid ($5/month)** | Containers for the agent. Also lifts the CPU and D1 caps. | Agent runs locally only |
+| 11 | **Model provider and monthly cap** | Hosted model for Hermes. I suggest a £20 cap for the evaluation. | Ollama on your Mac for testing |
+| 12 | **20 hand-checked courses** (can overlap item 6) | Agent accuracy baseline | None for the gate |
+
+## Phase 4
+
+| # | Item | Why |
+|---|---|---|
+| 13 | **App terms: do they grant Wedge a licence to user-submitted scorecards and course data?** | The scorecard source stays closed until yes. Ask Wedge's legal contact soon. |
+| 14 | **Scorecard data access**: export or a push from the Wedge backend to `/intake/scorecards` | Wedge backend team work. I'll write the spec. |
+
+## Decisions only you can make
+
+| # | Question | My recommendation |
+|---|---|---|
+| A | OK to publish the OSM-derived layer openly under ODbL? | Yes. It's what closes the share-alike risk. See PLAN section 9. |
+| B | Keep minimal reference rows of Wedge's catalogue (ID, name, country, rounded centre point, expiring), or match fully in memory each run? | Reference rows with expiry. Faster, and they never publish. |
+| C | Foundry's Care email classifier: keep in Foundry and forward to the hub? | Yes |
+| D | Wedge design tokens: use the Figma design system? | Yes, if you're happy for me to read the tokens from Figma |
+| E | `/v1/osm/*` go-live | Stays off until you say so |
+
+## Answered already
+
+- Build in the public repo, everything public for now, docs included. **Yes.**
+- GolfAPI course data is not stored. Compare only. **Yes.**
+- The hub takes over Foundry's golf data. **Yes.**
+- Oracle replaced, OSM risk designed out. **Proposed in PLAN v2.**
