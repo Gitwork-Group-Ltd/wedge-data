@@ -1,0 +1,95 @@
+import { useState } from "react";
+import { roleAtLeast, SOURCE_KINDS, type SourceKind } from "@hub/schema";
+import { api, useLoad, type ApiError, type Me, type Source } from "../api.js";
+import { Dialog, Empty, fmtDate, Loaded, Tag, Title } from "../ui.js";
+
+const KIND: Record<SourceKind, string> = { open_data: "Open data", venue_site: "Club or venue website", user_contributed: "Contributed by players", provider_reference: "Commercial provider", osm: "OpenStreetMap", fixture: "Fictional test data" };
+const RIGHTS = [["can_store", "Store it"], ["can_redistribute", "Publish it"], ["can_use_with_ai", "Use it with AI"], ["share_alike", "Share-alike applies"]] as const;
+
+export function Sources({ me }: { me: Me }) {
+  const load = useLoad<{ sources: Source[] }>("/sources");
+  const [editing, setEditing] = useState<Source | "new" | null>(null);
+  const [message, setMessage] = useState("");
+  const [error, setError] = useState("");
+  const admin = roleAtLeast(me.role, "admin");
+  async function review(s: Source, status: "approved" | "rejected") {
+    setError(""); setMessage("");
+    try { await api(`/sources/${s.id}/review`, { body: { status } }); await load.reload(); setMessage(`${s.name} ${status}.`); }
+    catch (e) { setError((e as ApiError).message); }
+  }
+  return (
+    <>
+      <Title sub="Nothing is imported from a source until its terms are recorded and approved here.">Sources</Title>
+      <div aria-live="polite">{message && <p className="notice notice-good">{message}</p>}{error && <p className="notice notice-bad">{error}</p>}</div>
+      {admin && <p><button className="primary" onClick={() => setEditing("new")}>Add source</button></p>}
+      <Loaded load={load}>
+        {({ sources }) => sources.length === 0 ? <Empty title="No sources yet">Add one with its licence and terms before importing anything.</Empty> : (
+          <ul className="sources">
+            {sources.map((s) => (
+              <li key={s.id}>
+                <div className="source-head">
+                  <h2>{s.name}</h2>
+                  <Tag tone={s.review_status === "approved" ? "good" : s.review_status === "rejected" ? "bad" : "warn"}>{s.review_status === "unreviewed" ? "Needs review" : s.review_status === "approved" ? "Approved" : "Rejected"}</Tag>
+                </div>
+                <p className="muted">{KIND[s.kind]}. {s.licence}. Terms checked {fmtDate(s.date_checked)}. <a href={s.terms_url} target="_blank" rel="noreferrer noopener">Read terms<span className="visually-hidden"> for {s.name} (opens in a new tab)</span></a></p>
+                <ul className="rights">
+                  {RIGHTS.slice(0, 3).map(([k, label]) => <li key={k} className={s[k] ? "yes" : "no"}>{s[k] ? "Can" : "Can't"} {label.replace(" it", "").replace(/^./, (x) => x.toLowerCase())}</li>)}
+                  {s.share_alike === 1 && <li className="no">Share-alike, kept out of the main database</li>}
+                  {s.origin === "unknown" && <li className="no">Origin unknown, can't be published</li>}
+                  {s.max_cache_days && <li>Keep for {s.max_cache_days} days at most</li>}
+                </ul>
+                {admin && (
+                  <p className="actions-inline">
+                    <button onClick={() => setEditing(s)}>Edit<span className="visually-hidden"> {s.name}</span></button>
+                    {s.review_status !== "approved" && <button onClick={() => review(s, "approved")}>Approve<span className="visually-hidden"> {s.name}</span></button>}
+                    {s.review_status !== "rejected" && <button onClick={() => review(s, "rejected")}>Reject<span className="visually-hidden"> {s.name}</span></button>}
+                  </p>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Loaded>
+      {editing && <Edit source={editing === "new" ? null : editing} onClose={() => setEditing(null)} onDone={async (name) => { setEditing(null); await load.reload(); setMessage(`${name} saved. It needs review before use.`); }} />}
+    </>
+  );
+}
+
+function Edit({ source, onClose, onDone }: { source: Source | null; onClose: () => void; onDone: (name: string) => void }) {
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  return (
+    <Dialog title={source ? `Edit ${source.name}` : "Add source"} onClose={onClose}>
+      <form onSubmit={async (e) => {
+        e.preventDefault();
+        const f = new FormData(e.currentTarget);
+        const text = (k: string) => String(f.get(k) ?? "").trim();
+        const body = {
+          name: text("name"), kind: text("kind"), licence: text("licence"), terms_url: text("terms_url"), date_checked: text("date_checked"), attribution: text("attribution"),
+          max_cache_days: text("max_cache_days") ? Number(text("max_cache_days")) : null, origin: f.has("unknown") ? "unknown" : "known", notes: text("notes") || null,
+          ...Object.fromEntries(RIGHTS.map(([k]) => [k, f.has(k)])),
+        };
+        setBusy(true); setError("");
+        try { await api(source ? `/sources/${source.id}` : "/sources", { method: source ? "PUT" : "POST", body }); onDone(body.name); }
+        catch (x) { setError((x as ApiError).message); setBusy(false); }
+      }}>
+        {source && <p>Saving sends the source back for review and stops imports until it's approved again.</p>}
+        <label>Name<input name="name" required maxLength={200} defaultValue={source?.name} /></label>
+        <label>Type<select name="kind" required defaultValue={source?.kind ?? "venue_site"}>{SOURCE_KINDS.map((k) => <option key={k} value={k}>{KIND[k]}</option>)}</select></label>
+        <label>Licence<input name="licence" required maxLength={200} defaultValue={source?.licence} /></label>
+        <label>Terms link<input name="terms_url" type="url" required defaultValue={source?.terms_url} /></label>
+        <label>Date you checked the terms<input name="date_checked" type="date" required defaultValue={source?.date_checked?.slice(0, 10)} /></label>
+        <label>Attribution to show<input name="attribution" required maxLength={500} defaultValue={source?.attribution} /></label>
+        <fieldset>
+          <legend>What the terms allow</legend>
+          {RIGHTS.map(([k, label]) => <label key={k} className="check"><input type="checkbox" name={k} defaultChecked={source?.[k] === 1} />{label}</label>)}
+        </fieldset>
+        <label className="check"><input type="checkbox" name="unknown" defaultChecked={source?.origin === "unknown"} />We don't know where this data came from</label>
+        <label>Longest we can keep it, in days (optional)<input name="max_cache_days" type="number" min={1} step={1} defaultValue={source?.max_cache_days ?? ""} /></label>
+        <label>Notes (optional)<textarea name="notes" rows={2} defaultValue={source?.notes ?? ""} /></label>
+        {error && <p className="field-error" role="alert">{error}</p>}
+        <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy}>{busy ? "Saving…" : "Save source"}</button></div>
+      </form>
+    </Dialog>
+  );
+}

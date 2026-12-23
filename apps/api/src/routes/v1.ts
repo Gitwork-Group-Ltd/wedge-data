@@ -1,6 +1,6 @@
 /** Public read API. Approved data only, served from immutable publications. API key required. */
 import { Hono, type Context } from "hono";
-import { fv, type Attribution, type CourseSnapshot, type FieldMap, type PublishedValue, type Snapshot, type VenueSnapshot } from "@hub/schema";
+import { fv, snapshotValues, type Attribution, type CourseSnapshot, type FieldMap, type Snapshot, type VenueSnapshot } from "@hub/schema";
 import { requireToken } from "../auth/middleware.js";
 import { isProduction, type AppBindings, type Env } from "../env.js";
 import { D1Adapter, type SqlDb } from "../lib/db.js";
@@ -27,20 +27,8 @@ async function send(c: Context<AppBindings>, body: unknown, etagSeed?: string) {
   return c.json(body as object);
 }
 
-function collectValues(s: Snapshot): PublishedValue[] {
-  const maps: FieldMap[] = [s.fields];
-  if (s.kind === "course") {
-    for (const t of s.tee_sets) maps.push(t.fields);
-    for (const h of s.holes) {
-      maps.push(h.fields);
-      for (const t of h.tees) maps.push(t.fields);
-    }
-  }
-  return maps.flatMap((m) => Object.values(m));
-}
-
 async function attributions(db: SqlDb, s: Snapshot): Promise<Attribution[]> {
-  const ids = [...new Set(collectValues(s).map((v) => v.source_id))];
+  const ids = [...new Set(snapshotValues(s).map((v) => v.source_id))];
   if (!ids.length) return [];
   return db.all<Attribution>(
     "SELECT id AS source_id, name, licence, attribution, terms_url FROM sources WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name",

@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { ADMIN, courseClaims, harness, post, REVIEWER, seedVenue, submitCourse, VIEWER, type Harness } from "./helpers.js";
+import { ADMIN, courseClaims, fixtureSource, harness, post, REVIEWER, seedVenue, submitCourse, VIEWER, type Harness } from "./helpers.js";
 
 /** Gate 1: a fictional course goes end to end, unauthorised approval fails, rollback works. */
 describe("fictional course end to end", () => {
@@ -167,5 +167,32 @@ describe("validation and conflicts", () => {
     expect((await h.json(`${base}/reject`, { ...post({}), as: REVIEWER })).status).toBe(400);
     expect((await h.json(`${base}/reject`, { ...post({ note: "Not a real card" }), as: REVIEWER })).status).toBe(200);
     expect((await h.json(`${base}/publish`, { ...post({ approve_all: true }), as: REVIEWER })).status).toBe(409);
+  });
+});
+
+describe("a source loses its permission after publishing", () => {
+  it("blocks rollback and carry-over of its values until they are replaced", async () => {
+    const h = await harness();
+    const ids = await seedVenue(h);
+    const publish = (id: string) => h.json(`/admin/api/proposals/${id}/publish`, { ...post({ approve_all: true }), as: REVIEWER });
+    const first = await submitCourse(h, ids, "one", courseClaims(ids.recordId));
+    const v1 = await publish(first.body.id);
+    const courseId = first.body.root_id;
+    const rename = (key: string, recordId: string, value: string) =>
+      submitCourse(h, ids, key, [{ target: { type: "course" }, field: "name", value, source_record_id: recordId, observed_at: "2026-12-21T00:00:00Z" }], courseId);
+    expect((await publish((await rename("two", ids.recordId, "Fictional Two")).body.id)).status).toBe(201);
+
+    // A second, permitted source has a value waiting when the first one is withdrawn.
+    const src = await h.json("/admin/api/sources", { ...post({ ...fixtureSource, name: "Second fictional source" }), as: ADMIN });
+    await h.json(`/admin/api/sources/${src.body.id}/review`, { ...post({ status: "approved" }), as: ADMIN });
+    const rec = await h.json("/pipeline/source-records", { ...post({ source_id: src.body.id, fetched_at: "2026-12-20T00:00:00Z", idempotency_key: "r2" }), token: h.tokens.pipeline });
+    const three = await rename("three", rec.body.id, "Fictional Three");
+    await h.json(`/admin/api/sources/${ids.sourceId}/review`, { ...post({ status: "rejected" }), as: ADMIN });
+
+    const back = await h.json(`/admin/api/courses/${courseId}/rollback`, { ...post({ publication_id: v1.body.publication_id, note: "Go back" }), as: REVIEWER });
+    expect(back.status).toBe(403);
+    expect((await publish(three.body.id)).status).toBe(403);
+    expect((await h.db.first<{ n: number }>("SELECT MAX(version) AS n FROM publications WHERE root_id = ?", [courseId]))!.n).toBe(2);
+    await h.stop();
   });
 });

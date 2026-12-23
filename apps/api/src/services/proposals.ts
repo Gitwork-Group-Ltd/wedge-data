@@ -377,6 +377,7 @@ export async function proposalDetail(db: SqlDb, id: string) {
     proposal: p,
     venue,
     base_version: baseVersion,
+    base,
     claims: claims.map((c) => ({
       id: c.id,
       entity_type: c.entity_type,
@@ -411,7 +412,7 @@ export async function decideClaim(db: SqlDb, actor: string, proposalId: string, 
   }
   const now = nowIso();
   await db.batch([
-    { sql: "UPDATE claims SET status = ?, reviewed_by = ?, reviewed_at = ?, review_reason = ? WHERE id = ?", params: [decision === "approve" ? "approved" : "rejected", actor, now, reason, claimId] },
+    { sql: "UPDATE claims SET status = ?, reviewed_by = ?, reviewed_at = ?, review_reason = ? WHERE id = ? AND EXISTS (SELECT 1 FROM proposals p WHERE p.id = claims.proposal_id AND p.state = 'needs_review')", params: [decision === "approve" ? "approved" : "rejected", actor, now, reason, claimId] },
     auditStmt(actor, decision === "approve" ? "claim.approved" : "claim.rejected", claim.entity_type, claim.entity_id, { claim_id: claimId, field: claim.field, reason }),
   ]);
 }

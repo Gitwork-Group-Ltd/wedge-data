@@ -44,6 +44,13 @@ describe("Access sign-in", () => {
     await prod.stop();
   });
 
+  it("refuses cross-site posts that ride on a reviewer's session", async () => {
+    const path = `/admin/api/proposals/${proposalId}/publish`;
+    const body = JSON.stringify({ approve_all: true });
+    expect((await h.fetch(path, { method: "POST", body, headers: { "content-type": "text/plain" }, as: REVIEWER })).status).toBe(403);
+    expect((await h.fetch(path, { method: "POST", body, headers: { "content-type": "application/json", "sec-fetch-site": "cross-site" }, as: REVIEWER })).status).toBe(403);
+  });
+
   it("creates the first admin only while the users table is empty", async () => {
     const fresh = await harness({ BOOTSTRAP_ADMIN_EMAIL: "first@example.test" });
     expect((await fresh.fetch("/admin/api/me", { as: "first@example.test" })).status).toBe(403); // table has users

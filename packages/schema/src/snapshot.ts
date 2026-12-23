@@ -67,3 +67,16 @@ export interface Attribution {
 export function fv(fields: FieldMap | undefined, key: string): ClaimValue | null {
   return fields?.[key]?.value ?? null;
 }
+
+/** Every published value in a snapshot, at any depth. */
+export function snapshotValues(s: Snapshot): PublishedValue[] {
+  const maps: FieldMap[] = [s.fields];
+  if (s.kind === "course") {
+    for (const t of s.tee_sets) maps.push(t.fields);
+    for (const h of s.holes) {
+      maps.push(h.fields);
+      for (const t of h.tees) maps.push(t.fields);
+    }
+  }
+  return maps.flatMap((m) => Object.values(m));
+}

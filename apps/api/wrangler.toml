@@ -5,6 +5,10 @@ main = "src/index.ts"
 compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 
+# The admin app is served by the same Worker, so sign-in and API share one origin.
+[assets]
+directory = "../admin/dist"
+
 [vars]
 ENVIRONMENT = "development"
 ACCESS_TEAM_DOMAIN = "example.cloudflareaccess.com"

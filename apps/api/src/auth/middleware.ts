@@ -23,6 +23,13 @@ export function requireUser(minRole: Role): MiddlewareHandler<AppBindings> {
     const user = await users.resolve(email, c.env.BOOTSTRAP_ADMIN_EMAIL);
     if (!user || !user.active) throw forbidden("Your account has no access to this hub");
     if (!roleAtLeast(user.role, minRole)) throw forbidden(`This needs the ${minRole} role`);
+    // Access signs in with a cookie, so a hostile page could post here on a reviewer's behalf.
+    // Browsers can't send JSON cross-site without a preflight, which this API never allows.
+    if (!["GET", "HEAD"].includes(c.req.method)) {
+      const site = c.req.header("sec-fetch-site");
+      if (site && site !== "same-origin") throw forbidden("Cross-site requests are refused");
+      if (c.req.method !== "DELETE" && !/^application\/json\b/i.test(c.req.header("content-type") ?? "")) throw forbidden("Send JSON with content-type application/json");
+    }
     c.set("actor", { kind: "user", email, role: user.role });
     await next();
   };

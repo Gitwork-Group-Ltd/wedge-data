@@ -2,7 +2,7 @@
  * Publishing and rollback. The only code that writes published values, and it writes them
  * only from claims a person approved. Everything happens in one D1 batch (one transaction).
  */
-import type { Issue, Snapshot } from "@hub/schema";
+import { snapshotValues, type Issue, type Snapshot } from "@hub/schema";
 import type { SqlDb, Stmt } from "../lib/db.js";
 import { badRequest, conflict, notFound, unprocessable } from "../lib/errors.js";
 import { nowIso, sha256Hex, stableStringify, uuidv7 } from "../lib/ids.js";
@@ -37,6 +37,15 @@ function headStmt(rootType: string, rootId: string, publicationId: string, now: 
   };
 }
 
+/**
+ * Rights are checked again for every value about to go live, including values carried over
+ * from an earlier version: a source may have been edited or rejected since.
+ */
+async function assertSnapshotRights(db: SqlDb, snapshot: Snapshot) {
+  const sources = new SourcesRepo(db);
+  for (const id of new Set(snapshotValues(snapshot).map((v) => v.source_id))) assertSourceUsable(await sources.get(id), "publish");
+}
+
 export async function publishProposal(
   db: SqlDb,
   actor: string,
@@ -59,11 +68,8 @@ export async function publishProposal(
   const selected = claims.filter((c) => c.status === "approved" || c.status === "pending");
   if (selected.length === 0) throw unprocessable("nothing_approved", "Every claim was rejected. Reject the proposal instead.");
 
-  // Rights are checked again at publish time: a source may have changed since submission.
-  const sources = new SourcesRepo(db);
-  for (const sid of new Set(selected.map((c) => c.source_id))) assertSourceUsable(await sources.get(sid), "publish");
-
   const { snapshot } = await buildCandidate(db, p, selected, actor);
+  await assertSnapshotRights(db, snapshot);
   const issues = validateSnapshot(snapshot);
   const errors = issues.filter((i) => i.severity === "error");
   if (errors.length) throw unprocessable("validation_failed", "Errors block approval", errors);
@@ -133,6 +139,7 @@ export async function rollback(db: SqlDb, actor: string, rootType: "venue" | "co
   const pubId = uuidv7();
   const version = await nextVersion(db, rootType, rootId);
   const snapshot = JSON.parse(target.snapshot_json) as Snapshot;
+  await assertSnapshotRights(db, snapshot);
   await db.batch([
     {
       sql: `INSERT INTO publications (id, root_type, root_id, version, snapshot_json, snapshot_hash, rollback_of, published_by, published_at, note, is_fixture) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
