@@ -7,7 +7,10 @@
 | # | Item | Why | Until then |
 |---|---|---|---|
 | 4 | **Emails of anyone else who should review or approve** | Emails go into Access and D1, never Git. The first admin is known. | One admin |
-| 17 | **Approve each equipment maker as a source.** Terms findings are in the notes sent with the file. | The hub refuses equipment from an unapproved source | The import file waits |
+| 17 | **Upload the two files** on the Sources page, and approve the sources each one brings | The hub refuses data from an unapproved source | The hub stays empty |
+| 18 | **Send the permission emails** to Tour Edge, Lynx and Bridgestone | Their terms don't ban reuse but don't grant it | Their clubs are stored, not served |
+| 19 | **Switch on R2 in Cloudflare** (free up to 10 GB) | Hole maps are too big for the database | Coverage numbers only |
+| 20 | **A WeatherKit key** from Wedge's Apple developer account | Wind and weather | None |
 | 15 | **Real sources to start with**: a few club pages or feeds, each with its terms checked in the registry | The agent needs something permitted to read | Fictional pages only |
 | 16 | **API keys for any provider you connect**, set as Worker secrets named `INTEGRATION_...` | The hub never stores keys | Those connections can't be tested |
 
@@ -25,7 +28,7 @@
 
 | # | Item | Why | Until then |
 |---|---|---|---|
-| 10 | **Approval for Workers Paid ($5/month)** | Containers for the agent. Also lifts the CPU and D1 caps. | Agent runs locally only |
+| 10 | **Approval for Workers Paid ($5/month)** | Containers for the agent. Also lifts the CPU and D1 caps, which loading venues worldwide needs. | Agent runs locally only. UK and Ireland venues only |
 | 11 | **Model provider and monthly cap** | Hosted model for Hermes. I suggest a £20 cap for the evaluation. | Ollama on your Mac for testing |
 | 12 | **20 hand-checked courses** (can overlap item 6) | Agent accuracy baseline | None for the gate |
 
@@ -44,6 +47,8 @@
 | B | Keep minimal reference rows of Wedge's catalogue (ID, name, country, rounded centre point, expiring), or match fully in memory each run? | Reference rows with expiry. Faster, and they never publish. |
 | C | Foundry's Care email classifier: keep in Foundry and forward to the hub? | Yes |
 | D | `DESIGN.md` has no warning colour, and two of its badge pairings miss its contrast rule. Update it? | Yes. The hub uses Fairway Light and darker text until then |
+| F | Spend on Google Places, Mapbox, Algolia or Open-Meteo? | Not yet. The free venue directory, the hub's own search and WeatherKit cover the same ground |
+| G | Golfbert's $120,000 dataset? | Not yet. Check first that its terms allow storage, and see how far the free maps go |
 | E | `/v1/osm/*` go-live | Stays off until you say so |
 
 ## Answered already

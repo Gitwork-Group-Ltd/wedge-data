@@ -22,7 +22,16 @@ Nothing is imported unless its source is in the registry, a person has approved 
 - The main database refuses share-alike sources, in the API and in the database itself.
 - The plan is to publish the OSM-derived layer as its own open dataset under the ODbL.
 - "© OpenStreetMap contributors", with a licence link, goes wherever OSM data appears.
-- Bulk data comes from Geofabrik extracts, not public Overpass servers.
+- Bulk data comes from Geofabrik extracts, not public Overpass servers. Geofabrik cut every connection from the build machine on 23 December 2026, so the first check used the OpenStreetMap layer in the Overture Maps release instead. It is the same data under the same licence, and the same rules apply.
+- Anything worked out from OpenStreetMap positions counts as OpenStreetMap-derived. That includes ground heights read at the greens it maps.
+- OpenStreetMap is never used to pick, correct or remove rows in the venue directory.
+
+## Overture Maps venues
+
+- Overture publishes several layers. The hub takes only `places` into the main database. That layer holds no OpenStreetMap data.
+- Rows built from Meta and Microsoft listings are under CDLA-Permissive-2.0. Rows that include Foursquare are under Apache-2.0. They are two sources in the registry, so each value shows the right one.
+- Apache-2.0 asks for a copy of the licence and a note of changes with any copy we pass on. The attribution says the rows were changed by Wedge. The licence text still has to be added before a bulk export leaves Wedge.
+- Emails and social links are never read. Mobile numbers are dropped, because they are often a person's.
 
 ## The AI agent
 

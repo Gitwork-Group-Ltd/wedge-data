@@ -9,6 +9,9 @@ In development. The first version is deployed on Cloudflare. All golf data in th
 | `apps/api` | Cloudflare Worker: admin API, `/v1` data API, `/pipeline` for systems that send data, `/agent` and `/mcp` for the AI agent |
 | `apps/admin` | Admin app |
 | `packages/schema` | Shared fields, checks and types |
+| `packages/matching` | Decides whether two records are the same venue, from name, place and scorecard |
+| `packages/scoring` | Handicap strokes, net score, Stableford and plays-like yardages |
+| `scripts` | Fetches open data: Overture Maps venues and ground heights |
 | `agent` | AI agent: Ollama reader and Hermes setup |
 | `docs` | Brief, plan, decisions, licensing |
 
@@ -71,19 +74,24 @@ Clash Display isn't in this repo. Fetch it once, or headings fall back to the sy
 pnpm --filter @hub/admin font
 ```
 
-## Importing equipment
+## Loading data
 
-1. Add the maker as a source ("Equipment maker website") and have an admin approve it.
-2. Check the file. This is a dry run and sends nothing:
+The simplest way in is **Sources, Upload a file**. A hub file carries its own source terms, so there is nothing to type in. Approve the sources, send it, then check it. Nothing is published until a person says so.
 
-   ```bash
-   node apps/api/scripts/import-equipment.mjs data/equipment/file.csv
-   ```
+Make a venue file from Overture Maps:
 
-3. Send it for review with `HUB_URL` and `HUB_PIPELINE_TOKEN` set, and one `"Brand=source-id"` for each brand:
+```bash
+python scripts/overture/places.py places.jsonl --box -11 49.1 2.2 61 --release 2026-12-16.0
+```
 
-   ```bash
-   node apps/api/scripts/import-equipment.mjs data/equipment/file.csv --send "Brand=source-id"
-   ```
+```bash
+cd apps/api && node scripts/venues-file.mjs places.jsonl out.json "UK and Ireland" 2026-12-16.0 GB,IE,IM,JE,GG
+```
 
-Nothing is published until a person approves it.
+Make an equipment file from a sourced CSV:
+
+```bash
+node apps/api/scripts/equipment-file.mjs data/equipment/file.csv data/equipment/sources.json out.json
+```
+
+Real data stays in `data/`, which Git ignores. `apps/api/scripts/import-equipment.mjs` still sends a CSV with a token, for use without a browser.

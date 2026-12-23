@@ -41,3 +41,10 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - Dark mode is gone, because `DESIGN.md` doesn't define one.
 - Clash Display has 0.12em of extra word spacing. Its own space is so narrow that short button labels ran together.
 - Clash Display is downloaded from Fontshare at build time, not committed, until its licence is confirmed to allow sharing the file in a public repo. SF Pro can't be served to browsers, so non-Apple devices use the fallback stack.
+- Venue lists are approved as a list, not one by one. A person sees the counts and 25 rows from across the file, then publishes or rejects all of it. Every value still carries its source, date and approver.
+- A list publishes 40 venues at a time, so it fits the free Worker limits and can carry on after a dropped connection.
+- A venue that clearly matches one already here only gains the new ID. One that might match is held back. Nothing is merged by guesswork.
+- The browser can add sources from an uploaded file, but always as unreviewed. An admin still has to approve each one.
+- Search is the hub's own: any word order, with near misses offered when nothing matches. It replaces the need for Algolia.
+- The hub works out course handicap and playing handicap, not a Handicap Index. Only golf unions may issue one.
+- Plays-like yardages use common rules of thumb and haven't been checked against real shots.
