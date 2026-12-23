@@ -2,10 +2,10 @@
  * Stops a language model making golf data up. Every value has to come with the words it was
  * read from. Those words must be on the page, and the value must be in those words.
  */
-import { FIELDS, type EntityType } from "@hub/schema";
+import { FIELDS } from "@hub/schema";
 
 export interface Finding {
-  type: EntityType;
+  type: "venue" | "course" | "tee_set" | "hole" | "hole_tee";
   tee?: string;
   hole?: number;
   field: string;

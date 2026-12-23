@@ -53,7 +53,21 @@ export interface VenueSnapshot {
   fields: FieldMap;
 }
 
-export type Snapshot = CourseSnapshot | VenueSnapshot;
+export interface EquipmentVariantSnapshot {
+  id: string;
+  /** Stable key within the model, e.g. "7-iron" or "10-5-right". */
+  key: string;
+  fields: FieldMap;
+}
+
+export interface EquipmentSnapshot {
+  kind: "equipment";
+  id: string;
+  fields: FieldMap;
+  variants: EquipmentVariantSnapshot[];
+}
+
+export type Snapshot = CourseSnapshot | VenueSnapshot | EquipmentSnapshot;
 
 export interface Attribution {
   source_id: string;
@@ -78,5 +92,6 @@ export function snapshotValues(s: Snapshot): PublishedValue[] {
       for (const t of h.tees) maps.push(t.fields);
     }
   }
+  if (s.kind === "equipment") for (const v of s.variants) maps.push(v.fields);
   return maps.flatMap((m) => Object.values(m));
 }

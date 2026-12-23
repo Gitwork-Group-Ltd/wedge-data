@@ -1,6 +1,7 @@
 /** Machine submission routes. They create source records and proposals. They cannot approve or publish.
  * The AI agent does not use these: its findings are checked against the page in services/agent.ts. */
 import { Hono } from "hono";
+import { ROOT_TYPES, type RootType } from "@hub/schema";
 import { requireToken } from "../auth/middleware.js";
 import { actorId, type AppBindings } from "../env.js";
 import { isoDate, jsonBody, str } from "../lib/body.js";
@@ -45,12 +46,12 @@ pipeline.post("/source-records", async (c) => {
 pipeline.post("/proposals", async (c) => {
   const b = await jsonBody(c);
   const root = str(b, "root_type", { required: true });
-  if (root !== "venue" && root !== "course") throw badRequest("invalid_field", "root_type must be venue or course");
+  if (!(ROOT_TYPES as readonly unknown[]).includes(root)) throw badRequest("invalid_field", `root_type must be one of ${ROOT_TYPES.join(", ")}`);
   const actor = c.var.actor;
   const r = await submitProposal(new D1Adapter(c.env.CORE_DB), actorId(actor), "pipeline", {
     idempotency_key: str(b, "idempotency_key", { required: true, max: 200 })!,
     title: str(b, "title", { required: true, max: 200 })!,
-    root_type: root,
+    root_type: root as RootType,
     root_id: str(b, "root_id"),
     venue_id: str(b, "venue_id"),
     claims: b.claims as ClaimInput[],

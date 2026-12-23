@@ -1,6 +1,6 @@
 /** Public read API. Approved data only, served from immutable publications. API key required. */
 import { Hono, type Context } from "hono";
-import { fv, snapshotValues, type Attribution, type CourseSnapshot, type FieldMap, type Snapshot, type VenueSnapshot } from "@hub/schema";
+import { EQUIPMENT_CATEGORIES, fv, snapshotValues, type Attribution, type CourseSnapshot, type EquipmentSnapshot, type FieldMap, type RootType, type Snapshot, type VenueSnapshot } from "@hub/schema";
 import { requireToken } from "../auth/middleware.js";
 import { isProduction, type AppBindings, type Env } from "../env.js";
 import { D1Adapter, type SqlDb } from "../lib/db.js";
@@ -44,7 +44,7 @@ interface HeadRow {
   snapshot_hash: string;
 }
 
-async function head(c: Context<AppBindings>, db: SqlDb, rootType: "course" | "venue", id: string) {
+async function head(c: Context<AppBindings>, db: SqlDb, rootType: RootType, id: string) {
   const row = await db.first<HeadRow>(
     `SELECT h.root_id, p.version, p.published_at, p.snapshot_json, p.snapshot_hash FROM published_heads h JOIN publications p ON p.id = h.publication_id
      WHERE h.root_type = ? AND h.root_id = ? ${fixtureFilter(c.env, "p")}`,
@@ -178,11 +178,36 @@ v1.get("/venues/:id", async (c) => {
 
 v1.get("/equipment", async (c) => {
   const db = new D1Adapter(c.env.CORE_DB);
-  const rows = await db.all(
-    `SELECT m.id, b.name AS brand, m.category, m.name, m.family, m.model_year FROM equipment_models m JOIN equipment_brands b ON b.id = m.brand_id
-     WHERE m.status = 'published' ${fixtureFilter(c.env, "m")} ORDER BY b.name, m.name LIMIT 500`,
+  const q = normaliseName(c.req.query("q") ?? "");
+  const brand = c.req.query("brand") ?? "";
+  const category = c.req.query("category") ?? "";
+  if (category && !(EQUIPMENT_CATEGORIES as readonly string[]).includes(category)) throw badRequest("invalid_field", `category must be one of ${EQUIPMENT_CATEGORIES.join(", ")}`);
+  const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 50) || 50, 1), 200);
+  const rows = await db.all<{ id: string; snapshot_json: string }>(
+    `SELECT m.id, m.brand, m.name, m.category, m.family, m.model_year, p.version, p.published_at, p.snapshot_json
+     FROM equipment_models m JOIN published_heads h ON h.root_type = 'equipment' AND h.root_id = m.id JOIN publications p ON p.id = h.publication_id
+     WHERE (? = '' OR m.normalised_name LIKE ?) AND (? = '' OR m.brand = ? COLLATE NOCASE) AND (? = '' OR m.category = ?) AND m.id > ? ${fixtureFilter(c.env, "p")}
+     ORDER BY m.id LIMIT ?`,
+    [q, `%${q}%`, brand, brand, category, category, c.req.query("cursor") ?? "", limit + 1],
   );
-  return send(c, { data: rows, attribution: [] });
+  const page = rows.slice(0, limit);
+  const sources = await attributions(db, ...page.map((r) => JSON.parse(r.snapshot_json) as Snapshot));
+  return send(c, {
+    data: page.map(({ snapshot_json: _s, ...r }) => r),
+    next_cursor: rows.length > limit ? page[page.length - 1]!.id : null,
+    attribution: sources,
+  });
+});
+
+v1.get("/equipment/:id", async (c) => {
+  const db = new D1Adapter(c.env.CORE_DB);
+  const row = await head(c, db, "equipment", c.req.param("id"));
+  const s = JSON.parse(row.snapshot_json) as EquipmentSnapshot;
+  return send(c, {
+    id: s.id, version: row.version, published_at: row.published_at, values: plain(s.fields), provenance: provenance(s.fields),
+    variants: s.variants.map((v) => ({ id: v.id, key: v.key, values: plain(v.fields), provenance: provenance(v.fields) })),
+    attribution: await attributions(db, s),
+  });
 });
 
 v1.get("/changes", async (c) => {

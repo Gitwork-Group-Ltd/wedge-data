@@ -2,7 +2,7 @@
  * Publishing and rollback. The only code that writes published values, and it writes them
  * only from claims a person approved. Everything happens in one D1 batch (one transaction).
  */
-import { snapshotValues, type Issue, type Snapshot } from "@hub/schema";
+import { snapshotValues, type Issue, type RootType, type Snapshot } from "@hub/schema";
 import type { SqlDb, Stmt } from "../lib/db.js";
 import { badRequest, conflict, notFound, unprocessable } from "../lib/errors.js";
 import { nowIso, sha256Hex, stableStringify, uuidv7 } from "../lib/ids.js";
@@ -125,7 +125,7 @@ export async function publishProposal(
   return { publication_id: pubId, version, warnings };
 }
 
-export async function rollback(db: SqlDb, actor: string, rootType: "venue" | "course", rootId: string, targetPublicationId: string, note: string): Promise<PublishResult> {
+export async function rollback(db: SqlDb, actor: string, rootType: RootType, rootId: string, targetPublicationId: string, note: string): Promise<PublishResult> {
   if (note.trim().length < 3) throw badRequest("missing_field", "Give a reason for the rollback");
   const target = await db.first<{ id: string; snapshot_json: string; snapshot_hash: string; version: number; is_fixture: number }>(
     "SELECT id, snapshot_json, snapshot_hash, version, is_fixture FROM publications WHERE id = ? AND root_type = ? AND root_id = ?",

@@ -28,7 +28,7 @@ CREATE TABLE api_tokens (
 CREATE TABLE sources (
   id                TEXT PRIMARY KEY,
   name              TEXT NOT NULL UNIQUE,
-  kind              TEXT NOT NULL CHECK (kind IN ('open_data','venue_site','user_contributed','provider_reference','osm','fixture')),
+  kind              TEXT NOT NULL CHECK (kind IN ('open_data','venue_site','maker_site','user_contributed','provider_reference','osm','fixture')),
   licence           TEXT NOT NULL,
   terms_url         TEXT NOT NULL,
   date_checked      TEXT NOT NULL,
@@ -189,42 +189,37 @@ CREATE UNIQUE INDEX external_ids_active ON external_ids(system, value) WHERE sta
 CREATE INDEX external_ids_entity ON external_ids(entity_type, entity_id);
 
 -- ---------------------------------------------------------------- equipment
-CREATE TABLE equipment_brands (
-  id         TEXT PRIMARY KEY,
-  name       TEXT NOT NULL UNIQUE,
-  created_at TEXT NOT NULL
-);
-
+-- Values here come only from approved publications. natural_key is identity, so a repeat import
+-- finds the same model instead of adding a second one.
 CREATE TABLE equipment_models (
-  id          TEXT PRIMARY KEY,
-  brand_id    TEXT NOT NULL REFERENCES equipment_brands(id),
-  category    TEXT NOT NULL,              -- Driver, Fairway Wood, Hybrid, Iron Set, Wedge, Putter, ...
-  name        TEXT NOT NULL,
-  family      TEXT,
-  model_year  INTEGER,
-  status      TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed','published','retired')),
-  natural_key TEXT NOT NULL UNIQUE,        -- brand:category:year:model slug
-  specs_json  TEXT,
-  is_fixture  INTEGER NOT NULL DEFAULT 0 CHECK (is_fixture IN (0,1)),
-  created_at  TEXT NOT NULL,
-  updated_at  TEXT NOT NULL
+  id              TEXT PRIMARY KEY,
+  status          TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed','published','retired')),
+  natural_key     TEXT NOT NULL UNIQUE,      -- brand:category:year:name, as slugs
+  brand           TEXT,
+  name            TEXT,
+  normalised_name TEXT,                      -- brand and name together, for search
+  category        TEXT,
+  family          TEXT,
+  model_year      INTEGER,
+  set_makeup      TEXT,
+  is_fixture      INTEGER NOT NULL DEFAULT 0 CHECK (is_fixture IN (0,1)),
+  created_at      TEXT NOT NULL,
+  updated_at      TEXT NOT NULL
 );
+CREATE INDEX equipment_models_name ON equipment_models(normalised_name);
 
 CREATE TABLE equipment_variants (
-  id          TEXT PRIMARY KEY,
-  model_id    TEXT NOT NULL REFERENCES equipment_models(id),
-  name        TEXT NOT NULL,
-  loft        TEXT,
-  flex        TEXT,
-  handedness  TEXT,
-  created_at  TEXT NOT NULL,
-  UNIQUE (model_id, name)
+  id         TEXT PRIMARY KEY,
+  model_id   TEXT NOT NULL REFERENCES equipment_models(id),
+  key        TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  UNIQUE (model_id, key)
 );
 
 -- ---------------------------------------------------------------- claims, proposals, reviews
 CREATE TABLE proposals (
   id              TEXT PRIMARY KEY,
-  root_type       TEXT NOT NULL CHECK (root_type IN ('venue','course')),
+  root_type       TEXT NOT NULL CHECK (root_type IN ('venue','course','equipment')),
   root_id         TEXT NOT NULL,
   title           TEXT NOT NULL,
   state           TEXT NOT NULL CHECK (state IN ('draft','needs_review','approved','rejected','superseded')),
@@ -245,7 +240,7 @@ CREATE INDEX proposals_root ON proposals(root_type, root_id);
 CREATE TABLE claims (
   id               TEXT PRIMARY KEY,
   proposal_id      TEXT NOT NULL REFERENCES proposals(id),
-  entity_type      TEXT NOT NULL CHECK (entity_type IN ('venue','course','tee_set','hole','hole_tee')),
+  entity_type      TEXT NOT NULL CHECK (entity_type IN ('venue','course','tee_set','hole','hole_tee','equipment_model','equipment_variant')),
   entity_id        TEXT NOT NULL,
   field            TEXT NOT NULL,
   value_json       TEXT NOT NULL,          -- never NULL: missing data is no claim
@@ -276,7 +271,7 @@ CREATE TABLE warning_acks (
 -- ---------------------------------------------------------------- publications (immutable)
 CREATE TABLE publications (
   id                 TEXT PRIMARY KEY,
-  root_type          TEXT NOT NULL CHECK (root_type IN ('venue','course')),
+  root_type          TEXT NOT NULL CHECK (root_type IN ('venue','course','equipment')),
   root_id            TEXT NOT NULL,
   version            INTEGER NOT NULL CHECK (version >= 1),
   snapshot_json      TEXT NOT NULL,

@@ -1,6 +1,6 @@
 /** Admin routes. People only, through Cloudflare Access. Tokens are refused by requireUser. */
 import { Hono } from "hono";
-import { PROPOSAL_STATES, ROLES, SOURCE_KINDS, SOURCE_REVIEW_STATES, TOKEN_SCOPES, type ProposalState, type Role, type SourceKind, type SourceReviewState, type TokenScope } from "@hub/schema";
+import { PROPOSAL_STATES, ROLES, SOURCE_KINDS, SOURCE_REVIEW_STATES, TOKEN_SCOPES, type ProposalState, type Role, type RootType, type SourceKind, type SourceReviewState, type TokenScope } from "@hub/schema";
 import { requireUser } from "../auth/middleware.js";
 import { actorId, isProduction, type AppBindings } from "../env.js";
 import { bool01, isoDate, jsonBody, str } from "../lib/body.js";
@@ -295,8 +295,23 @@ admin.get("/courses", requireUser("viewer"), async (c) => {
   return c.json({ courses: rows });
 });
 
-admin.get("/:root{courses|venues}/:id", requireUser("viewer"), async (c) => {
-  const rootType = c.req.param("root") === "courses" ? "course" : "venue";
+admin.get("/equipment", requireUser("viewer"), async (c) => {
+  const q = normaliseName(c.req.query("q") ?? "");
+  // Unpublished models are found by their identity key, because their values aren't approved yet.
+  const rows = await new D1Adapter(c.env.CORE_DB).all(
+    `SELECT m.id, m.brand, m.name, m.category, m.model_year, m.status, m.natural_key, p.version, p.published_at,
+       json_array_length(p.snapshot_json, '$.variants') AS variants
+     FROM equipment_models m LEFT JOIN published_heads h ON h.root_type = 'equipment' AND h.root_id = m.id LEFT JOIN publications p ON p.id = h.publication_id
+     WHERE (? = '' OR m.normalised_name LIKE ? OR replace(replace(m.natural_key, ':', ' '), '-', ' ') LIKE ?) ORDER BY m.natural_key LIMIT 200`,
+    [q, `%${q}%`, `%${q}%`],
+  );
+  return c.json({ equipment: rows });
+});
+
+const ROOTS: Record<string, RootType> = { courses: "course", venues: "venue", equipment: "equipment" };
+
+admin.get("/:root{courses|venues|equipment}/:id", requireUser("viewer"), async (c) => {
+  const rootType = ROOTS[c.req.param("root")]!;
   const id = c.req.param("id");
   const db = new D1Adapter(c.env.CORE_DB);
   const head = await headSnapshot(db, rootType, id);
@@ -308,8 +323,8 @@ admin.get("/:root{courses|venues}/:id", requireUser("viewer"), async (c) => {
   return c.json({ current: head, history, audit: await new AuditRepo(db).list({ entityType: rootType, entityId: id, limit: 50 }) });
 });
 
-admin.post("/:root{courses|venues}/:id/rollback", requireUser("reviewer"), async (c) => {
-  const rootType = c.req.param("root") === "courses" ? "course" : "venue";
+admin.post("/:root{courses|venues|equipment}/:id/rollback", requireUser("reviewer"), async (c) => {
+  const rootType = ROOTS[c.req.param("root")]!;
   const b = await jsonBody(c);
   const result = await rollback(
     new D1Adapter(c.env.CORE_DB), actorId(c.var.actor), rootType, c.req.param("id"),

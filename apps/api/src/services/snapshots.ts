@@ -9,6 +9,7 @@ import {
   type CourseCard,
   type CourseSnapshot,
   type EntityType,
+  type EquipmentSnapshot,
   type FieldMap,
   type LengthUnit,
   type PublishedValue,
@@ -55,6 +56,16 @@ export function emptyVenueSnapshot(venueId: string): VenueSnapshot {
   return { kind: "venue", id: venueId, fields: {} };
 }
 
+export function emptyEquipmentSnapshot(modelId: string): EquipmentSnapshot {
+  return { kind: "equipment", id: modelId, fields: {}, variants: [] };
+}
+
+/** Variant id to key, for one model. */
+export async function loadVariants(db: SqlDb, modelId: string): Promise<Map<string, string>> {
+  const rows = await db.all<{ id: string; key: string }>("SELECT id, key FROM equipment_variants WHERE model_id = ?", [modelId]);
+  return new Map(rows.map((r) => [r.id, r.key]));
+}
+
 function cloneFields(f: FieldMap): FieldMap {
   return Object.fromEntries(Object.entries(f).map(([k, v]) => [k, { ...v }]));
 }
@@ -65,6 +76,24 @@ export function applyVenueClaims(base: VenueSnapshot, claims: ResolvedClaim[]): 
     if (c.entity_type !== "venue" || c.entity_id !== base.id) throw new Error("claim target outside venue");
     next.fields[c.field] = c.value;
   }
+  return next;
+}
+
+export function applyEquipmentClaims(base: EquipmentSnapshot, variants: Map<string, string>, claims: ResolvedClaim[]): EquipmentSnapshot {
+  const next: EquipmentSnapshot = { ...base, fields: cloneFields(base.fields), variants: base.variants.map((v) => ({ ...v, fields: cloneFields(v.fields) })) };
+  for (const c of claims) {
+    if (c.entity_type === "equipment_model") {
+      if (c.entity_id !== base.id) throw new Error("claim target outside model");
+      next.fields[c.field] = c.value;
+      continue;
+    }
+    const key = variants.get(c.entity_id);
+    if (c.entity_type !== "equipment_variant" || !key) throw new Error("claim target outside model");
+    let v = next.variants.find((x) => x.id === c.entity_id);
+    if (!v) next.variants.push((v = { id: c.entity_id, key, fields: {} }));
+    v.fields[c.field] = c.value;
+  }
+  next.variants.sort((a, b) => a.key.localeCompare(b.key, "en", { numeric: true }));
   return next;
 }
 
@@ -175,6 +204,14 @@ export function courseCard(s: CourseSnapshot): CourseCard {
  */
 export function materialiseStmts(snapshot: Snapshot): Stmt[] {
   const now = nowIso();
+  if (snapshot.kind === "equipment") {
+    const f = snapshot.fields;
+    const [brand, name] = [txt(fv(f, "brand")), txt(fv(f, "name"))];
+    return [{
+      sql: `UPDATE equipment_models SET status = 'published', brand = ?, name = ?, normalised_name = ?, category = ?, family = ?, model_year = ?, set_makeup = ?, updated_at = ? WHERE id = ?`,
+      params: [brand, name, normaliseName(`${brand ?? ""} ${name ?? ""}`), txt(fv(f, "category")), txt(fv(f, "family")), num(fv(f, "model_year")), txt(fv(f, "set_makeup")), now, snapshot.id],
+    }];
+  }
   if (snapshot.kind === "venue") {
     const f = snapshot.fields;
     const name = txt(fv(f, "name"));

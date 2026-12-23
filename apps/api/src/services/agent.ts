@@ -2,7 +2,7 @@
  * Work for the AI agent. The hub fetches; the agent only reads and reports. It has no way to
  * approve, publish, delete, run SQL, choose its own websites or say where a value came from.
  */
-import { checkFieldValue, ENTITY_TYPES, FIELDS } from "@hub/schema";
+import { checkFieldValue, FIELDS } from "@hub/schema";
 import type { Env } from "../env.js";
 import type { SqlDb } from "../lib/db.js";
 import { badRequest, conflict, notFound } from "../lib/errors.js";
@@ -17,6 +17,9 @@ import { checkEvidence, type Finding } from "./evidence.js";
 import { checkUrl, fetchFor } from "./fetcher.js";
 import { assertIntegrationAllowed, queueWork } from "./integrations.js";
 import { submitProposal, type ClaimInput, type ClaimTarget } from "./proposals.js";
+
+/** What the agent may report. Equipment comes in by file for now, so the agent can't submit it. */
+const AGENT_TYPES = ["venue", "course", "tee_set", "hole", "hole_tee"] as const;
 
 export interface WorkItem {
   id: string; integration_id: string; parent_id: string | null; url: string; title: string | null; state: "queued" | "reading" | "done" | "nothing" | "failed";
@@ -123,7 +126,7 @@ const slug = (s: string) => s.normalize("NFKD").toLowerCase().replace(/\b(tees?)
 function parseFinding(raw: unknown): Finding | string {
   if (!raw || typeof raw !== "object") return "Not an object";
   const f = raw as Finding;
-  if (!(ENTITY_TYPES as readonly string[]).includes(f.type)) return `type must be one of ${ENTITY_TYPES.join(", ")}`;
+  if (!(AGENT_TYPES as readonly string[]).includes(f.type)) return `type must be one of ${AGENT_TYPES.join(", ")}`;
   const needsTee = f.type === "tee_set" || f.type === "hole_tee";
   if (needsTee && (typeof f.tee !== "string" || !slug(f.tee))) return "This type needs the tee name";
   if ((f.type === "hole" || f.type === "hole_tee") && (!Number.isInteger(f.hole) || f.hole! < 1 || f.hole! > 72)) return "This type needs a hole number";
@@ -233,5 +236,5 @@ export async function findCourses(db: SqlDb, query: string) {
 }
 
 /** What the agent may report, in a form a model can follow. */
-export const FIELD_GUIDE = Object.fromEntries(ENTITY_TYPES.map((t) => [t, Object.fromEntries(Object.entries(FIELDS[t]).map(([k, d]) => [k, d.kind === "enum" ? d.options!.join(" | ") : d.kind === "length" ? "number, with unit yards or metres" : d.kind === "country" ? "two-letter country code" : d.kind === "int" ? "whole number" : d.kind]))]));
+export const FIELD_GUIDE = Object.fromEntries(AGENT_TYPES.map((t) => [t, Object.fromEntries(Object.entries(FIELDS[t]).map(([k, d]) => [k, d.kind === "enum" ? d.options!.join(" | ") : d.kind === "length" ? "number, with unit yards or metres" : d.kind === "country" ? "two-letter country code" : d.kind === "int" ? "whole number" : d.kind]))]));
 

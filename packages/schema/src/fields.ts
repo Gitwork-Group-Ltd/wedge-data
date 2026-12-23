@@ -4,7 +4,7 @@
  * Units are kept as supplied (yards or metres); nothing is converted on storage.
  */
 
-export const ENTITY_TYPES = ["venue", "course", "tee_set", "hole", "hole_tee"] as const;
+export const ENTITY_TYPES = ["venue", "course", "tee_set", "hole", "hole_tee", "equipment_model", "equipment_variant"] as const;
 export type EntityType = (typeof ENTITY_TYPES)[number];
 
 export type FieldKind = "text" | "int" | "number" | "url" | "country" | "enum" | "length";
@@ -16,8 +16,14 @@ export interface FieldDef {
   /** Inclusive numeric bounds that are impossible to exceed (hard validation on input). */
   min?: number;
   max?: number;
+  /** 0 is a real value here, such as a wedge with 0 mm of offset. Everywhere else 0 means missing. */
+  zeroOk?: boolean;
   label: string;
 }
+
+/** What a piece of equipment is. "Club" always means equipment here; a golf club you visit is a venue. */
+export const EQUIPMENT_CATEGORIES = ["driver", "fairway_wood", "hybrid", "irons", "wedge", "putter", "set", "other"] as const;
+export type EquipmentCategory = (typeof EQUIPMENT_CATEGORIES)[number];
 
 export const LENGTH_UNITS = ["yards", "metres"] as const;
 export type LengthUnit = (typeof LENGTH_UNITS)[number];
@@ -55,6 +61,29 @@ export const FIELDS: Record<EntityType, Record<string, FieldDef>> = {
     par: { kind: "int", min: 1, max: 9, label: "Par" },
     stroke_index: { kind: "int", min: 1, max: 36, label: "Stroke index" },
     length: { kind: "length", min: 1, max: 1500, label: "Length" },
+  },
+  // Units are in the field name, because makers publish these in one unit each.
+  equipment_model: {
+    brand: { kind: "text", label: "Brand" },
+    name: { kind: "text", label: "Model" },
+    category: { kind: "enum", options: EQUIPMENT_CATEGORIES, label: "Category" },
+    family: { kind: "text", label: "Family" },
+    model_year: { kind: "int", min: 1900, max: 2100, label: "Model year" },
+    set_makeup: { kind: "text", label: "Set make-up" },
+  },
+  equipment_variant: {
+    club: { kind: "text", label: "Club" },
+    loft_deg: { kind: "number", min: 0, max: 90, zeroOk: true, label: "Loft (°)" },
+    lie_deg: { kind: "number", min: 30, max: 90, label: "Lie (°)" },
+    length_in: { kind: "number", min: 10, max: 60, label: "Length (in)" },
+    bounce_deg: { kind: "number", min: 0, max: 40, zeroOk: true, label: "Bounce (°)" },
+    offset_mm: { kind: "number", min: 0, max: 30, zeroOk: true, label: "Offset (mm)" },
+    head_volume_cc: { kind: "number", min: 20, max: 600, label: "Head volume (cc)" },
+    head_weight_g: { kind: "number", min: 50, max: 1000, label: "Head weight (g)" },
+    handedness: { kind: "enum", options: ["right", "left", "both"], label: "Hand" },
+    flex: { kind: "text", label: "Flex" },
+    hosel: { kind: "text", label: "Hosel" },
+    face_angle: { kind: "text", label: "Face angle" },
   },
 };
 
@@ -120,7 +149,7 @@ export function checkFieldValue(
       if (def.kind === "int" && !Number.isInteger(value)) {
         return { ok: false, error: `${field} must be a whole number` };
       }
-      if (value === 0) return { ok: false, error: `${field} cannot be 0. Missing data is no claim.` };
+      if (value === 0 && !def.zeroOk) return { ok: false, error: `${field} cannot be 0. Missing data is no claim.` };
       if (def.min !== undefined && value < def.min) return { ok: false, error: `${field} below ${def.min}` };
       if (def.max !== undefined && value > def.max) return { ok: false, error: `${field} above ${def.max}` };
       return { ok: true };

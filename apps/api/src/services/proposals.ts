@@ -5,34 +5,40 @@
 import {
   checkFieldValue,
   validateCourse,
+  validateEquipment,
   type ClaimState,
   type EntityType,
   type Issue,
   type LengthUnit,
   type ProposalState,
+  type RootType,
   type PublishedValue,
   type Snapshot,
 } from "@hub/schema";
 import type { SqlDb, Stmt } from "../lib/db.js";
 import { badRequest, conflict, forbidden, notFound, unprocessable } from "../lib/errors.js";
 import { nowIso, uuidv7 } from "../lib/ids.js";
+import { normaliseName } from "../lib/normalise.js";
 import { auditStmt } from "../repo/audit.js";
 import { SourcesRepo, type SourceRow } from "../repo/sources.js";
 import type { SourceRecordRow } from "../repo/records.js";
 import { assertSourceUsable } from "./guard.js";
 import {
   applyCourseClaims,
+  applyEquipmentClaims,
   applyVenueClaims,
   courseCard,
   emptyCourseSnapshot,
+  emptyEquipmentSnapshot,
   emptyVenueSnapshot,
   loadCourseIdentity,
+  loadVariants,
   type ResolvedClaim,
 } from "./snapshots.js";
 
 export interface ProposalRow {
   id: string;
-  root_type: "venue" | "course";
+  root_type: RootType;
   root_id: string;
   title: string;
   state: ProposalState;
@@ -53,7 +59,9 @@ export type ClaimTarget =
   | { type: "course" }
   | { type: "tee_set"; tee_key: string }
   | { type: "hole"; hole: number }
-  | { type: "hole_tee"; hole: number; tee_key: string };
+  | { type: "hole_tee"; hole: number; tee_key: string }
+  | { type: "equipment_model" }
+  | { type: "equipment_variant"; variant_key: string };
 
 export interface ClaimInput {
   target: ClaimTarget;
@@ -69,7 +77,7 @@ export interface ClaimInput {
 export interface ProposalInput {
   idempotency_key: string;
   title: string;
-  root_type: "venue" | "course";
+  root_type: RootType;
   /** Existing entity. Omit to propose a new one. */
   root_id?: string | null;
   /** Needed for a new course. */
@@ -79,6 +87,20 @@ export interface ProposalInput {
 
 const MAX_CLAIMS = 1500;
 const TEE_KEY_RE = /^[a-z0-9][a-z0-9-]{0,59}$/;
+
+const TARGETS: Record<RootType, EntityType[]> = {
+  venue: ["venue"],
+  course: ["course", "tee_set", "hole", "hole_tee"],
+  equipment: ["equipment_model", "equipment_variant"],
+};
+
+/** The identity of a model, so importing it twice finds it instead of adding a second one. */
+function equipmentKey(claims: ClaimInput[]): string {
+  const get = (field: string) => claims.find((c) => c.target.type === "equipment_model" && c.field === field)?.value;
+  const parts = [get("brand"), get("category"), get("model_year") ?? "-", get("name")];
+  if (parts.some((p) => p === undefined)) throw badRequest("missing_field", "New equipment needs a brand, a category and a name");
+  return parts.map((p) => (p === "-" ? p : normaliseName(String(p).replace(/\+/g, " plus ")).replace(/ /g, "-"))).join(":");
+}
 
 export async function submitProposal(
   db: SqlDb,
@@ -98,13 +120,17 @@ export async function submitProposal(
   const errors: { index: number; error: string }[] = [];
   input.claims.forEach((c, index) => {
     const t = c?.target;
-    const allowed: EntityType[] = input.root_type === "venue" ? ["venue"] : ["course", "tee_set", "hole", "hole_tee"];
+    const allowed = TARGETS[input.root_type];
     if (!t || !allowed.includes(t.type as EntityType)) {
       errors.push({ index, error: `Target must be one of ${allowed.join(", ")}` });
       return;
     }
     if ((t.type === "tee_set" || t.type === "hole_tee") && (typeof t.tee_key !== "string" || !TEE_KEY_RE.test(t.tee_key))) {
       errors.push({ index, error: "tee_key must be lower-case letters, digits and hyphens" });
+      return;
+    }
+    if (t.type === "equipment_variant" && (typeof t.variant_key !== "string" || !TEE_KEY_RE.test(t.variant_key))) {
+      errors.push({ index, error: "variant_key must be lower-case letters, digits and hyphens" });
       return;
     }
     if ((t.type === "hole" || t.type === "hole_tee") && (!Number.isInteger(t.hole) || t.hole < 1 || t.hole > 72)) {
@@ -152,6 +178,22 @@ export async function submitProposal(
       rootId = uuidv7();
       identityStmts.push({ sql: "INSERT INTO venues (id, status, is_fixture, created_at, updated_at) VALUES (?, 'proposed', ?, ?, ?)", params: [rootId, isFixture, now, now] });
     }
+  } else if (input.root_type === "equipment") {
+    const find = (where: string, value: string) => db.first<{ id: string; is_fixture: number }>(`SELECT id, is_fixture FROM equipment_models WHERE ${where} = ?`, [value]);
+    const key = rootId ? null : equipmentKey(input.claims);
+    const m = rootId ? await find("id", rootId) : await find("natural_key", key!);
+    if (rootId && !m) throw notFound("Equipment not found");
+    if (m && m.is_fixture !== isFixture) throw unprocessable("mixed_fixture", "Fixture data cannot be proposed for real equipment");
+    if (m) rootId = m.id;
+    else {
+      rootId = uuidv7();
+      identityStmts.push({ sql: "INSERT INTO equipment_models (id, status, natural_key, is_fixture, created_at, updated_at) VALUES (?, 'proposed', ?, ?, ?, ?)", params: [rootId, key, isFixture, now, now] });
+    }
+    const keys = new Set(input.claims.flatMap((c) => (c.target.type === "equipment_variant" ? [c.target.variant_key] : [])));
+    identityStmts.push({
+      sql: `INSERT INTO equipment_variants (id, model_id, key, created_at) SELECT json_extract(value,'$.id'), ?, json_extract(value,'$.key'), ? FROM json_each(?) WHERE true ON CONFLICT(model_id, key) DO NOTHING`,
+      params: [rootId, now, JSON.stringify([...keys].map((k) => ({ id: uuidv7(), key: k })))],
+    });
   } else {
     if (rootId) {
       const c = await db.first<{ venue_id: string; is_fixture: number }>("SELECT venue_id, is_fixture FROM courses WHERE id = ?", [rootId]);
@@ -200,6 +242,9 @@ export async function submitProposal(
   let resolve: (t: ClaimTarget) => string;
   if (input.root_type === "venue") {
     resolve = () => rootId!;
+  } else if (input.root_type === "equipment") {
+    const byKey = new Map([...(await loadVariants(db, rootId!))].map(([id, key]) => [key, id]));
+    resolve = (t) => (t.type === "equipment_variant" ? byKey.get(t.variant_key)! : rootId!);
   } else {
     const identity = (await loadCourseIdentity(db, rootId!))!;
     const teeByKey = new Map(identity.tee_sets.map((t) => [t.key, t.id]));
@@ -326,6 +371,10 @@ export async function buildCandidate(db: SqlDb, p: ProposalRow, claims: ClaimRow
     const base = (head?.snapshot as ReturnType<typeof emptyVenueSnapshot> | undefined) ?? emptyVenueSnapshot(p.root_id);
     return { snapshot: applyVenueClaims(base, resolved), base: head?.snapshot ?? null, baseVersion: head?.version ?? 0 };
   }
+  if (p.root_type === "equipment") {
+    const base = (head?.snapshot as ReturnType<typeof emptyEquipmentSnapshot> | undefined) ?? emptyEquipmentSnapshot(p.root_id);
+    return { snapshot: applyEquipmentClaims(base, await loadVariants(db, p.root_id), resolved), base: head?.snapshot ?? null, baseVersion: head?.version ?? 0 };
+  }
   const identity = await loadCourseIdentity(db, p.root_id);
   if (!identity) throw notFound("Course not found");
   const base = (head?.snapshot as ReturnType<typeof emptyCourseSnapshot> | undefined) ?? emptyCourseSnapshot(p.root_id, identity.venue_id);
@@ -333,12 +382,17 @@ export async function buildCandidate(db: SqlDb, p: ProposalRow, claims: ClaimRow
 }
 
 export function validateSnapshot(s: Snapshot): Issue[] {
+  if (s.kind === "equipment") return validateEquipment(s);
   return s.kind === "course" ? validateCourse(courseCard(s)) : [];
 }
 
 function currentValue(s: Snapshot | null, c: ClaimRow): PublishedValue | null {
   if (!s) return null;
   if (s.kind === "venue") return c.entity_type === "venue" ? s.fields[c.field] ?? null : null;
+  if (s.kind === "equipment") {
+    const fields = c.entity_type === "equipment_model" ? s.fields : s.variants.find((v) => v.id === c.entity_id)?.fields;
+    return fields?.[c.field] ?? null;
+  }
   switch (c.entity_type) {
     case "course": return s.fields[c.field] ?? null;
     case "tee_set": return s.tee_sets.find((t) => t.id === c.entity_id)?.fields[c.field] ?? null;
@@ -376,6 +430,8 @@ export async function proposalDetail(db: SqlDb, id: string) {
     for (const ht of identity.hole_tees) labels.set(ht.id, `Hole ${hole.get(ht.hole_id)}, ${tee.get(ht.tee_set_id)}`);
   }
 
+  if (p.root_type === "equipment") for (const [vid, key] of await loadVariants(db, p.root_id)) labels.set(vid, key);
+
   const venue = p.root_type === "course"
     ? await db.first<{ id: string; name: string | null }>("SELECT v.id, v.name FROM courses c JOIN venues v ON v.id = c.venue_id WHERE c.id = ?", [p.root_id])
     : null;
@@ -389,7 +445,7 @@ export async function proposalDetail(db: SqlDb, id: string) {
       id: c.id,
       entity_type: c.entity_type,
       entity_id: c.entity_id,
-      label: labels.get(c.entity_id) ?? (c.entity_type === "course" ? "Course" : c.entity_type === "venue" ? "Venue" : c.entity_id),
+      label: labels.get(c.entity_id) ?? (c.entity_type === "course" ? "Course" : c.entity_type === "venue" ? "Venue" : c.entity_type === "equipment_model" ? "Model" : c.entity_id),
       field: c.field,
       value: JSON.parse(c.value_json) as string | number,
       unit: c.unit,
