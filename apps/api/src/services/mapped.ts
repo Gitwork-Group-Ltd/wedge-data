@@ -3,13 +3,14 @@
  * One page per step, so it fits the Worker's limits and carries on where it stopped. What comes out
  * is a list for a person to check, holding only what's new or different.
  */
-import { applyMapping, nextUrl, readBody, shapeOf, type MappedRow, type Mapping, type Shape } from "@hub/schema";
+import { applyMapping, applyNotes, nextUrl, readBody, shapeOf, type MappedRow, type Mapping, type Shape } from "@hub/schema";
 import type { Env } from "../env.js";
 import type { SqlDb, Stmt } from "../lib/db.js";
 import { conflict } from "../lib/errors.js";
 import { nowIso, sha256Hex, uuidv7 } from "../lib/ids.js";
 import { IntegrationsRepo, type IntegrationRow } from "../repo/integrations.js";
 import { SourcesRepo } from "../repo/sources.js";
+import { addNotes, brainDb, MAX_NOTES } from "./brain.js";
 import { compare, liveFor } from "./compare.js";
 import { fetchFor } from "./fetcher.js";
 import { assertSourceUsable } from "./guard.js";
@@ -111,9 +112,37 @@ export async function step(env: Env, db: SqlDb, i: IntegrationRow, m: Mapping): 
   return { ok: true, queued: s.rows, detail: `${s.rows.toLocaleString("en-GB")} new or changed out of ${s.read.toLocaleString("en-GB")}, ready to check${tail}`, import_id: s.batch };
 }
 
+interface NoteSync { url: string; page: number; read: number; kept: number; skipped: Record<string, number> }
+
+/** Notes skip the checking list: they're private, and never part of the golf data. */
+export async function stepNotes(env: Env, db: SqlDb, i: IntegrationRow, m: Mapping): Promise<StepResult> {
+  assertSourceUsable(await new SourcesRepo(db).get(i.source_id), "ai");
+  const s: NoteSync = i.sync_json ? JSON.parse(i.sync_json) : { url: i.url!, page: 1, read: 0, kept: 0, skipped: {} };
+  const save = (v: string | null) => db.run("UPDATE integrations SET sync_json = ? WHERE id = ?", [v, i.id]);
+  const stop = async (detail: string): Promise<StepResult> => { await save(null); return { ok: false, queued: 0, detail }; };
+  const got = await fetchFor(env, db, i, s.url);
+  if (!got.ok) return got.wait ? { ok: false, queued: 0, detail: got.detail, more: true } : stop(got.detail);
+  const read = got.cut ? null : readBody(got.text, got.type);
+  if (!read) return stop(got.cut ? "The answer is too big to read in one go. Ask for fewer at a time." : "It no longer answers with data the hub can read");
+  const { rows, skipped, total } = applyNotes(read.body, m);
+  for (const x of skipped) s.skipped[x.why] = (s.skipped[x.why] ?? 0) + 1;
+  if (s.page === 1 && total > 0 && !rows.length) return stop(`None of the ${total} records could be used: ${Object.keys(s.skipped).join(", ")}. Check the fields.`);
+  for (let k = 0; k < rows.length; k += MAX_NOTES) await addNotes(brainDb(env), { id: m.system, name: i.name.slice(0, 60), about: "" }, rows.slice(k, k + MAX_NOTES));
+  s.read += total;
+  s.kept += rows.length;
+  const next = s.page < MAX_PAGES ? nextUrl(read.body, m, s.url, s.page, total) : null;
+  if (next) {
+    await save(JSON.stringify({ ...s, url: next, page: s.page + 1 }));
+    return { ok: true, queued: s.kept, detail: `Page ${s.page} read, ${s.read.toLocaleString("en-GB")} records so far`, more: true };
+  }
+  await save(null);
+  const missed = Object.entries(s.skipped).map(([why, n]) => `${n.toLocaleString("en-GB")} with ${why}`).join(", ");
+  return { ok: true, queued: s.kept, detail: `${s.kept.toLocaleString("en-GB")} ${s.kept === 1 ? "note" : "notes"} up to date${missed ? `. Skipped ${missed}` : ""}` };
+}
+
 /** Runs one step and records how it went, unless there's more to come. */
 export async function runStep(env: Env, db: SqlDb, i: IntegrationRow, m: Mapping): Promise<StepResult> {
-  const r = await step(env, db, i, m);
+  const r = await (m.entity === "note" ? stepNotes : step)(env, db, i, m);
   if (!r.more) await new IntegrationsRepo(db).recordRun(i.id, r.ok, r.detail);
   return r;
 }

@@ -1,6 +1,6 @@
 /** Linking other platforms: mapped imports, notifications, notes, assistants and the Foundry routes. Fictional data only. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { applyMapping, checkMapping, countryOf, nextUrl, parseCsv, shapeOf, suggest, type Mapping } from "@hub/schema";
+import { applyMapping, applyNotes, checkMapping, countryOf, nextUrl, parseCsv, plain, readBody, shapeOf, suggest, suggestNotes, type Mapping } from "@hub/schema";
 import { D1Adapter } from "../src/lib/db.js";
 import { deliver, deliverDue, getHook, sign } from "../src/services/hooks.js";
 import { redact, toQuery } from "../src/services/brain.js";
@@ -42,6 +42,25 @@ describe("reading what an address returns", () => {
   });
 });
 
+const FEED = `<?xml version="1.0"?><rss version="2.0"><channel><title>Fictional news</title>
+<item><guid>n-1</guid><title>Greens &amp; tees</title><link>https://news.example.test/1</link><pubDate>Tue, 01 Dec 2026 09:00:00 GMT</pubDate><description><![CDATA[<p>The new <b>irrigation</b> plan.</p><script>alert(1)</script><p>Second line</p>]]></description></item>
+<item><guid>n-2</guid><title>No words</title><link>https://news.example.test/2</link></item></channel></rss>`;
+describe("reading notes", () => {
+  const url = "https://api.example.test/posts";
+  it("reads feeds, WordPress and plain APIs into tidy text", () => {
+    const s = shapeOf(FEED, "application/rss+xml", url);
+    expect(s).toMatchObject({ kind: "feed", count: 2 });
+    const r = applyNotes(readBody(FEED, "text/xml")!.body, suggestNotes(s, "news"));
+    expect(r.rows).toEqual([{ id: "news:item:n-1", title: "Greens & tees", body: "The new irrigation plan.\nSecond line", url: "https://news.example.test/1", date: "2026-12-01" }]);
+    expect(r.skipped).toEqual([{ n: 2, why: "no text" }]);
+    const atom = `<feed xmlns="http://www.w3.org/2005/Atom"><entry><id>a1</id><title>One</title><link rel="self" href="https://x.example.test/self"/><link rel="alternate" href="https://x.example.test/1"/><updated>2026-01-02T00:00:00Z</updated><summary>Text &lt;em&gt;here&lt;/em&gt;</summary></entry></feed>`;
+    expect(applyNotes(readBody(atom, "")!.body, suggestNotes(shapeOf(atom, "", url), "news")).rows[0]).toMatchObject({ url: "https://x.example.test/1", body: "Text here", date: "2026-01-02" });
+    const wp = [{ id: 7, date: "2026-03-04T10:00:00", link: "https://blog.example.test/7", title: { rendered: "Caf&eacute; &#8211; hours" }, content: { rendered: "<h2>Open</h2><ul><li>Mon</li></ul>" } }];
+    expect(applyNotes(wp, suggestNotes(shapeOf(JSON.stringify(wp), "application/json", url), "blog")).rows[0]).toEqual({ id: "blog:item:7", title: "Caf\u00e9 \u2013 hours", body: "Open\n\n- Mon", url: "https://blog.example.test/7", date: "2026-03-04" });
+    expect(plain("5 < 6 and a > b")).toBe("5 < 6 and a > b");
+  });
+});
+
 describe("connections", () => {
   let h: Harness;
   const calls: { url: string; init: RequestInit }[] = [];
@@ -79,6 +98,27 @@ describe("connections", () => {
     }
     expect((await h.json("/admin/api/connect/look", { ...post({}), as: REVIEWER })).status).toBe(403);
     expect(calls).toHaveLength(0);
+  });
+
+  it("puts notes on their own shelf, page by page, only when the terms allow AI", async () => {
+    answer = (u) => json({ results: u.includes("page=2") ? [{ id: "c", title: "Third", content: "Bunker sand order", updated_at: "2026-02-03" }] : [{ id: "a", title: "First", content: "Winter tee mats" }, { id: "b", title: "Second", content: "Key: sk-abcdefghijklmnop1234" }], next: u.includes("page=2") ? null : "/posts?page=2" });
+    const look = { url: "https://api.example.test/posts", auth_type: "none", into: "notes" };
+    const no = await source({ name: "Fictional closed blog", can_use_with_ai: false });
+    expect((await h.json("/admin/api/connect/look", { ...post({ ...look, source_id: no }), as })).status).toBe(403);
+    expect(calls).toHaveLength(0);
+    const source_id = await source({ name: "Fictional blog", can_use_with_ai: true, can_redistribute: false });
+    const seen = await h.json("/admin/api/connect/look", { ...post({ ...look, source_id }), as });
+    expect(seen.body.mapping).toMatchObject({ entity: "note", system: "fictional_blog", fields: { title: { from: "title" }, body: { from: "content" } } });
+    const made = await h.json("/admin/api/integrations", { ...post({ name: "Fictional blog", kind: "api", purpose: "import", source_id, url: look.url, auth_type: "none", every_hours: 24, mapping: seen.body.mapping }), as });
+    const at = `/admin/api/integrations/${made.body.id}`;
+    expect((await h.json(`${at}/test`, { ...post({}), as })).body).toMatchObject({ ok: true, found: ["First", "Second"] });
+    await h.json(`${at}/enabled`, { ...post({ enabled: true }), as });
+    expect((await run(made.body.id)).body).toMatchObject({ ok: true, queued: 3, detail: "3 notes up to date" });
+    expect((await h.json("/admin/api/notes?q=bunker", { as: VIEWER })).body.hits).toMatchObject([{ title: "Third", shelf_name: "Fictional blog" }]);
+    expect(JSON.stringify((await h.json("/admin/api/notes/fictional_blog:item:b", { as: VIEWER })).body)).not.toContain("abcdefghijklmnop1234");
+    const map = (await h.json("/admin/api/map", { as: VIEWER })).body;
+    expect(map.inputs.filter((x: { to: string }) => x.to === "notes")).toHaveLength(1);
+    expect(map.review.lists).toBe(0);
   });
 
   it("reads every page without the agent, waits for a person, then sends only differences", async () => {

@@ -18,6 +18,9 @@ export interface MapInput {
   status: string;
 }
 
+/** The shelf a connection fills with notes, if that's what it does. */
+const noteShelf = (mapping: string | null) => { const m = mapping ? (JSON.parse(mapping) as { entity: string; system: string }) : null; return m?.entity === "note" ? m.system : null; };
+
 type Row = Awaited<ReturnType<IntegrationsRepo["list"]>>[number];
 
 /** Says what is true now, so nothing looks connected when no data is moving. */
@@ -94,7 +97,7 @@ export async function dataMap(env: Env) {
   const c = counts!;
   const inputs: MapInput[] = integrations.map((i) => ({
     id: i.id, label: i.name, ...integrationStatus(i, agent.keys > 0),
-    to: i.source_kind === "osm" ? "osm" : i.purpose === "compare" ? "hub" : i.kind === "push" || i.mapping_json ? "review" : "agent",
+    to: i.source_kind === "osm" ? "osm" : i.purpose === "compare" ? "hub" : noteShelf(i.mapping_json) ? "notes" : i.kind === "push" || i.mapping_json ? "review" : "agent",
     tag: i.kind === "push" ? "SENDS" : i.purpose === "compare" ? "COMPARE" : (i.kind.toUpperCase() as "API" | "RSS" | "PAGE"),
   }));
   for (const f of files.slice(0, MAX_FILES)) inputs.push({ id: f.id, label: f.name, to: "review", ...fileStatus(f) });
@@ -103,7 +106,9 @@ export async function dataMap(env: Env) {
   if (lic.clubs) inputs.push({ id: "provider", label: "golfapi.io", to: "licensed", tag: `${lic.clubs.toLocaleString("en-GB")} CLUBS`, tone: "on", status: `${(lic.cards ?? 0).toLocaleString("en-GB")} scorecards held` });
   if (osm.courses) inputs.push({ id: "osm-planet", label: "OpenStreetMap", to: "osm", tag: `${osm.courses.toLocaleString("en-GB")} MAPS`, tone: "on", status: `${(osm.holes ?? 0).toLocaleString("en-GB")} holes mapped` });
 
-  for (const x of notes) inputs.push({ id: `notes-${x.id}`, label: x.name, to: "notes", tag: `${num(x.notes)} NOTES`, tone: "on", status: `Last updated ${x.synced_at.slice(0, 10)}` });
+  // A shelf the hub fills itself is already shown as a connection.
+  const fed = new Set(integrations.map((i) => noteShelf(i.mapping_json)));
+  for (const x of notes) if (!fed.has(x.id)) inputs.push({ id: `notes-${x.id}`, label: x.name, to: "notes", tag: `${num(x.notes)} NOTES`, tone: "on", status: `Last updated ${x.synced_at.slice(0, 10)}` });
 
   const live = hooks.filter((h) => h.enabled);
   const told: Tone = !live.length ? "off" : live.every((h) => h.last_ok === 1) ? "on" : "partly";

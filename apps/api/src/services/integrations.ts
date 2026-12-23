@@ -1,5 +1,5 @@
 /** What an integration may do, testing one, and collecting from it. */
-import { applyMapping, readBody, type Mapping } from "@hub/schema";
+import { applyMapping, applyNotes, readBody, type Mapping } from "@hub/schema";
 import type { Env } from "../env.js";
 import type { SqlDb } from "../lib/db.js";
 import { badRequest, conflict, forbidden, notFound } from "../lib/errors.js";
@@ -21,7 +21,9 @@ export function assertIntegrationAllowed(i: Pick<IntegrationRow, "purpose" | "ki
   }
   assertSourceUsable(source, "store");
   // A mapped import never goes near the AI agent. Everything else we fetch does, so the terms have to allow it.
-  if (i.mapping_json) assertSourceUsable(source, "publish");
+  // Notes stay private, but assistants with permission can search them.
+  const mapping = i.mapping_json ? (JSON.parse(i.mapping_json) as Mapping) : null;
+  if (mapping) assertSourceUsable(source, mapping.entity === "note" ? "ai" : "publish");
   else if (i.kind !== "push") assertSourceUsable(source, "ai");
   return source;
 }
@@ -55,9 +57,10 @@ export async function testConnection(env: Env, db: SqlDb, i: IntegrationRow): Pr
   if (i.mapping_json) {
     const read = r.cut ? null : readBody(r.text, r.type);
     if (!read) return { ok: false, detail: r.cut ? "The answer is too big to read in one go. Ask for fewer at a time." : `Answered (${r.status}), but not with data the hub can read`, found: [] };
-    const { rows, skipped, total } = applyMapping(read.body, JSON.parse(i.mapping_json) as Mapping);
+    const m = JSON.parse(i.mapping_json) as Mapping;
+    const { rows, skipped, total } = m.entity === "note" ? applyNotes(read.body, m) : applyMapping(read.body, m);
     const why = [...new Set(skipped.map((s) => s.why))].join(", ");
-    return { ok: rows.length > 0, detail: `${rows.length} of ${total} records on the first page can be used${why ? ` (others have ${why})` : ""}`, found: rows.slice(0, 5).map((x) => String(x.values.name)) };
+    return { ok: rows.length > 0, detail: `${rows.length} of ${total} records on the first page can be used${why ? ` (others have ${why})` : ""}`, found: rows.slice(0, 5).map((x) => ("title" in x ? x.title : String(x.values.name))) };
   }
   if (r.cut) return { ok: true, detail: `Connected (${r.status}). The answer is too big to read whole, so narrow it with the address`, found: [] };
   try {

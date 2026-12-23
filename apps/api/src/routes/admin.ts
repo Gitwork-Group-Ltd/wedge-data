@@ -1,6 +1,6 @@
 /** Admin routes. People only, through Cloudflare Access. Tokens are refused by requireUser. */
 import { Hono } from "hono";
-import { checkMapping, PROPOSAL_STATES, ROLES, SOURCE_KINDS, SOURCE_REVIEW_STATES, TOKEN_SCOPES, suggest, type ProposalState, type Role, type RootType, type SourceKind, type SourceReviewState, type TokenScope } from "@hub/schema";
+import { checkMapping, PROPOSAL_STATES, ROLES, SOURCE_KINDS, SOURCE_REVIEW_STATES, TOKEN_SCOPES, suggest, suggestNotes, type ProposalState, type Role, type RootType, type SourceKind, type SourceReviewState, type TokenScope } from "@hub/schema";
 import { requireUser } from "../auth/middleware.js";
 import { actorId, isProduction, type AppBindings } from "../env.js";
 import { bool01, isoDate, jsonBody, str } from "../lib/body.js";
@@ -290,13 +290,15 @@ admin.post("/integrations/:id/run", requireUser("admin"), async (c) => {
 
 /** Reads an address once and says what's there, so its fields can be matched before anything is saved. */
 admin.post("/connect/look", requireUser("admin"), async (c) => {
-  const i = parseIntegration({ ...(await jsonBody(c)), kind: "api", purpose: "import", name: "look", mapping: null });
+  const b = await jsonBody(c);
+  const notes = b.into === "notes";
+  const i = parseIntegration({ ...b, kind: "api", purpose: "import", name: "look", mapping: null });
   const db = new D1Adapter(c.env.CORE_DB);
-  const source = assertSourceUsable(await new SourcesRepo(db).get(i.source_id), "publish");
+  const source = assertSourceUsable(await new SourcesRepo(db).get(i.source_id), notes ? "ai" : "publish");
   const shape = await look(c.env, db, { ...i, id: "look" } as IntegrationRow);
   if ("error" in shape) return c.json({ ok: false, detail: shape.error, wait: shape.wait });
   const system = source.name.toLowerCase().normalize("NFKD").replace(/[^a-z0-9]+/g, "_").replace(/^[^a-z]+|_+$/g, "").slice(0, 31) || "source";
-  return c.json({ ok: true, shape, mapping: shape.kind === "records" ? suggest(shape, system) : null });
+  return c.json({ ok: true, shape, mapping: notes && shape.count > 0 ? suggestNotes(shape, system) : !notes && shape.kind === "records" ? suggest(shape, system) : null });
 });
 
 // ---------------------------------------------------------------- telling other platforms

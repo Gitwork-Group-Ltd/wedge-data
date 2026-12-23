@@ -25,6 +25,7 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 | 2026-12-23 | Signing keys are worked out from one Worker secret, never stored | Nothing to leak from the database |
 | 2026-12-23 | Notes need their own permission on a key. Keys that send notes can't read, and write to one shelf only | A golf-data key shouldn't open meeting notes |
 | 2026-12-23 | Course requests keep the course, country and running total. Everything else is dropped on arrival | No personal details reach the database |
+| 2026-12-23 | Fetched notes are searchable straight away, with no approval step. Their source must allow storing and AI use | They're private, never part of the golf data, and assistants can search them |
 
 ## Known gaps
 
@@ -32,9 +33,10 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - The agent can't read PDFs, images or JavaScript-only pages.
 - Compare-only connections can be tested, but comparing isn't built.
 - `scripts/elevation/heights.py` has never had a successful reply. The Environment Agency server answered 429 (too many requests) to all four height requests on 23 December 2026, including the first.
-- Mapped imports take venues only. Courses, scorecards and equipment still come by file, the agent or a key.
+- Mapped imports take venues and notes only. Courses, scorecards and equipment still come by file, the agent or a key.
 - Assistants that need a sign-in page, rather than a key, can't connect to `/mcp` yet.
-- Notes from other platforms arrive when they're sent. The hub doesn't fetch them.
+- The hub can fetch notes from RSS or an API that returns a list with the text in it. Tools that need several requests for each page (Foundry, Notion, Google Drive) have to send theirs to `/intake/notes`.
+- A note deleted at its source stays in the hub.
 - `/foundry/api/v1` answers the routes Foundry's Golf Data console calls today, so it can move over by changing three settings. Figures the hub doesn't hold are 0.
 - Venues held back from an import are listed, but there is no button yet to link or add one.
 - Rejecting an import deletes its waiting rows. The source record stays.

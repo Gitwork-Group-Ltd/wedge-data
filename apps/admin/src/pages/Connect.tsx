@@ -23,7 +23,7 @@ export function Connect({ me }: { me: Me }) {
           <div><h2 id="in">Bring data in</h2><p className="muted">Give it an address. The hub works out what's there, matches the fields and keeps it up to date. No AI and no code.</p></div>
           {admin && <div className="head-actions"><a className="button primary" href="#/connect/new">Connect an API or file</a></div>}
         </div>
-        <p>It reads JSON, CSV and GeoJSON, follows pages, and works from an OpenAPI address too. Web pages and RSS feeds go to the AI agent, under <a href="#/integrations">Integrations</a>.</p>
+        <p>Venues come from JSON, CSV or GeoJSON, page by page, or from an OpenAPI address. Notes and articles come from RSS or any API that lists them, WordPress included. Web pages go to the AI agent, under <a href="#/integrations">Integrations</a>.</p>
       </section>
 
       <section className="panel" aria-labelledby="out">

@@ -330,6 +330,7 @@ dialog h2 { font-size: var(--text-h3); letter-spacing: 0.06em; padding-inline-en
 
 /* Connect and Knowledge */
 .stacked { display: grid; gap: var(--space-6); }
+.panel > .rows + label { margin-top: var(--space-6); }
 .recipe { margin: 0; border-block-start: 1px solid var(--grey-100); }
 .recipe summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-4); min-block-size: var(--tap); align-content: center; list-style: none; }
 .recipe summary::-webkit-details-marker { display: none; }
