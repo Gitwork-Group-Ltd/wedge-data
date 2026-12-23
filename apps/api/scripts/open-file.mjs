@@ -4,8 +4,8 @@
  *   npx tsx scripts/open-file.mjs finland lipas.json out.json 2026-12-23
  *   npx tsx scripts/open-file.mjs wikidata sparql.json out.json 2026-12-23 venues.jsonl
  *   npx tsx scripts/open-file.mjs utah|bc features.geojson out.json 2026-12-23
- *   npx tsx scripts/open-file.mjs mexico|victoria rows.json out.json 2026-12-23
- * Mexico's CSV and Victoria's spreadsheet go in as a JSON list of rows, with the columns named as they came.
+ *   npx tsx scripts/open-file.mjs mexico|victoria|quebec|basque rows.json out.json 2026-12-23
+ * Mexico's and Quebec's CSV, Victoria's spreadsheet and the Basque XML go in as a JSON list of rows, with the columns named as they came.
  * The date is the day the list was downloaded. Where each list comes from is in its SOURCES entry.
  * Only what a list says is claimed. Anything unclear is left out and counted, never guessed.
  */
@@ -23,8 +23,12 @@ export const SOURCES = {
   bc: { ...open, name: "Golf Courses (GeoBC)", licence: "Open Government Licence, British Columbia", terms_url: "https://www2.gov.bc.ca/gov/content?id=A519A56BC2BF44E4A008B33FCF527F61", attribution: "Contains information licensed under the Open Government Licence, British Columbia", notes: "The province's own list of golf courses, with addresses." },
   mexico: { ...open, name: "DENUE (Mexico)", licence: "Términos de Libre Uso de la Información del INEGI", terms_url: "https://www.inegi.org.mx/inegi/terminos.html", attribution: "Fuente: INEGI, Directorio Estadístico Nacional de Unidades Económicas (DENUE) 11_2026. Changed by Wedge. INEGI doesn't endorse this use", notes: "Mexico's national business directory, golf courses only. Anyone shown this data must be told it was changed and that INEGI doesn't endorse it." },
   victoria: { ...open, name: "Sport and Recreational Facilities (Victoria)", licence: "CC BY 4.0", terms_url: "https://creativecommons.org/licenses/by/4.0/", attribution: "State of Victoria, Sport and Recreational Facilities list, changed by Wedge", notes: "Holes and addresses. The list itself dates from August 2020, so it only adds to venues another list also has." },
+  quebec: { ...open, name: "Tourist attractions (Quebec)", licence: "CC BY 4.0", terms_url: "https://www.donneesquebec.ca/licence/", attribution: "Gouvernement du Québec, Données Québec, changed by Wedge", notes: "The province's own tourism list, golf courses only, with addresses, phone numbers and websites." },
+  basque: { ...open, name: "Open Data Euskadi (Basque Country)", licence: "CC BY 4.0", terms_url: "https://opendata.euskadi.eus/", attribution: "Open Data Euskadi, Basque Government, changed by Wedge", notes: "The Basque Government's tourism list, golf courses only, with addresses, phone numbers and websites." },
 };
 const URLS = {
+  quebec: "https://www.donneesquebec.ca/",
+  basque: "https://opendata.euskadi.eus/",
   utah: "https://gis.utah.gov/products/sgid/recreation/golf-courses/",
   bc: "https://catalogue.data.gov.bc.ca/dataset/golf-courses",
   mexico: "https://www.inegi.org.mx/app/descarga/?ti=6",
@@ -33,7 +37,7 @@ const URLS = {
   finland: "https://www.lipas.fi/",
   wikidata: "https://query.wikidata.org/",
 };
-const TITLE = { france: "Golf venues in France, Data ES", finland: "Golf venues in Finland, LIPAS", wikidata: "Golf course facts, Wikidata", utah: "Golf courses in Utah, UGRC", bc: "Golf courses in British Columbia, GeoBC", mexico: "Golf courses in Mexico, DENUE", victoria: "Golf courses in Victoria, state facilities list" };
+const TITLE = { quebec: "Golf courses in Quebec, tourism list", basque: "Golf courses in the Basque Country, tourism list", france: "Golf venues in France, Data ES", finland: "Golf venues in Finland, LIPAS", wikidata: "Golf course facts, Wikidata", utah: "Golf courses in Utah, UGRC", bc: "Golf courses in British Columbia, GeoBC", mexico: "Golf courses in Mexico, DENUE", victoria: "Golf courses in Victoria, state facilities list" };
 
 const SMALL = /(?<=[\s'’-])(De|Del|Du|Des|D|La|Le|Les|L|Et|Sur|Sous|En|Aux?)(?=[\s'’-])/g;
 /** Capitals throughout are a form-filling habit, not a name. */
@@ -179,10 +183,32 @@ export function victoria(rows, out) {
   });
 }
 
+const NOT_QC = /disque|disc golf|mini[- ]?(putt|golf)/i;
+export function quebec(rows, out) {
+  return rows.flatMap((r) => {
+    const name = tidy(r.NomEtablissement).replace(/\s*\/\s*Golf$/i, ""), lat = Number(r.Latitude), lon = Number(r.Longitude);
+    if (r.TypeEtablissement !== "Golf") return out("not a golf course");
+    if (NOT_QC.test(name)) return out("disc golf or mini golf");
+    if (!name || !r.Latitude?.trim() || !Number.isFinite(lat) || !Number.isFinite(lon)) return out("no name or place");
+    const code = (r.CodePostal ?? "").replace(/\s/g, "").toUpperCase();
+    return [row("quebec_tourism", r.IdentifiantUnique, { name, country_code: "CA", latitude: at(lat), longitude: at(lon), address: r.NumeroVoie?.trim(), locality: r.Municipalite?.trim(), region: "Québec", postcode: /^[A-Z]\d[A-Z]\d[A-Z]\d$/.test(code) ? `${code.slice(0, 3)} ${code.slice(3)}` : null, phone: phone(r.TelephonePrincipal, "CA"), website: website(r.SiteInternet) })];
+  });
+}
+
+export function basque(rows, out) {
+  return rows.flatMap((r) => {
+    const lat = Number(r.latwgs84), lon = Number(r.lonwgs84);
+    // A page about golf in the region sits among the courses. It has no town or phone.
+    if (r.sportType !== "Campo de golf" || !r.municipality || !r.phone) return out("not a golf course");
+    if (!r.documentName || !r.latwgs84 || !Number.isFinite(lat) || !Number.isFinite(lon)) return out("no name or place");
+    return [row("euskadi", /(\d+)_openData\.xml$/.exec(r.dataXML ?? "")?.[1] ?? r.documentName, { name: r.documentName.trim(), country_code: "ES", latitude: at(lat), longitude: at(lon), address: r.address?.trim(), locality: r.municipality.trim(), region: r.territory, postcode: r.postalCode, phone: phone(r.phone, "ES"), website: website(r.web) })];
+  });
+}
+
 export function openFile(which, raw, day, known = []) {
   const left = {};
   const out = (why) => { left[why] = (left[why] ?? 0) + 1; return []; };
-  const rows = { france, finland, wikidata, utah, bc, mexico, victoria }[which](raw, out, known);
+  const rows = { france, finland, wikidata, utah, bc, mexico, victoria, quebec, basque }[which](raw, out, known);
   const source = { ...SOURCES[which], date_checked: day };
   return { file: { hub_file: 1, title: TITLE[which], sources: [source], venues: [{ source: source.name, title: TITLE[which], url: URLS[which], fetched_at: `${day}T00:00:00Z`, rows }] }, left };
 }

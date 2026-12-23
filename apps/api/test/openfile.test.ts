@@ -73,4 +73,14 @@ describe("open lists of venues", () => {
     expect(file.venues[0].rows.map((r: any) => [r.values.holes_total, r.only_known, r.values.locality])).toEqual([[21, true, "Testville"], [undefined, true, "Testville"]]);
     expect(checkVenueRows(file.venues[0].rows)).toHaveLength(2);
   });
+
+  it("reads the Quebec and Basque tourism lists", () => {
+    const q = { IdentifiantUnique: "Q1", NomEtablissement: "Club de golf Fictif / Golf", TypeEtablissement: "Golf", NumeroVoie: "1, rue Inventée", Municipalite: "Testville", CodePostal: "z9z9z9", Latitude: "1.5", Longitude: " -2.5", TelephonePrincipal: "555 010-0000", SiteInternet: "http://fictif.example" };
+    const quebec = openFile("quebec", [q, { ...q, NomEtablissement: "Circuit de disque golf" }, { ...q, TypeEtablissement: "Plage" }], "2026-12-23").file.venues[0].rows;
+    expect(quebec).toEqual([{ id: { system: "quebec_tourism", value: "Q1" }, values: { name: "Club de golf Fictif", country_code: "CA", latitude: 1.5, longitude: -2.5, address: "1, rue Inventée", locality: "Testville", region: "Québec", postcode: "Z9Z 9Z9", phone: "5550100000", website: "http://fictif.example/" } }]);
+    const e = { documentName: "Golf Inventado", sportType: "Campo de golf", municipality: "Testville", territory: "Bizkaia", phone: "940 000 000", address: "s/n", web: "", latwgs84: "1", lonwgs84: "2", dataXML: "https://example.test/12_openData.xml" };
+    const basque = openFile("basque", [e, { ...e, municipality: "", phone: "" }], "2026-12-23").file.venues[0].rows;
+    expect(basque.map((r: any) => [r.id.value, r.values.name, r.values.website])).toEqual([["12", "Golf Inventado", undefined]]);
+    expect(checkVenueRows([...quebec, ...basque])).toHaveLength(2);
+  });
 });
