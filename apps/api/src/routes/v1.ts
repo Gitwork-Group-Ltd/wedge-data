@@ -1,0 +1,179 @@
+/** Public read API. Approved data only, served from immutable publications. API key required. */
+import { Hono, type Context } from "hono";
+import { fv, type Attribution, type CourseSnapshot, type FieldMap, type PublishedValue, type Snapshot, type VenueSnapshot } from "@hub/schema";
+import { requireToken } from "../auth/middleware.js";
+import { isProduction, type AppBindings, type Env } from "../env.js";
+import { D1Adapter, type SqlDb } from "../lib/db.js";
+import { badRequest, forbidden, notFound } from "../lib/errors.js";
+import { sha256Hex, stableStringify } from "../lib/ids.js";
+import { normaliseName } from "../lib/normalise.js";
+import { openapi } from "../openapi.js";
+
+export const v1 = new Hono<AppBindings>();
+
+// The spec is public; everything else needs a read key.
+v1.get("/openapi.json", (c) => c.json(openapi));
+v1.use("*", requireToken(["read_api"]));
+
+/** Fictional fixtures never leave a production API. */
+const fixtureFilter = (env: Env, alias: string) => (isProduction(env) ? `AND ${alias}.is_fixture = 0` : "");
+
+async function send(c: Context<AppBindings>, body: unknown, etagSeed?: string) {
+  const etag = `"${(etagSeed ?? (await sha256Hex(stableStringify(body)))).slice(0, 32)}"`;
+  c.header("ETag", etag);
+  c.header("Cache-Control", "private, max-age=60");
+  const inm = c.req.header("if-none-match");
+  if (inm && inm.split(",").map((s) => s.trim().replace(/^W\//, "")).includes(etag)) return c.body(null, 304);
+  return c.json(body as object);
+}
+
+function collectValues(s: Snapshot): PublishedValue[] {
+  const maps: FieldMap[] = [s.fields];
+  if (s.kind === "course") {
+    for (const t of s.tee_sets) maps.push(t.fields);
+    for (const h of s.holes) {
+      maps.push(h.fields);
+      for (const t of h.tees) maps.push(t.fields);
+    }
+  }
+  return maps.flatMap((m) => Object.values(m));
+}
+
+async function attributions(db: SqlDb, s: Snapshot): Promise<Attribution[]> {
+  const ids = [...new Set(collectValues(s).map((v) => v.source_id))];
+  if (!ids.length) return [];
+  return db.all<Attribution>(
+    "SELECT id AS source_id, name, licence, attribution, terms_url FROM sources WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name",
+    [JSON.stringify(ids)],
+  );
+}
+
+interface HeadRow {
+  root_id: string;
+  version: number;
+  published_at: string;
+  snapshot_json: string;
+  snapshot_hash: string;
+}
+
+async function head(c: Context<AppBindings>, db: SqlDb, rootType: "course" | "venue", id: string) {
+  const row = await db.first<HeadRow>(
+    `SELECT h.root_id, p.version, p.published_at, p.snapshot_json, p.snapshot_hash FROM published_heads h JOIN publications p ON p.id = h.publication_id
+     WHERE h.root_type = ? AND h.root_id = ? ${fixtureFilter(c.env, "p")}`,
+    [rootType, id],
+  );
+  if (!row) throw notFound(`No published ${rootType} with that id`);
+  return row;
+}
+
+/** Flat values for easy consumption, with full provenance alongside. */
+function plain(fields: FieldMap) {
+  return Object.fromEntries(Object.entries(fields).map(([k, v]) => [k, v.unit ? { value: v.value, unit: v.unit } : v.value]));
+}
+
+/** Provenance without the approver's identity. Who approved is kept in the hub, not sent to API clients. */
+function provenance(fields: FieldMap) {
+  return Object.fromEntries(Object.entries(fields).map(([k, { approved_by: _approver, ...rest }]) => [k, rest]));
+}
+
+v1.get("/courses", async (c) => {
+  const db = new D1Adapter(c.env.CORE_DB);
+  const q = normaliseName(c.req.query("q") ?? "");
+  const country = (c.req.query("country") ?? "").toUpperCase();
+  const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 50) || 50, 1), 200);
+  const cursor = c.req.query("cursor") ?? "";
+  const rows = await db.all<{ id: string; name: string | null; venue_id: string; venue_name: string | null; country_code: string | null; holes_count: number | null; par_total: number | null; version: number; published_at: string }>(
+    `SELECT c.id, c.name, c.venue_id, v.name AS venue_name, v.country_code, c.holes_count, c.par_total, p.version, p.published_at
+     FROM courses c JOIN venues v ON v.id = c.venue_id
+     JOIN published_heads h ON h.root_type = 'course' AND h.root_id = c.id JOIN publications p ON p.id = h.publication_id
+     WHERE c.status = 'published' ${fixtureFilter(c.env, "c")} AND c.id > ?
+       AND (? = '' OR v.country_code = ?) AND (? = '' OR c.normalised_name LIKE ? OR v.normalised_name LIKE ?)
+     ORDER BY c.id LIMIT ?`,
+    [cursor, country, country, q, `%${q}%`, `%${q}%`, limit + 1],
+  );
+  const page = rows.slice(0, limit);
+  return send(c, { data: page, next_cursor: rows.length > limit ? page[page.length - 1]!.id : null });
+});
+
+v1.get("/courses/:id", async (c) => {
+  const db = new D1Adapter(c.env.CORE_DB);
+  const row = await head(c, db, "course", c.req.param("id"));
+  const s = JSON.parse(row.snapshot_json) as CourseSnapshot;
+  return send(
+    c,
+    {
+      id: s.id, venue_id: s.venue_id, version: row.version, published_at: row.published_at,
+      values: plain(s.fields), provenance: provenance(s.fields),
+      tee_sets: s.tee_sets.map((t) => ({ id: t.id, key: t.key, values: plain(t.fields), provenance: provenance(t.fields) })),
+      attribution: await attributions(db, s),
+    },
+    `${row.snapshot_hash.slice(0, 28)}c${row.version}`,
+  );
+});
+
+v1.get("/courses/:id/scorecard", async (c) => {
+  const db = new D1Adapter(c.env.CORE_DB);
+  const row = await head(c, db, "course", c.req.param("id"));
+  const s = JSON.parse(row.snapshot_json) as CourseSnapshot;
+  return send(
+    c,
+    {
+      course_id: s.id, version: row.version, published_at: row.published_at,
+      holes_count: fv(s.fields, "holes_count"),
+      tee_sets: s.tee_sets.map((t) => ({
+        id: t.id, key: t.key, ...plain(t.fields),
+        holes: s.holes.map((h) => {
+          const ht = h.tees.find((x) => x.tee_set_id === t.id);
+          const length = ht?.fields.length;
+          return {
+            number: h.number,
+            par: fv(ht?.fields, "par") ?? fv(h.fields, "par"),
+            stroke_index: fv(ht?.fields, "stroke_index"),
+            length: length ? { value: length.value, unit: length.unit } : null,
+          };
+        }),
+      })),
+      attribution: await attributions(db, s),
+    },
+    `${row.snapshot_hash.slice(0, 28)}s${row.version}`,
+  );
+});
+
+v1.get("/venues/:id", async (c) => {
+  const db = new D1Adapter(c.env.CORE_DB);
+  const row = await head(c, db, "venue", c.req.param("id"));
+  const s = JSON.parse(row.snapshot_json) as VenueSnapshot;
+  const courses = await db.all<{ id: string; name: string | null; holes_count: number | null }>(
+    `SELECT id, name, holes_count FROM courses c WHERE venue_id = ? AND status = 'published' ${fixtureFilter(c.env, "c")} ORDER BY normalised_name`,
+    [s.id],
+  );
+  return send(c, { id: s.id, version: row.version, published_at: row.published_at, values: plain(s.fields), provenance: provenance(s.fields), courses, attribution: await attributions(db, s) });
+});
+
+v1.get("/equipment", async (c) => {
+  const db = new D1Adapter(c.env.CORE_DB);
+  const rows = await db.all(
+    `SELECT m.id, b.name AS brand, m.category, m.name, m.family, m.model_year FROM equipment_models m JOIN equipment_brands b ON b.id = m.brand_id
+     WHERE m.status = 'published' ${fixtureFilter(c.env, "m")} ORDER BY b.name, m.name LIMIT 500`,
+  );
+  return send(c, { data: rows, attribution: [] });
+});
+
+v1.get("/changes", async (c) => {
+  const since = c.req.query("since");
+  if (!since || Number.isNaN(Date.parse(since))) throw badRequest("missing_field", "since must be an ISO date");
+  const db = new D1Adapter(c.env.CORE_DB);
+  const cursor = c.req.query("cursor") ?? "";
+  const rows = await db.all<{ id: string }>(
+    `SELECT id, root_type, root_id, version, published_at, CASE WHEN rollback_of IS NULL THEN 'published' ELSE 'rolled_back' END AS change
+     FROM publications p WHERE published_at >= ? AND id > ? ${fixtureFilter(c.env, "p")} ORDER BY id LIMIT 201`,
+    [new Date(since).toISOString(), cursor],
+  );
+  const page = rows.slice(0, 200);
+  return send(c, { data: page, next_cursor: rows.length > 200 ? page[page.length - 1]!.id : null });
+});
+
+v1.get("/osm/courses/:id/geometry", (c) => {
+  if (c.env.OSM_API_ENABLED !== "true") throw forbidden("OSM geometry is disabled until licensing is confirmed");
+  throw notFound("Not available yet");
+});

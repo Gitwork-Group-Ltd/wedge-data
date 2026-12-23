@@ -1,0 +1,19 @@
+import { Hono } from "hono";
+import { secureHeaders } from "hono/secure-headers";
+import type { AppBindings } from "./env.js";
+import { errorResponse, notFound } from "./lib/errors.js";
+import { admin } from "./routes/admin.js";
+import { pipeline } from "./routes/pipeline.js";
+import { v1 } from "./routes/v1.js";
+
+export function createApp() {
+  const app = new Hono<AppBindings>();
+  app.use("*", secureHeaders());
+  app.get("/health", (c) => c.json({ ok: true }));
+  app.route("/admin/api", admin);
+  app.route("/pipeline", pipeline);
+  app.route("/v1", v1);
+  app.notFound((c) => errorResponse(c, notFound()));
+  app.onError((err, c) => errorResponse(c, err));
+  return app;
+}

@@ -1,0 +1,24 @@
+{
+  "name": "@hub/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "migrate:local": "wrangler d1 migrations apply CORE_DB --local && wrangler d1 migrations apply OSM_DB --local"
+  },
+  "dependencies": {
+    "@hub/schema": "workspace:*",
+    "hono": "^4.11.0",
+    "jose": "^6.1.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20251201.0",
+    "miniflare": "^4.20251201.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.50.0"
+  }
+}

@@ -33,6 +33,8 @@ export interface HoleSnapshot {
 
 export interface TeeSetSnapshot {
   id: string;
+  /** Stable key within the course, e.g. "white-men". */
+  key: string;
   fields: FieldMap;
 }
 

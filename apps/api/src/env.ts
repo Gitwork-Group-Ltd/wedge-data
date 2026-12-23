@@ -1,0 +1,27 @@
+import type { Role, TokenScope } from "@hub/schema";
+
+export interface Env {
+  CORE_DB: D1Database;
+  OSM_DB: D1Database;
+  FILES?: R2Bucket;
+  ENVIRONMENT: string;
+  ACCESS_TEAM_DOMAIN: string;
+  ACCESS_AUD: string;
+  ACCESS_JWKS_OVERRIDE?: string;
+  BOOTSTRAP_ADMIN_EMAIL?: string;
+  OSM_API_ENABLED?: string;
+}
+
+export type Actor =
+  | { kind: "user"; email: string; role: Role }
+  | { kind: "token"; id: string; scope: TokenScope; name: string };
+
+export function actorId(a: Actor): string {
+  return a.kind === "user" ? a.email : `token:${a.id}`;
+}
+
+export type AppBindings = { Bindings: Env; Variables: { actor: Actor } };
+
+export function isProduction(env: Env): boolean {
+  return env.ENVIRONMENT === "production";
+}

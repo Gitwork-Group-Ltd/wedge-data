@@ -1,0 +1,32 @@
+# Placeholder config. Real database ids, Access team and AUD come from Cloudflare
+# (dashboard vars/secrets) or a gitignored wrangler.local.toml. No secrets here.
+name = "golf-data-hub-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+
+[vars]
+ENVIRONMENT = "development"
+ACCESS_TEAM_DOMAIN = "example.cloudflareaccess.com"
+ACCESS_AUD = "replace-with-access-application-aud-tag"
+OSM_API_ENABLED = "false"
+
+[[d1_databases]]
+binding = "CORE_DB"
+database_name = "hub_core"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations/core"
+
+[[d1_databases]]
+binding = "OSM_DB"
+database_name = "hub_osm"
+database_id = "00000000-0000-0000-0000-000000000001"
+migrations_dir = "migrations/osm"
+
+[[r2_buckets]]
+binding = "FILES"
+bucket_name = "hub-files"
+
+[triggers]
+# One dispatcher every 15 minutes, one daily job (usage reset, exports). Free plan allows 5.
+crons = ["*/15 * * * *", "17 3 * * *"]
