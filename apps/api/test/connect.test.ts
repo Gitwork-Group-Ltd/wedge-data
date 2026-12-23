@@ -101,7 +101,7 @@ describe("connections", () => {
   });
 
   it("puts notes on their own shelf, page by page, only when the terms allow AI", async () => {
-    answer = (u) => json({ results: u.includes("page=2") ? [{ id: "c", title: "Third", content: "Bunker sand order", updated_at: "2026-02-03" }] : [{ id: "a", title: "First", content: "Winter tee mats" }, { id: "b", title: "Second", content: "Key: sk-abcdefghijklmnop1234" }], next: u.includes("page=2") ? null : "/posts?page=2" });
+    answer = (u) => json({ results: u.includes("page=2") ? [{ id: "c", title: "Third", content: "Bunker sand order", updated_at: "2026-02-03" }] : [{ id: "a", title: "First", content: "Winter tee mats" }, { id: "b", title: "Second", content: "Made up, sk-abcdefghijklmnop1234" }], next: u.includes("page=2") ? null : "/posts?page=2" });
     const look = { url: "https://api.example.test/posts", auth_type: "none", into: "notes" };
     const no = await source({ name: "Fictional closed blog", can_use_with_ai: false });
     expect((await h.json("/admin/api/connect/look", { ...post({ ...look, source_id: no }), as })).status).toBe(403);
