@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import type { ClaimValue, Issue, LengthUnit, PublishedValue, Role, RootType, Snapshot, SourceKind, SourceReviewState } from "@hub/schema";
 
 export class ApiError extends Error {
@@ -30,6 +30,18 @@ export interface Load<T> {
   error: ApiError | null;
   loading: boolean;
   reload: () => Promise<void>;
+}
+
+/** Keeps a page that stays open up to date: every 30 seconds while it's in view, and at once when you come back to it. */
+export function useFresh(...loads: { reload: () => unknown }[]) {
+  const ref = useRef(loads);
+  ref.current = loads;
+  useEffect(() => {
+    const go = () => { if (document.visibilityState === "visible") for (const l of ref.current) void l.reload(); };
+    const t = setInterval(go, 30_000);
+    document.addEventListener("visibilitychange", go);
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", go); };
+  }, []);
 }
 
 export function useLoad<T>(path: string): Load<T> {
@@ -77,7 +89,17 @@ export interface Source {
   can_store: number; can_redistribute: number; can_use_with_ai: number; share_alike: number; max_cache_days: number | null;
   origin: "known" | "unknown"; review_status: SourceReviewState; reviewed_by: string | null; notes: string | null;
 }
+export interface MapHole { n: number | null; ref: string | null; par: number | null; si: number | null; course: string | null; line: string }
+export interface OsmCourse { id: string; name: string | null; grade: "A" | "B" | "C" | "D"; holes: number; holes_par: number; holes_si: number; greens: number; tees: number; latitude: number; longitude: number; data_date: string; holes_list: MapHole[]; shapes: Record<string, string[] | undefined> }
+export interface LicCourse { id: string; name: string | null; holes_count: number | null; par_total: number | null; has_card: 0 | 1; greens: number; problems: string | null }
+export interface Licensed { club: { id: string; name: string; country_code: string | null; region: string | null; locality: string | null; latitude: number | null; longitude: number | null; address: string | null; postcode: string | null; website: string | null; phone: string | null; maybe_id: string | null; linked: number }; courses: LicCourse[] }
+type Pair<T> = { men: T; women: T };
+export interface CardDetail {
+  course: LicCourse & { club_name: string; wedge_id: string; updated_at: string; card: { unit: "yards" | "metres"; par: Pair<(number | null)[]>; si: Pair<(number | null)[]>; tees: { name: string | null; colour: string | null; lengths: (number | null)[]; rating: Pair<number | null>; slope: Pair<number | null> }[] } };
+  osm: OsmCourse[];
+}
 export interface Place {
+  cards: number; greens: number; licensed: boolean;
   id: string; name: string | null; country_code: string | null; region: string | null; locality: string | null; status: string; version: number | null;
   courses: { id: string; name: string | null; holes_count: number | null; par_total: number | null; version: number | null }[];
 }
@@ -96,11 +118,12 @@ export interface AuditEntry { id: string; at: string; actor: string; action: str
 export type MapTone = "on" | "partly" | "off";
 export interface DataMapData {
   checked_at: string;
-  inputs: { id: string; label: string; to: "agent" | "review" | "hub" | "osm"; tag: string; tone: MapTone; status: string }[];
+  inputs: { id: string; label: string; to: "agent" | "review" | "hub" | "osm" | "licensed"; tag: string; tone: MapTone; status: string }[];
   agent: { keys: number; last_seen: string | null; queued: number; reading: number; tone: MapTone };
-  review: { proposals: number; values: number };
+  review: { proposals: number; values: number; lists: number };
   hub: { venues: number; courses: number; equipment: number };
-  osm: { features: number };
+  osm: { courses: number; linked: number; holes: number; greens: number };
+  licensed: { clubs: number; linked: number; maybe: number; courses: number; cards: number; greens: number; problems: number };
   outputs: { id: string; label: string; tone: MapTone }[];
   keys: number;
   records_30_days: number;

@@ -7,6 +7,7 @@ import { Overview } from "./pages/Overview.js";
 import { ReviewList } from "./pages/ReviewList.js";
 import { Review } from "./pages/Review.js";
 import { ImportPage } from "./pages/Import.js";
+import { Card } from "./pages/Card.js";
 import { Course, Courses, Venue } from "./pages/Courses.js";
 import { Equipment, EquipmentList } from "./pages/Equipment.js";
 import { Sources } from "./pages/Sources.js";
@@ -100,6 +101,7 @@ function App() {
           : section === "" ? <Overview />
           : section === "review" ? (id ? <Review key={id} id={id} me={me.data} /> : <ReviewList />)
           : section === "courses" ? (id ? <Course key={id} id={id} me={me.data} /> : <Courses />)
+          : section === "cards" && id ? <Card key={id} id={decodeURIComponent(id)} />
           : section === "venues" && id ? <Venue key={id} id={id} me={me.data} />
           : section === "imports" && id ? <ImportPage key={id} id={id} me={me.data} />
           : section === "equipment" ? (id ? <Equipment key={id} id={id} me={me.data} /> : <EquipmentList />)

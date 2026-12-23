@@ -1,5 +1,6 @@
 /** Live figures for the "How it fits together" map: what comes in, what it passes through, what goes out. */
 import type { Env } from "../env.js";
+import { licensedTotals, osmTotals } from "./layered.js";
 import { D1Adapter, type SqlDb } from "../lib/db.js";
 import { IntegrationsRepo } from "../repo/integrations.js";
 
@@ -9,8 +10,9 @@ export interface MapInput {
   id: string;
   label: string;
   /** agent: read by the AI agent, then reviewed. review: straight to a person. hub: compared only, never stored. osm: its own database. */
-  to: "agent" | "review" | "hub" | "osm";
-  tag: "SENDS" | "API" | "RSS" | "PAGE" | "COMPARE";
+  to: "agent" | "review" | "hub" | "osm" | "licensed";
+  /** How it arrives (API, RSS, PAGE, SENDS, COMPARE), or for an uploaded list or file, how much came from it. */
+  tag: string;
   tone: Tone;
   status: string;
 }
@@ -27,6 +29,16 @@ export function integrationStatus(i: Row, hasAgent: boolean): { tone: Tone; stat
   if (i.waiting > 0 && !hasAgent) return { tone: "partly", status: `${i.waiting} waiting, no agent connected` };
   if (!i.last_run_at) return { tone: "partly", status: "Ready, not run yet" };
   return { tone: "on", status: i.waiting > 0 ? `Working, ${i.waiting} to read` : "Working" };
+}
+
+const MAX_FILES = 8;
+const num = (n: number) => n.toLocaleString("en-GB");
+export function fileStatus(f: { review_status: string; live: number; to_check: number; proposals: number; open: number }): { tag: string; tone: Tone; status: string } {
+  const tag = f.live + f.to_check > 0 ? `${num(f.live + f.to_check)} VENUES` : `${num(f.proposals)} SENT`;
+  if (f.review_status !== "approved") return { tag, tone: "off", status: "Source needs approval" };
+  if (f.to_check > 0) return { tag, tone: "partly", status: `${num(f.to_check)} waiting to be checked` };
+  if (f.open > 0) return { tag, tone: "partly", status: `${num(f.open)} waiting for review` };
+  return { tag, tone: "on", status: f.live > 0 ? `${num(f.live)} venues live` : "Reviewed" };
 }
 
 /** An agent counts as working if its key has been used in the last two days. */
@@ -46,12 +58,22 @@ export async function agentState(db: SqlDb) {
 export async function dataMap(env: Env) {
   const db = new D1Adapter(env.CORE_DB);
   const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
-  const [integrations, agent, counts, osm] = await Promise.all([
+  const [integrations, agent, files, counts, osm, lic] = await Promise.all([
     new IntegrationsRepo(db).list(),
     agentState(db),
-    db.first<Record<"direct" | "records30" | "open" | "pending" | "venues" | "courses" | "equipment" | "keys", number>>(
+    // Anything that arrived without an integration: uploaded lists, files and direct submissions.
+    db.all<{ id: string; name: string; review_status: string; live: number; to_check: number; proposals: number; open: number }>(
+      `SELECT s.id, s.name, s.review_status,
+        COALESCE((SELECT SUM(published + linked) FROM import_batches b WHERE b.source_id = s.id), 0) AS live,
+        COALESCE((SELECT SUM(venues - published - linked - held) FROM import_batches b WHERE b.source_id = s.id AND b.state IN ('needs_review','publishing')), 0) AS to_check,
+        COUNT(DISTINCT c.proposal_id) AS proposals, COUNT(DISTINCT CASE WHEN p.state = 'needs_review' THEN p.id END) AS open
+       FROM sources s JOIN source_records r ON r.source_id = s.id AND r.integration_id IS NULL
+       LEFT JOIN claims c ON c.source_record_id = r.id LEFT JOIN proposals p ON p.id = c.proposal_id
+       GROUP BY s.id ORDER BY live + to_check DESC, proposals DESC, s.name`,
+    ),
+    db.first<Record<"lists" | "records30" | "open" | "pending" | "venues" | "courses" | "equipment" | "keys", number>>(
       `SELECT
-        (SELECT COUNT(DISTINCT source_id) FROM source_records WHERE integration_id IS NULL) AS direct,
+        (SELECT COUNT(*) FROM import_batches WHERE state IN ('needs_review','publishing')) AS lists,
         (SELECT COUNT(*) FROM source_records WHERE created_at >= ?) AS records30,
         (SELECT COUNT(*) FROM proposals WHERE state = 'needs_review') AS open,
         (SELECT COUNT(*) FROM claims WHERE status = 'pending') AS pending,
@@ -61,7 +83,8 @@ export async function dataMap(env: Env) {
         (SELECT COUNT(*) FROM api_tokens WHERE scope = 'read_api' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)) AS keys`,
       [since, new Date().toISOString()],
     ),
-    new D1Adapter(env.OSM_DB).first<{ n: number }>("SELECT COUNT(*) AS n FROM osm_features"),
+    osmTotals(env),
+    licensedTotals(env),
   ]);
   const c = counts!;
   const inputs: MapInput[] = integrations.map((i) => ({
@@ -69,7 +92,11 @@ export async function dataMap(env: Env) {
     to: i.source_kind === "osm" ? "osm" : i.purpose === "compare" ? "hub" : i.kind === "push" ? "review" : "agent",
     tag: i.kind === "push" ? "SENDS" : i.purpose === "compare" ? "COMPARE" : (i.kind.toUpperCase() as "API" | "RSS" | "PAGE"),
   }));
-  if (c.direct > 0) inputs.push({ id: "direct", label: "Direct submissions", to: "review", tag: "SENDS", tone: "on", status: `Working, ${c.direct} ${c.direct === 1 ? "source" : "sources"}` });
+  for (const f of files.slice(0, MAX_FILES)) inputs.push({ id: f.id, label: f.name, to: "review", ...fileStatus(f) });
+  if (files.length > MAX_FILES) inputs.push({ id: "more", label: "More sources", to: "review", tag: String(files.length - MAX_FILES), tone: "on", status: `${files.length - MAX_FILES} more on the Sources page` });
+
+  if (lic.clubs) inputs.push({ id: "provider", label: "golfapi.io", to: "licensed", tag: `${lic.clubs.toLocaleString("en-GB")} CLUBS`, tone: "on", status: `${(lic.cards ?? 0).toLocaleString("en-GB")} scorecards held` });
+  if (osm.courses) inputs.push({ id: "osm-planet", label: "OpenStreetMap", to: "osm", tag: `${osm.courses.toLocaleString("en-GB")} MAPS`, tone: "on", status: `${(osm.holes ?? 0).toLocaleString("en-GB")} holes mapped` });
 
   const published = c.venues + c.courses + c.equipment > 0;
   const api: Tone = c.keys === 0 ? "off" : published ? "on" : "partly";
@@ -77,9 +104,10 @@ export async function dataMap(env: Env) {
     checked_at: new Date().toISOString(),
     inputs,
     agent,
-    review: { proposals: c.open, values: c.pending },
+    review: { proposals: c.open, values: c.pending, lists: c.lists },
     hub: { venues: c.venues, courses: c.courses, equipment: c.equipment },
-    osm: { features: osm?.n ?? 0 },
+    osm: { courses: osm.courses ?? 0, linked: osm.linked ?? 0, holes: osm.holes ?? 0, greens: osm.greens ?? 0 },
+    licensed: { clubs: lic.clubs ?? 0, linked: lic.linked ?? 0, maybe: lic.maybe ?? 0, courses: lic.courses ?? 0, cards: lic.cards ?? 0, greens: lic.greens ?? 0, problems: lic.problems ?? 0 },
     outputs: [
       { id: "api", label: "Data API", tone: api },
       { id: "changes", label: "Changes feed", tone: api },

@@ -357,3 +357,20 @@ dialog h2 { font-size: var(--text-h3); letter-spacing: 0.06em; padding-inline-en
   .icon, .close::before { forced-color-adjust: none; background: CanvasText; }
   [aria-pressed="true"], .switch[aria-checked="true"], .menu a[aria-current] { outline: 2px solid Highlight; }
 }
+
+/* Course map: drawn from shapes, in metres. Colours follow what each thing is. */
+.course-map { display: grid; gap: var(--space-4); margin: 0; }
+.course-map svg { display: block; inline-size: 100%; block-size: auto; max-block-size: min(70vh, 40rem); background: var(--green-50); border-radius: var(--radius-md); }
+.m-edge { fill: var(--green-200); fill-opacity: 0.45; }
+.m-water { fill: var(--colour-sky-fade); }
+.m-fairway { fill: var(--green-400); fill-opacity: 0.55; }
+.m-tee { fill: var(--green-700); }
+.m-green { fill: var(--colour-fairway-light); stroke: var(--green-600); stroke-width: 1; }
+.m-bunker { fill: var(--white); stroke: var(--grey-500); stroke-width: 0.6; }
+.m-line { fill: none; stroke: var(--colour-deep-rough); stroke-linejoin: round; stroke-linecap: round; }
+.m-dot { fill: var(--colour-deep-rough); }
+.m-num { fill: var(--white); font-family: var(--font-body); font-weight: 600; }
+.m-dim { opacity: 0.25; }
+.course-map .seg button { min-inline-size: var(--tap); }
+.ratings { margin-block-start: var(--space-4); }
+@media (forced-colors: active) { .course-map svg { forced-color-adjust: none; } }

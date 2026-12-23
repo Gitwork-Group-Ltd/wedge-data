@@ -12,7 +12,7 @@ function show(c: Cell | undefined): ReactNode {
 }
 
 /** The card as a golfer would read it, so a reviewer can check it against the source at a glance. */
-export function Scorecard({ holes, tees }: { holes: CardHole[]; tees: { id: string; name: string }[] }) {
+export function Scorecard({ holes, tees, unit }: { holes: CardHole[]; tees: { id: string; name: string }[]; unit?: string }) {
   if (holes.length === 0) return <p className="muted">No hole data.</p>;
   const sum = (get: (h: CardHole) => Cell | undefined) => {
     const v = holes.map((h) => get(h)).map((c) => (c?.conflict ? null : c?.now));
@@ -21,9 +21,10 @@ export function Scorecard({ holes, tees }: { holes: CardHole[]; tees: { id: stri
   return (
     <div className="table-wrap" tabIndex={0} role="region" aria-label="Scorecard table">
       <table className="card">
+        <caption className="visually-hidden">Par, length{unit && ` in ${unit}`} and stroke index for each hole</caption>
         <thead>
           <tr><th scope="col" rowSpan={2}>Hole</th><th scope="col" rowSpan={2}>Par</th>{tees.map((t) => <th key={t.id} scope="colgroup" colSpan={2}>{t.name}</th>)}</tr>
-          <tr>{tees.flatMap((t) => [<th key={t.id + "l"} scope="col">Length</th>, <th key={t.id + "s"} scope="col">SI</th>])}</tr>
+          <tr>{tees.flatMap((t) => [<th key={t.id + "l"} scope="col">{unit ? unit[0]!.toUpperCase() + unit.slice(1) : "Length"}</th>, <th key={t.id + "s"} scope="col">SI</th>])}</tr>
         </thead>
         <tbody>
           {holes.map((h) => (

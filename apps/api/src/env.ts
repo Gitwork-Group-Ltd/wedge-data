@@ -3,6 +3,8 @@ import type { Role, TokenScope } from "@hub/schema";
 export interface Env {
   CORE_DB: D1Database;
   OSM_DB: D1Database;
+  /** A paid provider's data. Absent once every provider has been phased out. */
+  LICENSED_DB?: D1Database;
   FILES?: R2Bucket;
   ENVIRONMENT: string;
   ACCESS_TEAM_DOMAIN: string;

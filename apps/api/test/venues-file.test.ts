@@ -28,6 +28,8 @@ describe("venue file", () => {
   });
   it("leaves out mobiles, social pages and tracking", () => {
     expect(phone("+44 7700 900000", "GB")).toBeNull();
+    expect(phone("+61 412 345 678", "AU")).toBeNull();
+    expect(phone("+61 2 9999 9999", "AU")).toBe("+61299999999");
     expect(phone("+44 1234 567890", "GB")).toBe("+441234567890");
     expect(website("https://www.facebook.com/club")).toBeNull();
     expect(website("https://club.example.test/golf?utm_source=x")).toBe("https://club.example.test/golf");

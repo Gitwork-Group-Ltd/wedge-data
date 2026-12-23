@@ -29,6 +29,12 @@ database_name = "hub_osm"
 database_id = "00000000-0000-0000-0000-000000000001"
 migrations_dir = "migrations/osm"
 
+[[d1_databases]]
+binding = "LICENSED_DB"
+database_name = "hub_licensed"
+database_id = "00000000-0000-0000-0000-000000000002"
+migrations_dir = "migrations/licensed"
+
 [triggers]
 # One dispatcher every 15 minutes, one daily job (usage reset, exports). Free plan allows 5.
 crons = ["*/15 * * * *", "17 3 * * *"]

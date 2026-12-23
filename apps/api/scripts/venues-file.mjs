@@ -15,7 +15,17 @@ const PLACE = /\b(park|club|course|resort|hotel|castle|hall|manor|heath|downs|co
 const COURSE = /golf (course|club|links|centre|resort)/i;
 const GOLF = /golf|\blinks\b|\bg\.?c\.?\b|pitch\s*(and|&|n|'n')\s*putt|\bpar ?3\b|country club/i;
 const SOCIAL = /(^|\.)(facebook|instagram|twitter|x|youtube|tiktok|linkedin|linktr|google|goo|booking|tripadvisor)\.[a-z.]+$/i;
-const NATION = { "GB-ENG": "England", "GB-SCT": "Scotland", "GB-WLS": "Wales", "GB-NIR": "Northern Ireland" };
+const names = (cc, list) => Object.fromEntries(list.split("|").map((x) => { const [k, v] = x.split("="); return [`${cc}-${k}`, v]; }));
+/** Region codes we can name. Any other code is left out, not guessed. */
+const REGION = {
+  ...names("GB", "ENG=England|SCT=Scotland|WLS=Wales|NIR=Northern Ireland"),
+  ...names("AU", "NSW=New South Wales|VIC=Victoria|QLD=Queensland|SA=South Australia|WA=Western Australia|TAS=Tasmania|NT=Northern Territory|ACT=Australian Capital Territory"),
+  ...names("CA", "ON=Ontario|QC=Quebec|BC=British Columbia|AB=Alberta|MB=Manitoba|SK=Saskatchewan|NS=Nova Scotia|NB=New Brunswick|NL=Newfoundland and Labrador|PE=Prince Edward Island|YT=Yukon|NT=Northwest Territories|NU=Nunavut"),
+  ...names("ZA", "GP=Gauteng|WC=Western Cape|KZN=KwaZulu-Natal|EC=Eastern Cape|FS=Free State|MP=Mpumalanga|LP=Limpopo|NW=North West|NC=Northern Cape"),
+  ...names("US", "AL=Alabama|AK=Alaska|AZ=Arizona|AR=Arkansas|CA=California|CO=Colorado|CT=Connecticut|DE=Delaware|DC=District of Columbia|FL=Florida|GA=Georgia|HI=Hawaii|ID=Idaho|IL=Illinois|IN=Indiana|IA=Iowa|KS=Kansas|KY=Kentucky|LA=Louisiana|ME=Maine|MD=Maryland|MA=Massachusetts|MI=Michigan|MN=Minnesota|MS=Mississippi|MO=Missouri|MT=Montana|NE=Nebraska|NV=Nevada|NH=New Hampshire|NJ=New Jersey|NM=New Mexico|NY=New York|NC=North Carolina|ND=North Dakota|OH=Ohio|OK=Oklahoma|OR=Oregon|PA=Pennsylvania|RI=Rhode Island|SC=South Carolina|SD=South Dakota|TN=Tennessee|TX=Texas|UT=Utah|VT=Vermont|VA=Virginia|WA=Washington|WV=West Virginia|WI=Wisconsin|WY=Wyoming"),
+};
+/** How mobile numbers start, by country. In the US and Canada they look like any other number. */
+const MOBILE = { GB: /^(\+?447|07)/, IE: /^(\+?3538|08)/, AU: /^(\+?614|04)/, NZ: /^(\+?642|02)/, ZA: /^(\+?27[678]|0[678])/ };
 
 const clean = (s) => { const t = (s ?? "").replace(/\s+/g, " ").replace(/^[\s,]+|[\s,]+$/g, ""); return t && t === t.toUpperCase() && /[A-Z]{4}/.test(t) ? t.toLowerCase().replace(/(^|[\s\-'/(])([a-z])/g, (_, a, b) => a + b.toUpperCase()).replace(/'S\b/g, "'s") : t; };
 
@@ -29,7 +39,7 @@ export function website(u) {
 export function phone(p, country) {
   const d = (p ?? "").replace(/[^\d+]/g, "");
   if (d.replace(/\D/g, "").length < 8 || d.length > 16) return null;
-  return (country === "GB" && /^(\+447|07|447)/.test(d)) || (country === "IE" && /^(\+3538|08|3538)/.test(d)) ? null : d;
+  return MOBILE[country]?.test(d) ? null : d;
 }
 
 export function choose(rows, countries) {
@@ -69,7 +79,7 @@ export function toRow(r) {
   const values = { name: clean(r.name).slice(0, 200), country_code: r.country, latitude: Number(r.lat.toFixed(6)), longitude: Number(r.lon.toFixed(6)) };
   const locality = clean(r.locality);
   const add = (k, v) => { if (v && v.length <= 300) values[k] = v; };
-  add("address", clean(r.address)); add("locality", / ED$/i.test(r.locality ?? "") ? null : locality); add("region", NATION[r.region]); add("postcode", (r.postcode ?? "").trim().toUpperCase());
+  add("address", clean(r.address)); add("locality", / ED$/i.test(r.locality ?? "") ? null : locality); add("region", REGION[r.region]); add("postcode", (r.postcode ?? "").trim().toUpperCase());
   add("phone", phone(r.phone, r.country)); add("website", website(r.website));
   return { id: { system: "overture", value: r.id }, values };
 }

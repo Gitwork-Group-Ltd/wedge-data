@@ -20,7 +20,7 @@ import { addPart, batchSample, createBatch, getBatch, publishNextPart, rejectBat
 import { agentState, dataMap, integrationStatus } from "../services/layers.js";
 import { decideClaim, headSnapshot, proposalDetail, rejectProposal, submitProposal, type ClaimInput } from "../services/proposals.js";
 import { publishProposal, rollback, type WarningAck } from "../services/publish.js";
-import { searchPlaces } from "../services/search.js";
+import { licensedCourse, licensedTotals, licensedVenue, osmTotals, osmVenue, searchEverything } from "../services/layered.js";
 
 export const admin = new Hono<AppBindings>();
 
@@ -351,9 +351,16 @@ admin.post("/proposals/:id/reject", requireUser("reviewer"), async (c) => {
 // ---------------------------------------------------------------- courses and venues
 /** Venues and their courses in one list. Every word has to match somewhere; if nothing does, near misses are offered. */
 admin.get("/places", requireUser("viewer"), async (c) => {
-  const db = new D1Adapter(c.env.CORE_DB);
-  return c.json(await searchPlaces(db, { q: c.req.query("q") ?? "", country: c.req.query("country") ?? "", page: Number(c.req.query("page") ?? 1) || 1 }));
+  return c.json(await searchEverything(c.env, { q: c.req.query("q") ?? "", country: c.req.query("country") ?? "", page: Number(c.req.query("page") ?? 1) || 1 }));
 });
+
+/** One card from the paid provider. Behind sign-in only: its terms rule out serving it as an API. */
+admin.get("/cards/:id", requireUser("viewer"), async (c) => {
+  const course = await licensedCourse(c.env, c.req.param("id"));
+  if (!course) throw notFound("Course not found");
+  return c.json({ course, osm: await osmVenue(c.env, course.wedge_id) });
+});
+admin.get("/totals", requireUser("viewer"), async (c) => c.json({ licensed: await licensedTotals(c.env), osm: await osmTotals(c.env) }));
 
 /** Course names for the form that ties a connection to one course. */
 admin.get("/courses", requireUser("viewer"), async (c) => c.json({
@@ -384,10 +391,12 @@ admin.get("/:root{courses|venues|equipment}/:id", requireUser("viewer"), async (
     `SELECT id, version, published_by, published_at, note, rollback_of, proposal_id, snapshot_hash FROM publications WHERE root_type = ? AND root_id = ? ORDER BY version DESC`,
     [rootType, id],
   );
-  if (!head && history.length === 0) throw notFound();
+  const [licensed, osm] = rootType === "venue" ? await Promise.all([licensedVenue(c.env, id), osmVenue(c.env, id)]) : [null, []];
+  if (!head && history.length === 0 && !licensed) throw notFound();
   const more = rootType === "venue" ? {
     courses: await db.all(`SELECT c.id, c.name, c.holes_count, c.par_total, (SELECT p.version FROM published_heads h JOIN publications p ON p.id = h.publication_id WHERE h.root_type = 'course' AND h.root_id = c.id) AS version FROM courses c WHERE c.venue_id = ? ORDER BY c.normalised_name`, [id]),
     ids: await db.all("SELECT system, value, method FROM external_ids WHERE entity_type = 'venue' AND entity_id = ? AND status = 'linked' ORDER BY system", [id]),
+    licensed, osm,
   } : {};
   return c.json({ ...more, current: head, history, audit: await new AuditRepo(db).list({ entityType: rootType, entityId: id, limit: 50 }) });
 });

@@ -1,4 +1,4 @@
-import { useLoad, type AuditEntry, type DataMapData, type ProposalSummary, type Source } from "../api.js";
+import { useFresh, useLoad, type AuditEntry, type DataMapData, type ProposalSummary, type Source } from "../api.js";
 import { Empty, fmtDate, fmtTime, Loaded, StatCard, Title } from "../ui.js";
 import { actionLabel } from "./Audit.js";
 
@@ -12,6 +12,7 @@ export function Overview() {
   const queue = useLoad<{ proposals: ProposalSummary[] }>("/proposals?state=needs_review");
   const sources = useLoad<{ sources: Source[] }>("/sources");
   const audit = useLoad<{ entries: AuditEntry[] }>("/audit?limit=6");
+  useFresh(load, map, queue, sources, audit);
   return (
     <>
       <Title sub="What's waiting, what's live and what changed last.">Dashboard</Title>
@@ -22,6 +23,9 @@ export function Overview() {
           return (
             <ul className="stats">
               <StatCard icon="check" label="To review" value={count(d.proposals, "needs_review")} caption="Proposals waiting for a person" href="#/review" />
+              <StatCard icon="map" label="Venues live" value={map.data?.hub.venues ?? 0} caption={map.error ? "Didn't load" : "Clubs and courses with contact details"} href="#/courses" />
+              <StatCard icon="golf-hole" label="Scorecards held" value={map.data?.licensed.cards ?? 0} caption={map.data ? `From golfapi.io, ${map.data.licensed.linked.toLocaleString("en-GB")} clubs matched to ours` : "Didn't load"} href="#/courses" />
+              <StatCard icon="map" label="Holes mapped" value={map.data?.osm.holes ?? 0} caption={map.data ? `On ${map.data.osm.courses.toLocaleString("en-GB")} OpenStreetMap courses` : "Didn't load"} href="#/courses" />
               <StatCard icon="map" label="Courses live" value={count(d.courses, "published")} caption={proposed ? `${proposed} more proposed` : "Served by the Data API"} href="#/courses" />
               <StatCard icon="bag" label="Equipment live" value={map.data?.hub.equipment ?? 0} caption={map.error ? "Didn't load" : "Models served by the Data API"} href="#/equipment" />
               <StatCard icon="golf-hole" label="Course requests" value={requests} caption={requests ? "Asked for in the Wedge app" : "None imported yet"} href="#/courses" />

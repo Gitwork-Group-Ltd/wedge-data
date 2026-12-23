@@ -7,7 +7,7 @@
     "dev": "wrangler dev",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --testTimeout=20000 --hookTimeout=30000",
-    "migrate:local": "wrangler d1 migrations apply CORE_DB --local && wrangler d1 migrations apply OSM_DB --local"
+    "migrate:local": "wrangler d1 migrations apply CORE_DB --local && wrangler d1 migrations apply OSM_DB --local && wrangler d1 migrations apply LICENSED_DB --local"
   },
   "dependencies": {
     "@hub/matching": "workspace:*",

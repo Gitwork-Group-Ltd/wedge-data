@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { fv, roleAtLeast, type CourseSnapshot, type VenueSnapshot } from "@hub/schema";
-import { api, useLoad, type ApiError, type CourseDetail, type Me, type Place, type Places } from "../api.js";
+import { api, useLoad, type ApiError, type CourseDetail, type Licensed, type Me, type OsmCourse, type Place, type Places } from "../api.js";
 import { countryName, Dialog, Empty, ErrorBox, fmtDate, fmtTime, fmtValue, Initials, Loaded, plural, Search, Tag, Title, useSettled } from "../ui.js";
+import { CourseMap } from "./CourseMap.js";
 import { Scorecard } from "./Scorecard.js";
 
 const where = (p: Place) => [p.locality, p.region, p.country_code && countryName(p.country_code)].filter(Boolean).join(", ");
@@ -46,10 +47,11 @@ export function Courses() {
                       <Initials name={p.name ?? "Venue"} />
                       <span className="row-title">{p.name ?? "Unnamed venue"}</span>
                       <span className="row-meta">{[where(p), p.courses.length ? `${p.courses.slice(0, 3).map((x) => x.name ?? "Unnamed course").join(", ")}${p.courses.length > 3 ? ` and ${p.courses.length - 3} more` : ""}` : "No courses yet"].filter(Boolean).join(". ")}</span>
-                      {p.version || p.courses.some((c) => c.version) ? <Tag tone="good">Published</Tag> : <Tag>Not published</Tag>}
+                      {p.cards > 0 && <Tag tone="good">{plural(p.cards, "scorecard")}</Tag>}
+                      {p.version || p.courses.some((c) => c.version) ? <Tag tone="good">Published</Tag> : <Tag>{p.licensed ? "Provider only" : "Not published"}</Tag>}
                     </>
                   );
-                  const only = p.version ? `#/venues/${p.id}` : p.courses.find((c) => c.version) ? `#/courses/${p.courses.find((c) => c.version)!.id}` : null;
+                  const only = p.version || p.licensed ? `#/venues/${p.id}` : p.courses.find((c) => c.version) ? `#/courses/${p.courses.find((c) => c.version)!.id}` : null;
                   return <li key={p.id}>{only ? <a href={only}>{body}</a> : <div>{body}</div>}</li>;
                 })}
               </ul>
@@ -69,44 +71,70 @@ export function Courses() {
 
 const DETAIL = [["address", "Address"], ["locality", "Town or city"], ["region", "County or region"], ["postcode", "Postcode"], ["country_code", "Country"], ["phone", "Phone"], ["website", "Website"], ["latitude", "Latitude"], ["longitude", "Longitude"]] as const;
 
+const FROM_PROVIDER = { address: "address", locality: "locality", region: "region", postcode: "postcode", country_code: "country_code", phone: "phone", website: "website", latitude: "latitude", longitude: "longitude" } as const;
+
 export function Venue({ id, me }: { id: string; me: Me }) {
-  const load = useLoad<CourseDetail & { courses: Place["courses"]; ids: { system: string; value: string; method: string }[] }>(`/venues/${id}`);
+  const load = useLoad<CourseDetail & { courses: Place["courses"]; ids: { system: string; value: string; method: string }[]; licensed: Licensed | null; osm: OsmCourse[] }>(`/venues/${id}`);
   return (
     <Loaded load={load}>
       {(d) => {
-        const s = d.current!.snapshot as VenueSnapshot;
-        const from = [...new Set(Object.values(s.fields).map((v) => `${v.source_name} (${v.licence})`))];
+        const s = d.current?.snapshot as VenueSnapshot | undefined;
+        const p = d.licensed;
+        const from = s ? [...new Set(Object.values(s.fields).map((v) => `${v.source_name} (${v.licence})`))] : [];
+        const maps = d.osm.filter((o) => o.holes > 0 || o.greens > 0);
+        // Ours always wins. The provider only fills a gap, and says so.
+        const gaps = DETAIL.filter(([f]) => p && (!s || fv(s.fields, f) === null) && p.club[FROM_PROVIDER[f]] !== null);
         return (
           <>
-            <Title sub={`Version ${d.current!.version}, published ${fmtDate(d.history[0]?.published_at)}`}>{String(fv(s.fields, "name") ?? "Unnamed venue")}</Title>
-            <section className="panel">
-              <div className="section-head"><h2>Details</h2></div>
-              <dl className="details">
-                {DETAIL.map(([f, label]) => {
-                  const v = fv(s.fields, f);
-                  return <div key={f}><dt>{label}</dt><dd>{v === null ? <span className="muted">Not set</span> : f === "country_code" ? countryName(String(v)) : f === "website" && /^https?:/.test(String(v)) ? <a href={String(v)} target="_blank" rel="noreferrer noopener">{String(v).replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}<span className="visually-hidden"> (opens in a new tab)</span></a> : String(v)}</dd></div>;
-                })}
-              </dl>
-              <p className="muted">From {from.join(", ")}.</p>
-            </section>
+            <Title sub={d.current ? `Version ${d.current.version}, published ${fmtDate(d.history[0]?.published_at)}` : "From the provider. We don't hold our own data on this venue yet."}>{String((s && fv(s.fields, "name")) ?? p?.club.name ?? "Unnamed venue")}</Title>
+            <dl className="facts">
+              <div><dt>Courses</dt><dd>{p?.courses.length || d.courses.length || "None yet"}</dd></div>
+              <div><dt>Scorecards</dt><dd>{p?.courses.filter((c) => c.has_card).length || "None yet"}</dd></div>
+              <div><dt>Holes mapped</dt><dd>{maps.reduce((n, o) => n + o.holes, 0) || "None yet"}</dd></div>
+              <div><dt>Green positions</dt><dd>{p?.courses.reduce((n, c) => n + c.greens, 0) || "None yet"}</dd></div>
+            </dl>
             <section className="panel">
               <div className="section-head"><h2>Courses here</h2></div>
-              {d.courses.length === 0 ? <Empty title="No courses yet">Scorecards are added separately, once there's a source for them.</Empty> : (
+              {d.courses.length === 0 && !p?.courses.length ? <Empty title="No courses yet">No source we hold has a scorecard for this venue.</Empty> : (
                 <ul className="rows">
                   {d.courses.map((c) => {
                     const body = <><span className="row-title">{c.name ?? "Unnamed course"}</span><span className="row-meta">{[c.holes_count && `${c.holes_count} holes`, c.par_total && `par ${c.par_total}`].filter(Boolean).join(", ")}</span>{c.version ? <Tag tone="good">Version {c.version}</Tag> : <Tag>Not published</Tag>}</>;
                     return <li key={c.id}>{c.version ? <a href={`#/courses/${c.id}`}>{body}</a> : <div>{body}</div>}</li>;
                   })}
+                  {p?.courses.map((c) => (
+                    <li key={c.id}><a href={`#/cards/${encodeURIComponent(c.id)}`}>
+                      <span className="row-title">{c.name ?? (p.courses.length === 1 ? "Scorecard" : "Unnamed course")}</span>
+                      <span className="row-meta">{[c.holes_count && `${c.holes_count} holes`, c.par_total && `par ${c.par_total}`, c.greens > 0 && `${c.greens} green positions`, "from golfapi.io"].filter(Boolean).join(", ")}</span>
+                      {c.problems && <Tag tone="warn">Worth checking</Tag>}{c.has_card ? <Tag tone="good">Scorecard</Tag> : <Tag>No scorecard</Tag>}
+                    </a></li>
+                  ))}
                 </ul>
               )}
             </section>
-            {d.ids.length > 0 && (
+            {maps.map((o) => <section className="panel" key={o.id}><div className="section-head"><h2>{o.name ?? "Course map"}</h2></div><CourseMap course={o} /></section>)}
+            <section className="panel">
+              <div className="section-head"><h2>Details</h2></div>
+              <dl className="details">
+                {DETAIL.map(([f, label]) => {
+                  const v = (s && fv(s.fields, f)) ?? p?.club[FROM_PROVIDER[f]] ?? null;
+                  return <div key={f}><dt>{label}</dt><dd>{v === null ? <span className="muted">Not set</span> : f === "country_code" ? countryName(String(v)) : f === "website" && /^https?:/.test(String(v)) ? <a href={String(v)} target="_blank" rel="noreferrer noopener">{String(v).replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}<span className="visually-hidden"> (opens in a new tab)</span></a> : String(v)}</dd></div>;
+                })}
+              </dl>
+              <p className="muted">{from.length > 0 && `From ${from.join(", ")}. `}{gaps.length > 0 && `${s ? `${gaps.map(([, l]) => l).join(", ")} filled in` : "All"} from golfapi.io, for use inside Wedge only.`}</p>
+              {p?.club.maybe_id && <p className="notice notice-warn">This may be the same as <a href={`#/venues/${p.club.maybe_id}`}>a venue we already hold</a>. The names or places don't match closely enough to link them automatically.</p>}
+            </section>
+            {(d.ids.length > 0 || p) && (
               <section className="panel">
                 <div className="section-head"><div><h2>Same venue elsewhere</h2><p className="muted">How other systems refer to it. The Wedge ID stays the same if they change.</p></div></div>
-                <dl className="details">{d.ids.map((x) => <div key={x.system + x.value}><dt>{x.system}</dt><dd>{x.value}</dd></div>)}</dl>
+                <dl className="details">
+                  <div><dt>Wedge ID</dt><dd>{id}</dd></div>
+                  {p && <div><dt>golfapi.io</dt><dd>{p.club.id.split(":")[1]}</dd></div>}
+                  {d.ids.map((x) => <div key={x.system + x.value}><dt>{x.system}</dt><dd>{x.value}</dd></div>)}
+                  {d.osm.map((o) => <div key={o.id}><dt>OpenStreetMap</dt><dd>{o.id}</dd></div>)}
+                </dl>
               </section>
             )}
-            <History path={`/venues/${id}`} detail={d} me={me} reload={load.reload} />
+            {d.current && <History path={`/venues/${id}`} detail={d} me={me} reload={load.reload} />}
           </>
         );
       }}
