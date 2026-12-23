@@ -8,7 +8,7 @@ import { Scorecard, type CardHole, type Cell } from "./Scorecard.js";
 const FIELD: Record<string, string> = {
   name: "Name", holes_count: "Holes", par_total: "Par", length_total: "Length", slope_rating: "Slope rating", course_rating: "Course rating", par: "Par",
   loft_deg: "Loft (°)", lie_deg: "Lie (°)", length_in: "Length (in)", bounce_deg: "Bounce (°)", offset_mm: "Offset (mm)", head_volume_cc: "Head volume (cc)", head_weight_g: "Head weight (g)", set_makeup: "Set make-up",
-  stroke_index: "Stroke index", length: "Length", country_code: "Country", locality: "Town", region: "Region", postcode: "Postcode", website: "Website",
+  stroke_index: "Stroke index", length: "Length", country_code: "Country", locality: "Town", region: "Region", postcode: "Postcode", website: "Website", holes_total: "Holes", opened_year: "Opened", designer: "Designed by", driving_range: "Driving range",
 };
 const fieldName = (f: string) => FIELD[f] ?? f.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
 /** Categories are stored as codes such as "fairway_wood". Show the words. */

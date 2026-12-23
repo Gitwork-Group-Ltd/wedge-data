@@ -13,7 +13,9 @@ const ONLY_PRACTICE = /\b(driving range|academy|events?)\b/i;
 /** A golf website is enough when the name is at least a place, not a person. */
 const PLACE = /\b(park|club|course|resort|hotel|castle|hall|manor|heath|downs|common|hill)\b/i;
 const COURSE = /golf (course|club|links|centre|resort)/i;
-const GOLF = /golf|\blinks\b|\bg\.?c\.?\b|pitch\s*(and|&|n|'n')\s*putt|\bpar ?3\b|country club/i;
+const GOLF = /golf|\blinks\b|\bg\.?c\.?\b|pitch\s*(and|&|n|'n')\s*putt|\bpar ?3\b|country club|ゴルフ|カントリー|倶楽部|골프|컨트리|[가-힣] ?CC\b|[぀-ヿ一-鿿]CC\b|高爾夫|高尔夫|กอล์ฟ|гольф|جولف/i;
+/** The same as NOT_A_VENUE and ONLY_PRACTICE in the languages that need it: ranges, screen golf, shops, schools, mini golf. */
+const NOT_A_VENUE_LOCAL = /練習場|スクール|スタジオ|ショップ|センター|ガーデン|レンジ|インドア|パーク|パター|工房|プラザ|パートナー|ゴルフ5|ゴルフ[５5]|アカデミー|シミュ|レッスン|ドーム|管理事務所|스크린|연습장|아카데미|골프존|존파크|스튜디오|레슨|골프랜드|지점|練習|练习|室內|教學|ฝึกซ้อม|สนามไดร์ฟ|\b(minigolf\w*|mini-golf|adventure\w*|äventyrsgolf|discgolf\w*|fu(ß|ss)ballgolf|swingolf|golfstudio|golfshop|golfschule|golfakademie|golfsim\w*|x-golf|gmbh|assoc|practice cent(er|re)|your golf|golf ?51|screen ?golf|golfzon|friends screen|virtual|topgolf|top golf|drive shack|puttshack|club champion|pga tour superstore|golf galaxy|golf town|simulat\w*|promotions|verkehrswacht|e-?golf)\b/i;
 const SOCIAL = /(^|\.)(facebook|instagram|twitter|x|youtube|tiktok|linkedin|linktr|google|goo|booking|tripadvisor)\.[a-z.]+$/i;
 const names = (cc, list) => Object.fromEntries(list.split("|").map((x) => { const [k, v] = x.split("="); return [`${cc}-${k}`, v]; }));
 /** Region codes we can name. Any other code is left out, not guessed. */
@@ -25,7 +27,8 @@ const REGION = {
   ...names("US", "AL=Alabama|AK=Alaska|AZ=Arizona|AR=Arkansas|CA=California|CO=Colorado|CT=Connecticut|DE=Delaware|DC=District of Columbia|FL=Florida|GA=Georgia|HI=Hawaii|ID=Idaho|IL=Illinois|IN=Indiana|IA=Iowa|KS=Kansas|KY=Kentucky|LA=Louisiana|ME=Maine|MD=Maryland|MA=Massachusetts|MI=Michigan|MN=Minnesota|MS=Mississippi|MO=Missouri|MT=Montana|NE=Nebraska|NV=Nevada|NH=New Hampshire|NJ=New Jersey|NM=New Mexico|NY=New York|NC=North Carolina|ND=North Dakota|OH=Ohio|OK=Oklahoma|OR=Oregon|PA=Pennsylvania|RI=Rhode Island|SC=South Carolina|SD=South Dakota|TN=Tennessee|TX=Texas|UT=Utah|VT=Vermont|VA=Virginia|WA=Washington|WV=West Virginia|WI=Wisconsin|WY=Wyoming"),
 };
 /** How mobile numbers start, by country. In the US and Canada they look like any other number. */
-const MOBILE = { GB: /^(\+?447|07)/, IE: /^(\+?3538|08)/, AU: /^(\+?614|04)/, NZ: /^(\+?642|02)/, ZA: /^(\+?27[678]|0[678])/ };
+const MOBILE = { GB: /^(\+?447|07)/, IE: /^(\+?3538|08)/, AU: /^(\+?614|04)/, NZ: /^(\+?642|02)/, ZA: /^(\+?27[678]|0[678])/,
+  FR: /^(\+?33[67]|0[67])/, DE: /^(\+?491[567]|01[567])/, ES: /^(\+?34[67]|[67])/, PT: /^(\+?3519|9)/, IT: /^(\+?393|3)/, NL: /^(\+?316|06)/, BE: /^(\+?324|04)/, CH: /^(\+?417|07)/, AT: /^(\+?436|06)/, SE: /^(\+?467|07)/, FI: /^(\+?358(4|50)|04|050)/, NO: /^(\+?47)?[49]\d{7}$/, PL: /^(\+?48)?[4-8]\d{8}$/, CZ: /^(\+?420)?[67]\d{8}$/, TR: /^(\+?905|05)/, AE: /^(\+?9715|05)/, JP: /^(\+?81[789]0|0[789]0)/, KR: /^(\+?8210|010)/, TH: /^(\+?66[689]|0[689])/, MY: /^(\+?601|01)/, ID: /^(\+?628|08)/, IN: /^(\+?91)?[6-9]\d{9}$/, PH: /^(\+?639|09)/, VN: /^(\+?84[35789]|0[35789])/, CN: /^(\+?86)?1\d{10}$/, TW: /^(\+?8869|09)/, SG: /^(\+?65)?[89]\d{7}$/, HK: /^(\+?852)?[569]\d{7}$/ };
 
 const clean = (s) => { const t = (s ?? "").replace(/\s+/g, " ").replace(/^[\s,]+|[\s,]+$/g, ""); return t && t === t.toUpperCase() && /[A-Z]{4}/.test(t) ? t.toLowerCase().replace(/(^|[\s\-'/(])([a-z])/g, (_, a, b) => a + b.toUpperCase()).replace(/'S\b/g, "'s") : t; };
 
@@ -50,7 +53,7 @@ export function choose(rows, countries) {
     if (r.status === "permanently_closed") return out("closed for good");
     if (r.from.includes("BrightQuery") && !r.from.some((d) => ["meta", "Foursquare", "Microsoft"].includes(d))) return out("only on a company register");
     if (!r.name || !(GOLF.test(r.name) || (PLACE.test(r.name) && /golf/i.test(website(r.website) ?? "")))) return out("no golf in the name");
-    if (NOT_A_VENUE.test(r.name) || (ONLY_PRACTICE.test(r.name) && !COURSE.test(r.name.replace(/driving range|academy/gi, "")))) return out("a shop, coach, society or similar");
+    if (NOT_A_VENUE.test(r.name) || NOT_A_VENUE_LOCAL.test(r.name) || (ONLY_PRACTICE.test(r.name) && !COURSE.test(r.name.replace(/driving range|academy/gi, "")))) return out("a shop, coach, society or similar");
     if (r.confidence < 0.6) return out("Overture isn't sure it exists");
     return true;
   }).sort((a, b) => b.confidence - a.confidence || (b.from.length - a.from.length) || (a.id < b.id ? -1 : 1));

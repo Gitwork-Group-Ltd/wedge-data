@@ -14,6 +14,16 @@ describe("names", () => {
     expect(nameScore("Fiction Park", "Park of Fiction")).toBe(1);
     expect(nameScore("London Airlinks", "London Air Links Golf Course")).toBeGreaterThan(0.7);
   });
+  it("reads names in other alphabets", () => {
+    expect(nameScore("架空カントリークラブ", "架空カントリー倶楽部")).toBe(1);
+    expect(nameScore("架空カントリークラブ", "想像ゴルフ倶楽部")).toBeLessThan(0.5);
+    expect(nameScore("가상컨트리클럽", "상상골프클럽")).toBeLessThan(0.6);
+    expect(nameScore("Østre Fiktiv Golfklubb", "Ostre Fiktiv GK")).toBe(1);
+  });
+  it("links an exact name pinned at the far end of the course, but not one that names no place", () => {
+    expect(matchPlaces(at("Golf de la Fiction"), at("Golf Fiction", 51.523)).verdict).toBe("same");
+    expect(matchPlaces(at("The Golf Club"), at("The Golf Club", 51.523)).verdict).not.toBe("same");
+  });
   it("keeps different places apart", () => {
     expect(nameScore("Fictional Heath", "Imaginary Downs")).toBeLessThan(0.4);
   });

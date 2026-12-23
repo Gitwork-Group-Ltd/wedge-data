@@ -20,6 +20,8 @@ import { look } from "../services/mapped.js";
 import { checkUrl, secretFor } from "../services/fetcher.js";
 import { assertIntegrationAllowed, collect, testConnection } from "../services/integrations.js";
 import { assertSourceUsable } from "../services/guard.js";
+import { coverage } from "../services/coverage.js";
+import { linkProvider } from "../services/link.js";
 import { addPart, batchSample, createBatch, getBatch, publishNextPart, rejectBatch } from "../services/imports.js";
 import { ROSTER_URL } from "../services/sites.js";
 import { acceptSuggestions, decideRequest, listRequests } from "../services/requests.js";
@@ -171,7 +173,7 @@ admin.get("/imports/:id", requireUser("viewer"), async (c) => {
   const db = new D1Adapter(c.env.CORE_DB);
   return c.json({ import: await getBatch(db, c.req.param("id")), ...(await batchSample(db, c.req.param("id"))) });
 });
-admin.post("/imports/:id/publish", requireUser("reviewer"), async (c) => c.json(await publishNextPart(new D1Adapter(c.env.CORE_DB), actorId(c.var.actor), c.req.param("id"))));
+admin.post("/imports/:id/publish", requireUser("reviewer"), async (c) => c.json(await publishNextPart(new D1Adapter(c.env.CORE_DB), actorId(c.var.actor), c.req.param("id"), (v) => linkProvider(c.env, v))));
 admin.post("/imports/:id/reject", requireUser("reviewer"), async (c) => {
   await rejectBatch(new D1Adapter(c.env.CORE_DB), actorId(c.var.actor), c.req.param("id"), str(await jsonBody(c), "note", { max: 500 }));
   return c.json({ ok: true });
@@ -179,6 +181,7 @@ admin.post("/imports/:id/reject", requireUser("reviewer"), async (c) => {
 
 // ---------------------------------------------------------------- data map and integrations
 admin.get("/map", requireUser("viewer"), async (c) => c.json(await dataMap(c.env)));
+admin.get("/coverage", requireUser("viewer"), async (c) => c.json(await coverage(c.env)));
 
 const oneOf = <T extends string>(b: Record<string, unknown>, key: string, allowed: readonly T[]): T => {
   const v = str(b, key, { required: true })!;

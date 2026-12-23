@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vitest";
+import { checkVenueRows } from "../src/services/imports.js";
+// @ts-expect-error plain script
+import { openFile, tidy } from "../scripts/open-file.mjs";
+// @ts-expect-error plain script
+import { choose } from "../scripts/venues-file.mjs";
+
+// Every site here is made up.
+const fr = (inst_numero: string, equip_type_code: string, more: object = {}) => ({ inst_numero, equip_type_code, inst_nom: "GOLF DE LA FICTION", inst_adresse: "1 RUE INVENTÉE", inst_cp: "00000", new_name: "Testville", reg_nom: "Nulle-Part", inst_hs_bool: "Non", equip_coordonnees: { lat: 0.1, lon: 0.2 }, equip_service_date: "1990", equip_url: null, ...more });
+
+describe("open lists of venues", () => {
+  it("puts a French venue back together from its lines", () => {
+    const { file, left } = openFile("france", [
+      fr("I1", "1202"), fr("I1", "1204", { equip_service_date: "1985" }), fr("I1", "1205", { equip_service_date: "1970" }),
+      fr("I2", "1205"), fr("I3", "1202", { inst_hs_bool: "Oui" }),
+      ...["1202", "1202", "1202"].map((c) => fr("I4", c)),
+    ], "2026-12-23");
+    const [a, b, ...rest] = file.venues[0].rows;
+    expect(rest).toEqual([]);
+    expect(a).toEqual({ id: { system: "data_es", value: "I1" }, values: { name: "Golf de la Fiction", country_code: "FR", latitude: 0.1, longitude: 0.2, address: "1 Rue Inventée", locality: "Testville", region: "Nulle-Part", postcode: "00000", holes_total: 27, opened_year: 1985, driving_range: "yes" } });
+    expect(b.values.holes_total).toBeUndefined();
+    expect(left).toEqual({ "no 9 or 18 hole course": 2 });
+    expect(checkVenueRows(file.venues[0].rows)).toHaveLength(2);
+  });
+
+  it("takes holes and range from Finland, and never a mobile number", () => {
+    const l = { sportsPlaceId: 1, name: "Keksitty Golf", type: { name: "Golf course" }, properties: { holesCount: 18, range: true }, phoneNumber: "040 1234567", www: "keksitty.example", constructionYear: 1999, location: { coordinates: { wgs84: { lat: 0.3, lon: 0.4 } }, city: { name: "Testilä" } } };
+    const { file } = openFile("finland", [l, { ...l, sportsPlaceId: 2, type: { name: "Golf training area" } }], "2026-12-23");
+    expect(file.venues[0].rows).toEqual([{ id: { system: "lipas", value: "1" }, values: { name: "Keksitty Golf", country_code: "FI", latitude: 0.3, longitude: 0.4, locality: "Testilä", website: "https://keksitty.example/", holes_total: 18, opened_year: 1999, driving_range: "yes" } }]);
+  });
+
+  it("only uses Wikidata for venues another list has, and leaves out closed ones", () => {
+    const b = (q: string, name: string, lat: number, more: object = {}) => ({ i: { value: `http://x/${q}` }, iLabel: { value: name }, cc: { value: "GB" }, coord: { value: `Point(0.5 ${lat})` }, start: { value: "1901-01-01T00:00:00Z" }, ...more });
+    const known = [{ name: "Fictional Heath Golf Club", lat: 1, lon: 0.5 }, { name: "Imaginary Downs", lat: 2, lon: 0.5 }];
+    const { file, left } = openFile("wikidata", { results: { bindings: [
+      b("Q1", "Fictional Heath", 1, { archLabel: { value: "B Madeup" } }), b("Q1", "Fictional Heath", 1, { archLabel: { value: "A Madeup" } }),
+      b("Q2", "Imaginary Downs", 2, { end: { value: "1950" } }), b("Q3", "Nowhere Links", 5), b("Q4", "Q4", 1),
+    ] } }, "2026-12-23", known);
+    expect(file.venues[0].rows).toEqual([{ id: { system: "wikidata", value: "Q1" }, values: { name: "Fictional Heath", country_code: "GB", latitude: 1, longitude: 0.5, opened_year: 1901, designer: "A Madeup, B Madeup" }, only_known: true }]);
+    expect(left).toEqual({ closed: 1, "not on the worldwide list": 1, "no single name, country and place": 1 });
+  });
+
+  it("tells a course from a practice range in Japanese and Korean", () => {
+    const r = (id: string, name: string, country: string) => ({ id, name, country, lat: Number(id), lon: 0.5, confidence: 0.9, status: "open", from: ["meta"] });
+    const { kept } = choose([r("1", "架空カントリークラブ", "JP"), r("2", "架空ゴルフ練習場", "JP"), r("3", "가상 컨트리클럽", "KR"), r("4", "가상스크린골프", "KR"), r("5", "가상CC", "KR")]);
+    expect(kept.map((k: { name: string }) => k.name)).toEqual(["架空カントリークラブ", "가상 컨트리클럽", "가상CC"]);
+  });
+
+  it("leaves names that aren't shouted alone", () => expect([tidy("Golf Club d'Essai"), tidy("GOLF D'ESSAI"), tidy("UGOLF")]).toEqual(["Golf Club d'Essai", "Golf d'Essai", "Ugolf"]));
+});

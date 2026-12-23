@@ -40,6 +40,11 @@ export const FIELDS: Record<EntityType, Record<string, FieldDef>> = {
     longitude: { kind: "number", min: -180, max: 180, label: "Longitude" },
     website: { kind: "url", label: "Website" },
     phone: { kind: "text", label: "Phone" },
+    holes_total: { kind: "int", min: 1, max: 300, label: "Holes" },
+    opened_year: { kind: "int", min: 1400, max: 2100, label: "Opened" },
+    designer: { kind: "text", label: "Designed by" },
+    // Only "yes" is ever claimed. A list that doesn't mention one hasn't said there isn't one.
+    driving_range: { kind: "enum", options: ["yes"], label: "Driving range" },
   },
   course: {
     name: { kind: "text", label: "Name" },

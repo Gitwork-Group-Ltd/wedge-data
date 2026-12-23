@@ -196,6 +196,10 @@ progress { appearance: none; display: block; width: 100%; height: 8px; margin-bl
 progress::-webkit-progress-bar { background: var(--grey-100); }
 progress::-webkit-progress-value { background: var(--green-500); border-radius: var(--radius-full); }
 progress::-moz-progress-bar { background: var(--green-500); border-radius: var(--radius-full); }
+.meters { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--space-4); }
+.meters li { display: grid; grid-template-columns: 11rem minmax(0, 1fr) 15rem; align-items: center; gap: var(--space-1) var(--space-4); }
+.meters progress { margin: 0; }
+.meters strong { font: var(--weight-display) var(--text-h4)/1 var(--font-display); }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: var(--space-4); margin: 0; }
 .facts div { background: var(--white); border: 1px solid var(--grey-100); border-radius: var(--radius-lg); padding: var(--space-4); }
 
@@ -248,6 +252,8 @@ table.card tbody th { font: var(--weight-display) var(--text-h5)/1.4 var(--font-
 table.spec tbody th { position: sticky; inset-inline-start: 0; background: var(--white); }
 table.card:not(.spec) tbody tr:nth-child(9) > * { border-block-end: 2px solid var(--green-500); }
 table.card tfoot :is(th, td) { background: var(--green-50); color: var(--green-500); font: var(--weight-display) var(--text-h5)/1.4 var(--font-display); border: 0; }
+table.figures :is(td, thead th:not(:first-child)) { text-align: end; }
+table.figures tbody th { position: sticky; inset-inline-start: 0; background: var(--white); }
 .cell-changed ins { text-decoration: none; background: var(--colour-fairway-light); color: var(--colour-deep-rough); padding: 0 var(--space-1); border-radius: var(--radius-sm); }
 .cell-changed del { color: var(--grey-500); }
 .cell-conflict { color: var(--red-600); font-size: var(--text-body-s); text-decoration: underline; }
@@ -357,10 +363,12 @@ mark { background: var(--colour-fairway-light); color: var(--colour-deep-rough);
   .stack tr { border-block-end: 1px solid var(--grey-100); padding-block: var(--space-3); }
   .stack tr:last-child { border: 0; }
   .stack :is(th, td) { border: 0; padding: var(--space-1) 0; }
+  table.figures td { text-align: start; }
   .stack td::before { content: attr(data-label) ": "; color: var(--grey-500); font-size: var(--text-body-s); }
   .claims tbody tr:focus-visible td::before { color: var(--grey-900); }
 }
 @media (width < 60rem) { .split { grid-template-columns: minmax(0, 1fr); } }
+@media (width < 48rem) { .meters li { grid-template-columns: minmax(0, 1fr); } }
 @media (width < 40rem) {
   .finder-side { flex: 1 1 100%; }
   .topbar { min-block-size: 0; padding: var(--space-4); }

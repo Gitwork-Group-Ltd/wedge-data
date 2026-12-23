@@ -3,19 +3,24 @@
  * It only ever suggests: "same" is safe to link by machine, "maybe" goes to a person.
  */
 
-/** Lower case, no accents, no punctuation. */
+/** Letters that don't break down into a plain letter and an accent. */
+const PLAIN: Record<string, string> = { ø: "o", æ: "ae", œ: "oe", ß: "ss", ł: "l", đ: "d", ð: "d", þ: "th", ı: "i" };
+
+/** Lower case, no accents, no punctuation. Keeps other alphabets, so a Japanese or Thai name isn't left empty. */
 export function normaliseName(name: string): string {
-  return name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/&/g, " and ").replace(/['’]/g, "").replace(/[^a-z0-9 ]+/g, " ").replace(/\s+/g, " ").trim();
+  return name.normalize("NFKD").replace(/\p{M}/gu, "").toLowerCase().replace(/[øæœßłđðþı]/g, (c) => PLAIN[c]!).replace(/&/g, " and ").replace(/['’]/g, "").replace(/[^\p{L}\p{N} ]+/gu, " ").replace(/\s+/g, " ").trim();
 }
 
-/** Words that say "golf venue" rather than which one. */
-const GENERIC = new Set("the a at and of golf gold golfing club clubs course courses gc cc g c country links resort hotel spa centre center complex municipal public ltd limited academy range driving hole holes 9 18 27 36 pitch putt par 3 society".split(" "));
+/** Words that say "golf venue" rather than which one, in the languages we hold venues in. */
+const GENERIC = new Set("the a at and of golf gold golfing club clubs course courses gc cc g c country links resort hotel spa centre center complex municipal public ltd limited academy range driving hole holes 9 18 27 36 pitch putt par 3 society golfclub golfclubs golfcourse golfklub golfklubb gk golfbaan golfpark golfplatz golfanlage golfbana golfkentta ev de la le les du des del campo real parcours und".split(" "));
+/** The same for languages written without spaces, once accents are off. */
+const CJK = new RegExp(["ゴルフ場", "ゴルフ", "カントリー", "倶楽部", "クラブ", "リンクス", "コース", "高爾夫", "高尔夫", "俱樂部", "俱乐部", "鄉村", "乡村", "球場", "球场", "골프장", "골프", "컨트리", "클럽"].map((w) => w.normalize("NFKD").replace(/\p{M}/gu, "")).join("|"), "g");
 const SAME: Record<string, string> = { saint: "st", mount: "mt", royale: "royal" };
 
 /** The words that tell one venue from another. Falls back to every word when all are generic, as in "The Golf Club". */
 export function keyWords(name: string): string[] {
   const all = normaliseName(name).split(" ").filter(Boolean).map((w) => SAME[w] ?? w);
-  const key = all.filter((w) => !GENERIC.has(w));
+  const key = all.flatMap((w) => (/[^\x00-\x7f]/.test(w) ? w.replace(CJK, " ").split(" ").filter(Boolean) : [w])).filter((w) => !GENERIC.has(w));
   return key.length ? key : all;
 }
 
@@ -46,7 +51,7 @@ export function nameScore(a: string, b: string): number {
   const y = keyWords(b);
   const whole = similarity(x.join(" "), y.join(" "));
   const sorted = similarity([...x].sort().join(" "), [...y].sort().join(" "));
-  const joined = x.join("") === y.join("") ? 1 : 0;
+  const joined = x.length && x.join("") === y.join("") ? 1 : 0;
   // "Cranham" and "Cranham Upminster": every key word of the shorter name is in the longer one.
   const [s, l] = x.length <= y.length ? [x, y] : [y, x];
   const inside = s.join("").length >= 5 && s.every((w) => l.some((v) => similarity(w, v) >= 0.85)) ? 0.85 : 0;
@@ -92,6 +97,8 @@ export function matchPlaces(a: Place, b: Place): Match {
   const score = Math.round((name === null ? near * 0.6 : name * 0.65 + near * 0.35) * 100) / 100;
   let verdict: Match["verdict"] = "different";
   if (name !== null && name >= 0.8 && metres <= 1500) verdict = "same";
+  // One list pins the gate and another the far green. A name that matches exactly, and says which place it is, still counts.
+  else if (a.name && b.name && keyWords(a.name).join(" ") === keyWords(b.name).join(" ") && keyWords(a.name).join("") !== normaliseName(a.name).replace(/ /g, "")) verdict = "same";
   else if ((name !== null && name >= 0.55) || metres <= 400 || (name === null && metres <= 800)) verdict = "maybe";
   // A scorecard outranks the name: two courses at one venue share a name and a place.
   if (card === false && verdict === "same") verdict = "maybe";

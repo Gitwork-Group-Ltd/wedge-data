@@ -152,10 +152,10 @@ describe("connections", () => {
     // The second source calls the same place by the same name in the same spot, so it links.
     answer = () => json([club(1, { web: "https://other.fictional.test", phone: "01234 567890" })]);
     const b = await connect(await source({ name: "Second source" }), "Second");
-    expect(await publish((await run(b.id)).body.import_id)).toMatchObject({ linked: 1, changed: 0 });
+    expect(await publish((await run(b.id)).body.import_id)).toMatchObject({ linked: 1, changed: 1, held: 0 });
     const next = (await run(b.id)).body;
     const done = await publish(next.import_id);
-    expect(done).toMatchObject({ changed: 1, held: 1 });
+    expect(done).toMatchObject({ changed: 0, held: 1 });
     const venue = (await h.json("/v1/venues", { token: h.tokens.read_api })).body.data[0];
     const full = (await h.json(`/v1/venues/${venue.id}`, { token: h.tokens.read_api })).body;
     expect(full.values).toMatchObject({ website: "https://www.fictional.test", phone: "01234 567890" });

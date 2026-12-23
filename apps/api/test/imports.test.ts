@@ -58,12 +58,29 @@ describe("bulk venue import", () => {
 
   it("links a clear match from another list and holds a doubtful one for a person", async () => {
     const other = (r: any) => ({ ...r, id: { system: "elsewhere", value: r.id.value } });
-    const b = await send("d", [[other(row("z1", "Fictional Heath", 1.003)), other(row("z2", "Somewhere Else", 2.002)), other(row("z3", "Brand New Links", 9))]]);
-    expect((await publish(b.body.id)).body).toMatchObject({ published: 1, linked: 1, held: 1, state: "done" });
+    const b = await send("d", [[other(row("z1", "Fictional Heath", 1.003, { locality: "Test Ham Green", holes_total: 27, opened_year: 1901, designer: "A Made-up Architect" })), other(row("z2", "Somewhere Else", 2.002)), other(row("z3", "Brand New Links", 9))]]);
+    expect((await publish(b.body.id)).body).toMatchObject({ published: 1, linked: 1, changed: 1, held: 1, state: "done" });
     const detail = (await h.json(`/admin/api/imports/${b.body.id}`, { as: VIEWER })).body;
     expect(detail.held[0].like.name).toBe("Imaginary Downs");
     expect(detail.import).toMatchObject({ source_name: fixtureSource.name, licence: fixtureSource.licence });
     expect((await search("Fictional Heath")).total).toBe(1);
+    // The match fills what was missing and leaves what was there.
+    const id = (await search("Fictional Heath")).places[0].id;
+    const live = (await h.json(`/v1/venues/${id}`, { token: h.tokens.read_api })).body;
+    expect(live).toMatchObject({ version: 2, values: { name: "Fictional Heath Golf Club", locality: "Testham", holes_total: 27, opened_year: 1901, designer: "A Made-up Architect" } });
+  });
+
+  it("doesn't add a venue from a list that can only add to ones we have", async () => {
+    const b = await send("known", [[{ ...row("k1", "Unheard Of Golf Club", 30), id: { system: "volunteers", value: "k1" }, only_known: true }, { ...row("k2", "Pretend Park", 4, { designer: "Nobody Real" }), id: { system: "volunteers", value: "k2" }, only_known: true }]]);
+    expect((await publish(b.body.id)).body).toMatchObject({ published: 0, linked: 1, changed: 1, held: 0, state: "done" });
+    expect((await search("Unheard Of")).total).toBe(0);
+  });
+
+  it("keeps names in other alphabets apart", async () => {
+    const jp = (v: string, name: string, lat: number) => ({ ...row(v, name, lat), id: { system: "faraway", value: v } });
+    const b = await send("jp", [[jp("j1", "架空カントリークラブ", 11), jp("j2", "想像ゴルフ倶楽部", 11.03)]]);
+    expect((await publish(b.body.id)).body).toMatchObject({ published: 2, linked: 0, held: 0 });
+    expect((await search("架空")).places.map((p: any) => p.name)).toEqual(["架空カントリークラブ"]);
   });
 
   it("refuses bad rows, too many rows and a missing part", async () => {

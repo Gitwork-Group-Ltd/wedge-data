@@ -63,7 +63,7 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - Clash Display is downloaded from Fontshare at build time, not committed, until its licence is confirmed to allow sharing the file in a public repo. SF Pro can't be served to browsers, so non-Apple devices use the fallback stack.
 - Venue lists are approved as a list, not one by one. A person sees the counts and 25 rows from across the file, then publishes or rejects all of it. Every value still carries its source, date and approver.
 - A list publishes 40 venues at a time, so it fits the free Worker limits and can carry on after a dropped connection.
-- A venue that clearly matches one already here only gains the new ID. One that might match is held back. Nothing is merged by guesswork.
+- A venue that clearly matches one already here gains the new ID and has its gaps filled, never overwritten. One that might match is held back. Nothing is merged by guesswork.
 - The browser can add sources from an uploaded file, but always as unreviewed. An admin still has to approve each one.
 - Search is the hub's own: any word order, with near misses offered when nothing matches. It replaces the need for Algolia.
 - The hub works out course handicap and playing handicap, not a Handicap Index. Only golf unions may issue one.
@@ -76,3 +76,8 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - When a page doesn't name its course and the club has one course, the values go to that one. With several, they're refused, so two pages can't create the same course twice or mix two up.
 - The AI may suggest which venue a request means. A person accepts them one by one or all together.
 - An admin can remove a note and keep it out. The list of kept-out notes is only in the live private database.
+- National lists loaded from open data: France (Data ES, Licence Ouverte 2.0), Finland (LIPAS, CC BY 4.0) and Wikidata (CC0). They fill gaps on venues we have, with number of holes, opening year, designer and driving range. Wikidata rows never create a venue, because many are events, closed courses or duplicates.
+- Looked at and left out: Canada's open recreation database (a patchwork of city licences, and only addresses), GeoNames (many closed or renamed courses) and OS Open Greenspace (outlines with almost no names, worth another look for maps we can own).
+- When one of our venues goes live, a paid-provider club nearby that clearly matches moves under our Wedge ID. No provider value is copied. Doubtful ones wait.
+- We can leave golfapi.io in a country once we hold at least 95% of its clubs, 95% as many scorecards of our own, and an open map with nine or more greens for 95% of the clubs it gives green positions for. The Coverage page works this out hourly and keeps one total a day. It counts what we hold. It doesn't check that the values agree.
+- Until then golfapi.io stays in use, and everything we collect is matched against it.

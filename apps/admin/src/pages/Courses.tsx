@@ -69,9 +69,9 @@ export function Courses() {
   );
 }
 
-const DETAIL = [["address", "Address"], ["locality", "Town or city"], ["region", "County or region"], ["postcode", "Postcode"], ["country_code", "Country"], ["phone", "Phone"], ["website", "Website"], ["latitude", "Latitude"], ["longitude", "Longitude"]] as const;
+const DETAIL = [["address", "Address"], ["locality", "Town or city"], ["region", "County or region"], ["postcode", "Postcode"], ["country_code", "Country"], ["phone", "Phone"], ["website", "Website"], ["holes_total", "Holes"], ["opened_year", "Opened"], ["designer", "Designed by"], ["driving_range", "Driving range"], ["latitude", "Latitude"], ["longitude", "Longitude"]] as const;
 
-const FROM_PROVIDER = { address: "address", locality: "locality", region: "region", postcode: "postcode", country_code: "country_code", phone: "phone", website: "website", latitude: "latitude", longitude: "longitude" } as const;
+const FROM_PROVIDER = { address: "address", locality: "locality", region: "region", postcode: "postcode", country_code: "country_code", phone: "phone", website: "website", latitude: "latitude", longitude: "longitude" } as Record<string, keyof Licensed["club"] | undefined>;
 
 export function Venue({ id, me }: { id: string; me: Me }) {
   const load = useLoad<CourseDetail & { courses: Place["courses"]; ids: { system: string; value: string; method: string }[]; licensed: Licensed | null; osm: OsmCourse[] }>(`/venues/${id}`);
@@ -83,7 +83,7 @@ export function Venue({ id, me }: { id: string; me: Me }) {
         const from = s ? [...new Set(Object.values(s.fields).map((v) => `${v.source_name} (${v.licence})`))] : [];
         const maps = d.osm.filter((o) => o.holes > 0 || o.greens > 0);
         // Ours always wins. The provider only fills a gap, and says so.
-        const gaps = DETAIL.filter(([f]) => p && (!s || fv(s.fields, f) === null) && p.club[FROM_PROVIDER[f]] !== null);
+        const gaps = DETAIL.filter(([f]) => { const k = FROM_PROVIDER[f]; return k && p && (!s || fv(s.fields, f) === null) && p.club[k] !== null; });
         return (
           <>
             <Title sub={d.current ? `Version ${d.current.version}, published ${fmtDate(d.history[0]?.published_at)}` : "From the provider. We don't hold our own data on this venue yet."}>{String((s && fv(s.fields, "name")) ?? p?.club.name ?? "Unnamed venue")}</Title>
@@ -116,8 +116,10 @@ export function Venue({ id, me }: { id: string; me: Me }) {
               <div className="section-head"><h2>Details</h2></div>
               <dl className="details">
                 {DETAIL.map(([f, label]) => {
-                  const v = (s && fv(s.fields, f)) ?? p?.club[FROM_PROVIDER[f]] ?? null;
-                  return <div key={f}><dt>{label}</dt><dd>{v === null ? <span className="muted">Not set</span> : f === "country_code" ? countryName(String(v)) : f === "website" && /^https?:/.test(String(v)) ? <a href={String(v)} target="_blank" rel="noreferrer noopener">{String(v).replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}<span className="visually-hidden"> (opens in a new tab)</span></a> : String(v)}</dd></div>;
+                  const [theirs, fact] = [FROM_PROVIDER[f], !(f in FROM_PROVIDER)];
+                  const v = (s && fv(s.fields, f)) ?? (theirs ? p?.club[theirs] : null) ?? null;
+                  if (fact && v === null) return null;
+                  return <div key={f}><dt>{label}</dt><dd>{v === null ? <span className="muted">Not set</span> : f === "country_code" ? countryName(String(v)) : f === "website" && /^https?:/.test(String(v)) ? <a href={String(v)} target="_blank" rel="noreferrer noopener">{String(v).replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}<span className="visually-hidden"> (opens in a new tab)</span></a> : v === "yes" ? "Yes" : String(v)}</dd></div>;
                 })}
               </dl>
               <p className="muted">{from.length > 0 && `From ${from.join(", ")}. `}{gaps.length > 0 && `${s ? `${gaps.map(([, l]) => l).join(", ")} filled in` : "All"} from golfapi.io, for use inside Wedge only.`}</p>
