@@ -4,6 +4,7 @@ import { api, useLoad, type ApiError, type DataMapData, type CourseSummary, type
 import { Dialog, Empty, ErrorBox, fmtTime, KeyReveal, Loaded, Tag, Title } from "../ui.js";
 import { DataMap, MapLegend } from "./DataMap.js";
 import { Keys } from "./Outputs.js";
+import { Catalogue } from "./Catalogue.js";
 
 const KIND = { api: "API", rss: "RSS", page: "Page", push: "Sends" } as const;
 const TAG = (i: Integration) => (i.purpose === "compare" ? "Compare" : KIND[i.kind]);
@@ -103,8 +104,9 @@ export function Integrations({ me }: { me: Me }) {
             </ul>
           )}
         </Loaded>
-        <p className="muted">Planned: OpenStreetMap, course requests from the app, the equipment catalogue and app scorecards.</p>
       </section>
+
+      <Catalogue />
 
       <section className="panel" aria-labelledby="reading">
         <div className="section-head"><div><h2 id="reading">What the agent has read</h2><p className="muted">It keeps to robots.txt, stays on the source's own site and waits between requests. The hub refuses any value it can't find on the page.</p></div></div>

@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { roleAtLeast, SOURCE_KINDS, type SourceKind } from "@hub/schema";
-import { api, useLoad, type ApiError, type Me, type Source } from "../api.js";
-import { Dialog, Empty, fmtDate, Loaded, Tag, Title } from "../ui.js";
+import { api, useLoad, type ApiError, type ImportBatch, type Me, type Source } from "../api.js";
+import { Dialog, Empty, fmtDate, Loaded, plural, Tag, Title } from "../ui.js";
+import { BATCH_STATE, Upload } from "./Import.js";
 
 const KIND: Record<SourceKind, string> = { open_data: "Open data", venue_site: "Golf club or venue website", maker_site: "Equipment maker website", user_contributed: "Contributed by players", provider_reference: "Commercial provider", osm: "OpenStreetMap", fixture: "Fictional test data" };
 const RIGHTS = [["can_store", "Store it"], ["can_redistribute", "Publish it"], ["can_use_with_ai", "Use it with AI"], ["share_alike", "Share-alike applies"]] as const;
 
 export function Sources({ me }: { me: Me }) {
   const load = useLoad<{ sources: Source[] }>("/sources");
+  const imports = useLoad<{ imports: ImportBatch[] }>("/imports");
   const [editing, setEditing] = useState<Source | "new" | null>(null);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -21,7 +23,22 @@ export function Sources({ me }: { me: Me }) {
     <>
       <Title sub="Nothing is imported from a source until its terms are recorded and approved here.">Sources</Title>
       <div aria-live="polite">{message && <p className="notice notice-good">{message}</p>}{error && <p className="notice notice-bad">{error}</p>}</div>
-      {admin && <div><button className="primary" onClick={() => setEditing("new")}>Add source</button></div>}
+      <Upload me={me} onChange={() => Promise.all([load.reload(), imports.reload()])} />
+      {!!imports.data?.imports.length && (
+        <section className="panel" aria-labelledby="uploads">
+          <div className="section-head"><h2 id="uploads">Uploaded lists</h2></div>
+          <ul className="rows">
+            {imports.data.imports.map((b) => (
+              <li key={b.id}><a href={`#/imports/${b.id}`}>
+                <span className="row-title">{b.title}</span>
+                <span className="row-meta">{[b.venues ? plural(b.venues, "venue") : null, b.state === "publishing" && `${b.published.toLocaleString("en-GB")} published so far`, `sent ${fmtDate(b.created_at)}`].filter(Boolean).join(", ")}</span>
+                <Tag tone={BATCH_STATE[b.state].tone}>{BATCH_STATE[b.state].label}</Tag>
+              </a></li>
+            ))}
+          </ul>
+        </section>
+      )}
+      <div className="section-head list-head"><h2>Where data comes from</h2>{admin && <button onClick={() => setEditing("new")}>Add source</button>}</div>
       <Loaded load={load}>
         {({ sources }) => sources.length === 0 ? <div className="panel"><Empty title="No sources yet">Add one with its licence and terms before importing anything.</Empty></div> : (
           <ul className="sources">

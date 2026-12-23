@@ -77,6 +77,15 @@ export interface Source {
   can_store: number; can_redistribute: number; can_use_with_ai: number; share_alike: number; max_cache_days: number | null;
   origin: "known" | "unknown"; review_status: SourceReviewState; reviewed_by: string | null; notes: string | null;
 }
+export interface Place {
+  id: string; name: string | null; country_code: string | null; region: string | null; locality: string | null; status: string; version: number | null;
+  courses: { id: string; name: string | null; holes_count: number | null; par_total: number | null; version: number | null }[];
+}
+export interface Places { places: Place[]; total: number; page: number; countries: { code: string; n: number }[]; suggested: boolean }
+export interface ImportBatch {
+  id: string; source_id: string; source_name: string; licence: string; attribution: string; title: string; state: "uploading" | "needs_review" | "publishing" | "done" | "rejected";
+  venues: number; published: number; linked: number; held: number; created_at: string; created_by: string; decided_by: string | null; decided_at: string | null; note: string | null;
+}
 export interface CourseSummary { id: string; name: string | null; status: string; holes_count: number | null; par_total: number | null; venue_name: string | null; country_code: string | null; version: number | null; published_at: string | null }
 export interface EquipmentSummary { id: string; brand: string | null; name: string | null; category: string | null; model_year: number | null; status: string; natural_key: string; variants: number | null; version: number | null; published_at: string | null }
 export interface CourseDetail {

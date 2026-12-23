@@ -6,7 +6,8 @@ import logo from "./assets/wedge-logo-white.svg";
 import { Overview } from "./pages/Overview.js";
 import { ReviewList } from "./pages/ReviewList.js";
 import { Review } from "./pages/Review.js";
-import { Course, Courses } from "./pages/Courses.js";
+import { ImportPage } from "./pages/Import.js";
+import { Course, Courses, Venue } from "./pages/Courses.js";
 import { Equipment, EquipmentList } from "./pages/Equipment.js";
 import { Sources } from "./pages/Sources.js";
 import { Integrations } from "./pages/Integrations.js";
@@ -28,6 +29,9 @@ function useWide() {
   return useSyncExternalStore((fn) => { const m = matchMedia(query); m.addEventListener("change", fn); return () => m.removeEventListener("change", fn); }, () => matchMedia(query).matches);
 }
 
+/** Pages without their own menu entry light up the one they belong to. */
+const PARENT: Record<string, string> = { venues: "courses", imports: "sources" };
+
 function Side({ section, me, waiting }: { section: string; me: Me | null; waiting: number }) {
   const wide = useWide();
   const menu = useRef<HTMLDivElement>(null);
@@ -44,7 +48,7 @@ function Side({ section, me, waiting }: { section: string; me: Me | null; waitin
               <ul aria-labelledby={`nav-${group}`}>
                 {links.map(([path, label, icon]) => (
                   <li key={path}>
-                    <a href={`#/${path}`} aria-current={section === path ? "page" : undefined} onClick={close}>
+                    <a href={`#/${path}`} aria-current={(PARENT[section] ?? section) === path ? "page" : undefined} onClick={close}>
                       <Icon name={icon} />{label}
                       {path === "review" && waiting > 0 && <span className="count">{waiting}<span className="visually-hidden"> to review</span></span>}
                     </a>
@@ -96,6 +100,8 @@ function App() {
           : section === "" ? <Overview />
           : section === "review" ? (id ? <Review key={id} id={id} me={me.data} /> : <ReviewList />)
           : section === "courses" ? (id ? <Course key={id} id={id} me={me.data} /> : <Courses />)
+          : section === "venues" && id ? <Venue key={id} id={id} me={me.data} />
+          : section === "imports" && id ? <ImportPage key={id} id={id} me={me.data} />
           : section === "equipment" ? (id ? <Equipment key={id} id={id} me={me.data} /> : <EquipmentList />)
           : section === "sources" ? <Sources me={me.data} />
           : section === "integrations" ? <Integrations me={me.data} />

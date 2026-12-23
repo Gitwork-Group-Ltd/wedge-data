@@ -3,7 +3,8 @@ import { roleAtLeast } from "@hub/schema";
 import { api, useLoad, type ApiError, type ApiKey, type Me } from "../api.js";
 import { Dialog, Empty, fmtDate, KeyReveal, Loaded, Tag, Title } from "../ui.js";
 
-interface Spec { paths: Record<string, { get: { summary: string; parameters?: { name: string; in: string; required?: boolean }[] } }> }
+interface Endpoint { summary: string; parameters?: { name: string; in: string; required?: boolean }[] }
+interface Spec { paths: Record<string, Record<string, Endpoint>> }
 
 export function Outputs({ me }: { me: Me }) {
   const [spec, setSpec] = useState<Spec | "error" | null>(null);
@@ -16,10 +17,10 @@ export function Outputs({ me }: { me: Me }) {
         <div className="section-head"><div><h2 id="ends">What it serves</h2><p className="muted">Base address <code>{base}</code></p></div><div className="head-actions"><a href="/v1/openapi.json" target="_blank" rel="noreferrer">OpenAPI file<span className="visually-hidden"> (opens in a new tab)</span></a></div></div>
         {spec === null ? <p className="loading" role="status">Loading…</p> : spec === "error" ? <p className="notice notice-bad">The API description didn't load. Reload the page to try again.</p> : (
           <ul className="ends">
-            {Object.entries(spec.paths).map(([path, { get }]) => {
-              const q = get.parameters?.filter((p) => p.in === "query") ?? [];
-              return <li key={path}><code>GET {path}</code><span>{get.summary}{q.length > 0 && <span className="muted"> Filters: {q.map((p) => p.name + (p.required ? " (required)" : "")).join(", ")}</span>}</span></li>;
-            })}
+            {Object.entries(spec.paths).flatMap(([path, methods]) => Object.entries(methods).map(([method, end]) => {
+              const q = end.parameters?.filter((p) => p.in === "query") ?? [];
+              return <li key={method + path}><code>{method.toUpperCase()} {path}</code><span>{end.summary}{q.length > 0 && <span className="muted"> Filters: {q.map((p) => p.name + (p.required ? " (required)" : "")).join(", ")}</span>}</span></li>;
+            }))}
           </ul>
         )}
         <h3>Example</h3>

@@ -1,43 +1,116 @@
-import { useEffect, useState } from "react";
-import { fv, roleAtLeast, type CourseSnapshot } from "@hub/schema";
-import { api, useLoad, type ApiError, type CourseDetail, type CourseSummary, type Me } from "../api.js";
-import { Dialog, Empty, fmtDate, fmtTime, fmtValue, Initials, Loaded, Tag, Title } from "../ui.js";
+import { useRef, useState } from "react";
+import { fv, roleAtLeast, type CourseSnapshot, type VenueSnapshot } from "@hub/schema";
+import { api, useLoad, type ApiError, type CourseDetail, type Me, type Place, type Places } from "../api.js";
+import { countryName, Dialog, Empty, ErrorBox, fmtDate, fmtTime, fmtValue, Initials, Loaded, plural, Search, Tag, Title, useSettled } from "../ui.js";
 import { Scorecard } from "./Scorecard.js";
+
+const where = (p: Place) => [p.locality, p.region, p.country_code && countryName(p.country_code)].filter(Boolean).join(", ");
 
 export function Courses() {
   const [text, setText] = useState("");
-  const [q, setQ] = useState("");
-  useEffect(() => {
-    const t = setTimeout(() => setQ(text.trim()), 250);
-    return () => clearTimeout(t);
-  }, [text]);
-  const load = useLoad<{ courses: CourseSummary[] }>(`/courses?q=${encodeURIComponent(q)}`);
+  const [country, setCountry] = useState("");
+  const [page, setPage] = useState(1);
+  const q = useSettled(text);
+  const load = useLoad<Places>(`/places?q=${encodeURIComponent(q)}&country=${country}&page=${page}`);
+  // Keep the last list on screen while the next one loads, so typing doesn't make the page jump.
+  const last = useRef<Places | null>(null);
+  if (load.data) last.current = load.data;
+  const d = load.data ?? last.current;
+  const pages = d ? Math.ceil(d.total / 50) : 1;
+  const nothing = d && d.total === 0;
+  const found = !d ? "Loading…" : nothing ? "" : d.suggested ? `No exact match for “${q}”. Did you mean:` : q || country ? `${plural(d.total, "venue")} found` : plural(d.total, "venue");
   return (
     <>
-      <Title sub="Every course the hub knows about, and which version is live.">Courses</Title>
+      <Title sub="Every golf venue the hub knows about, with its courses.">Courses</Title>
       <section className="panel">
-      <div className="section-head"><label className="search">Search by course or venue<input type="search" value={text} onChange={(e) => setText(e.target.value)} /></label></div>
-      <Loaded load={load}>
-        {({ courses }) => courses.length === 0
-          ? <Empty title={q ? "No matches" : "No courses yet"}>{q ? "Try part of the name." : "Courses appear once a proposal is submitted."}</Empty>
-          : (
-            <ul className="rows">
-              {courses.map((c) => {
-                const body = (
-                  <>
-                    <Initials name={c.name ?? "Course"} />
-                    <span className="row-title">{c.name ?? "Unnamed course"}</span>
-                    <span className="row-meta">{[c.venue_name, c.country_code, c.holes_count && `${c.holes_count} holes`, c.par_total && `par ${c.par_total}`].filter(Boolean).join(", ")}</span>
-                    {c.version ? <Tag tone="good">Version {c.version}</Tag> : <Tag>Not published</Tag>}
-                  </>
-                );
-                return <li key={c.id}>{c.version ? <a href={`#/courses/${c.id}`}>{body}</a> : <div>{body}</div>}</li>;
-              })}
-            </ul>
+        <Search label="Find a venue or course" hint="Any part of the name, course or town, in any order. Small spelling mistakes are fine." value={text} onChange={(v) => { setText(v); setPage(1); }} found={found}>
+          {d && d.countries.length > 1 && (
+            <label className="finder-side">Country
+              <select value={country} onChange={(e) => { setCountry(e.target.value); setPage(1); }}>
+                <option value="">All countries</option>
+                {d.countries.map((c) => <option key={c.code} value={c.code}>{countryName(c.code)} ({c.n.toLocaleString("en-GB")})</option>)}
+              </select>
+            </label>
           )}
-      </Loaded>
+        </Search>
+        {load.error ? <ErrorBox error={load.error} retry={load.reload} /> : !d ? null : nothing
+          ? (q || country
+            ? <Empty title="No matches">Try fewer words, or just the town.{country && " You're only looking in one country."}</Empty>
+            : <Empty title="No venues yet"><a href="#/sources">Upload a file of venues</a>, then check and publish it.</Empty>)
+          : (
+            <>
+              <ul className="rows">
+                {d.places.map((p) => {
+                  const body = (
+                    <>
+                      <Initials name={p.name ?? "Venue"} />
+                      <span className="row-title">{p.name ?? "Unnamed venue"}</span>
+                      <span className="row-meta">{[where(p), p.courses.length ? `${p.courses.slice(0, 3).map((x) => x.name ?? "Unnamed course").join(", ")}${p.courses.length > 3 ? ` and ${p.courses.length - 3} more` : ""}` : "No courses yet"].filter(Boolean).join(". ")}</span>
+                      {p.version || p.courses.some((c) => c.version) ? <Tag tone="good">Published</Tag> : <Tag>Not published</Tag>}
+                    </>
+                  );
+                  const only = p.version ? `#/venues/${p.id}` : p.courses.find((c) => c.version) ? `#/courses/${p.courses.find((c) => c.version)!.id}` : null;
+                  return <li key={p.id}>{only ? <a href={only}>{body}</a> : <div>{body}</div>}</li>;
+                })}
+              </ul>
+              {pages > 1 && (
+                <nav className="pager" aria-label="Pages">
+                  <button disabled={page === 1} onClick={() => { setPage(page - 1); scrollTo(0, 0); }}>Previous</button>
+                  <span>Page {d.page} of {pages.toLocaleString("en-GB")}</span>
+                  <button disabled={page >= pages} onClick={() => { setPage(page + 1); scrollTo(0, 0); }}>Next</button>
+                </nav>
+              )}
+            </>
+          )}
       </section>
     </>
+  );
+}
+
+const DETAIL = [["address", "Address"], ["locality", "Town or city"], ["region", "County or region"], ["postcode", "Postcode"], ["country_code", "Country"], ["phone", "Phone"], ["website", "Website"], ["latitude", "Latitude"], ["longitude", "Longitude"]] as const;
+
+export function Venue({ id, me }: { id: string; me: Me }) {
+  const load = useLoad<CourseDetail & { courses: Place["courses"]; ids: { system: string; value: string; method: string }[] }>(`/venues/${id}`);
+  return (
+    <Loaded load={load}>
+      {(d) => {
+        const s = d.current!.snapshot as VenueSnapshot;
+        const from = [...new Set(Object.values(s.fields).map((v) => `${v.source_name} (${v.licence})`))];
+        return (
+          <>
+            <Title sub={`Version ${d.current!.version}, published ${fmtDate(d.history[0]?.published_at)}`}>{String(fv(s.fields, "name") ?? "Unnamed venue")}</Title>
+            <section className="panel">
+              <div className="section-head"><h2>Details</h2></div>
+              <dl className="details">
+                {DETAIL.map(([f, label]) => {
+                  const v = fv(s.fields, f);
+                  return <div key={f}><dt>{label}</dt><dd>{v === null ? <span className="muted">Not set</span> : f === "country_code" ? countryName(String(v)) : f === "website" && /^https?:/.test(String(v)) ? <a href={String(v)} target="_blank" rel="noreferrer noopener">{String(v).replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}<span className="visually-hidden"> (opens in a new tab)</span></a> : String(v)}</dd></div>;
+                })}
+              </dl>
+              <p className="muted">From {from.join(", ")}.</p>
+            </section>
+            <section className="panel">
+              <div className="section-head"><h2>Courses here</h2></div>
+              {d.courses.length === 0 ? <Empty title="No courses yet">Scorecards are added separately, once there's a source for them.</Empty> : (
+                <ul className="rows">
+                  {d.courses.map((c) => {
+                    const body = <><span className="row-title">{c.name ?? "Unnamed course"}</span><span className="row-meta">{[c.holes_count && `${c.holes_count} holes`, c.par_total && `par ${c.par_total}`].filter(Boolean).join(", ")}</span>{c.version ? <Tag tone="good">Version {c.version}</Tag> : <Tag>Not published</Tag>}</>;
+                    return <li key={c.id}>{c.version ? <a href={`#/courses/${c.id}`}>{body}</a> : <div>{body}</div>}</li>;
+                  })}
+                </ul>
+              )}
+            </section>
+            {d.ids.length > 0 && (
+              <section className="panel">
+                <div className="section-head"><div><h2>Same venue elsewhere</h2><p className="muted">How other systems refer to it. The Wedge ID stays the same if they change.</p></div></div>
+                <dl className="details">{d.ids.map((x) => <div key={x.system + x.value}><dt>{x.system}</dt><dd>{x.value}</dd></div>)}</dl>
+              </section>
+            )}
+            <History path={`/venues/${id}`} detail={d} me={me} reload={load.reload} />
+          </>
+        );
+      }}
+    </Loaded>
   );
 }
 

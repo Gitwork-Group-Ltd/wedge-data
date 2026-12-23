@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { fv, type EquipmentSnapshot } from "@hub/schema";
 import { useLoad, type CourseDetail, type EquipmentSummary, type Me } from "../api.js";
-import { Empty, fmtDate, fmtValue, Initials, Loaded, Tag, Title } from "../ui.js";
+import { Empty, fmtDate, fmtValue, Initials, Loaded, plural, Search, Tag, Title, useSettled } from "../ui.js";
 import { History } from "./Courses.js";
 import { CATEGORY, SpecTable } from "./SpecTable.js";
 
@@ -10,17 +10,13 @@ const fromKey = (key: string) => { const [brand, , , name] = key.split(":"); ret
 
 export function EquipmentList() {
   const [text, setText] = useState("");
-  const [q, setQ] = useState("");
-  useEffect(() => {
-    const t = setTimeout(() => setQ(text.trim()), 250);
-    return () => clearTimeout(t);
-  }, [text]);
+  const q = useSettled(text);
   const load = useLoad<{ equipment: EquipmentSummary[] }>(`/equipment?q=${encodeURIComponent(q)}`);
   return (
     <>
       <Title sub="Clubs from the makers. Venues live under Courses.">Equipment</Title>
       <section className="panel">
-      <div className="section-head"><label className="search">Search by brand or model<input type="search" value={text} onChange={(e) => setText(e.target.value)} /></label></div>
+      <Search label="Find a club" hint="Any part of the brand or model, in any order." value={text} onChange={setText} found={!load.data ? "Loading…" : !load.data.equipment.length ? "" : q ? `${plural(load.data.equipment.length, "model")} found` : plural(load.data.equipment.length, "model")} />
       <Loaded load={load}>
         {({ equipment }) => equipment.length === 0
           ? <Empty title={q ? "No matches" : "No equipment yet"}>{q ? "Try part of the name." : "Models appear once a proposal is submitted."}</Empty>

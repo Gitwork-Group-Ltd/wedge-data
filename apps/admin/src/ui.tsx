@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { ApiError, Load } from "./api.js";
 
@@ -8,7 +8,7 @@ export const fmtValue = (v: string | number | null | undefined, unit?: string | 
   v === null || v === undefined ? "Not set" : `${typeof v === "number" ? v.toLocaleString("en-GB") : v}${unit ? ` ${unit}` : ""}`;
 
 /** Wedge's own icons, from the Figma icon set. They take the colour of the text around them. */
-export type IconName = "dashboard" | "check" | "map" | "bag" | "document" | "subscribe" | "globe" | "notes" | "logout" | "hourglass" | "golf-hole";
+export type IconName = "dashboard" | "check" | "map" | "bag" | "document" | "subscribe" | "globe" | "notes" | "logout" | "hourglass" | "golf-hole" | "search";
 export const Icon = ({ name }: { name: IconName }) => <span className={`icon icon-${name}`} aria-hidden="true" />;
 
 /** The page's name, shown in the bar at the top. */
@@ -53,6 +53,36 @@ export function Loaded<T>({ load, children }: { load: Load<T>; children: (data: 
 export function Empty({ title, children }: { title: string; children?: ReactNode }) {
   return <div className="empty"><h2>{title}</h2>{children && <p>{children}</p>}</div>;
 }
+
+/** Search box with its label above, a wide field and how many were found underneath. */
+export function Search({ label, hint, value, onChange, children, found }: { label: string; hint: string; value: string; onChange: (v: string) => void; children?: ReactNode; found: string }) {
+  const id = useId();
+  return (
+    <search className="finder">
+      <form onSubmit={(e) => e.preventDefault()}>
+        <div className="finder-field">
+          <label htmlFor={id}>{label}</label>
+          <span className="finder-box"><Icon name="search" />
+            <input id={id} type="search" value={value} onChange={(e) => onChange(e.target.value)} aria-describedby={`${id}-hint`} autoComplete="off" autoCorrect="off" autoCapitalize="none" spellCheck={false} enterKeyHint="search" />
+          </span>
+        </div>
+        {children}
+      </form>
+      <p id={`${id}-hint`} className="muted">{hint}</p>
+      <p role="status" className="finder-found">{found}</p>
+    </search>
+  );
+}
+
+/** Waits for a pause in typing before anything is sent. */
+export function useSettled(text: string): string {
+  const [q, set] = useState(text.trim());
+  useEffect(() => { const t = setTimeout(() => set(text.trim()), 250); return () => clearTimeout(t); }, [text]);
+  return q;
+}
+
+export const plural = (n: number, one: string, many = `${one}s`) => `${n.toLocaleString("en-GB")} ${n === 1 ? one : many}`;
+export const countryName = (code: string) => { try { return new Intl.DisplayNames(["en-GB"], { type: "region" }).of(code) ?? code; } catch { return code; } };
 
 export function StatCard({ icon, label, value, caption, href }: { icon: IconName; label: string; value: number; caption: string; href: string }) {
   return (
