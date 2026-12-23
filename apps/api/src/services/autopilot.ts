@@ -50,7 +50,8 @@ export async function publishIfSafe(db: SqlDb, id: string): Promise<boolean> {
 /** One part of a waiting list a turn, then anything the AI has sorted since. */
 export async function autopilotTurn(env: Env, db: SqlDb): Promise<void> {
   if (!(await autopilot(db)).on) return;
-  await db.run("UPDATE venue_sorts SET accepted_by = ?, accepted_at = ? WHERE accepted_at IS NULL AND kind IN ('course','range','indoor','mini_golf','shop_or_lessons','other')", [PILOT, nowIso()]);
+  // Calling one course part of another hides it, so a person decides that.
+  await db.run("UPDATE venue_sorts SET accepted_by = ?, accepted_at = ? WHERE accepted_at IS NULL AND NOT (kind = 'course' AND part_of IS NOT NULL) AND kind IN ('course','range','indoor','mini_golf','shop_or_lessons','other')", [PILOT, nowIso()]);
   if (await db.first("SELECT 1 FROM course_requests WHERE found = 'maybe' AND decided_by IS NULL AND ai_venue_id IS NOT NULL LIMIT 1")) await acceptSuggestions(db, PILOT);
   // A venue's id starts with when it was made, so today's can be counted without reading the rest.
   const midnight = Date.parse(nowIso().slice(0, 10)).toString(16).padStart(12, "0");

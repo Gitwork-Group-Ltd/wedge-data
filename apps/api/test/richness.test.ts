@@ -116,6 +116,9 @@ describe("how complete each venue is", () => {
     await h.db.run("UPDATE sources SET review_status = 'approved' WHERE id = ?", [src]);
     await autopilotTurn(h.env, db); expect(await state()).toBe("done");
     expect(await h.db.all("SELECT venue_id FROM venue_sorts WHERE accepted_by = 'autopilot'", [])).toEqual([{ venue_id: "a" }]);
+    await h.db.run("UPDATE venue_sorts SET kind = 'course', part_of = 'a' WHERE venue_id = 'b'", []);
+    await autopilotTurn(h.env, db);
+    expect(await h.db.all("SELECT venue_id FROM venue_sorts WHERE accepted_by = 'autopilot'", [])).toEqual([{ venue_id: "a" }]);
   });
   it("fills a gap by itself, but leaves a different answer for a person", async () => {
     const src = (await h.db.first<{ id: string }>("SELECT id FROM sources WHERE name = 'Fictional list'", []))!.id;
