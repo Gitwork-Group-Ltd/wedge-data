@@ -23,7 +23,7 @@ import type { NewVenue } from "./link.js";
 export const PART_SIZE = 40;
 const MAX_PARTS = 2500;
 const FACTS = ["holes_total", "opened_year", "designer", "driving_range"];
-const WORDING = new Set(["name", "address", "locality", "region", "latitude", "longitude", "website"]);
+const WORDING = new Set(["name", "address", "locality", "region", "latitude", "longitude", "website", "postcode"]);
 const SYSTEM_RE = /^[a-z][a-z0-9_]{1,30}$/;
 
 export interface VenueRow {
@@ -154,7 +154,7 @@ export async function publishNextPart(db: SqlDb, actor: string, id: string, adde
   const changed: { id: string; root: string; version: number; json: string; hash: string; set: VenueRow["values"] & { n?: string } }[] = [];
   const improve = async (row: VenueRow, l: Live | undefined, first = false) => {
     if (!l || changed.some((c) => c.root === l.venue)) return;
-    // The first time two lists meet, only gaps are filled. Names, addresses, pins and web addresses always differ a little, so those aren't raised.
+    // The first time two lists meet, only gaps are filled. Names, addresses, postcodes, pins and web addresses always differ a little, so those aren't raised.
     const d = compare(l.snapshot, row.values, first ? "" : source.id);
     if (first) d.clash = d.clash.filter((c) => !WORDING.has(c.field));
     if (d.clash.length) held.push({ row, like: { id: l.venue, name: l.snapshot.fields.name?.value ?? null }, clash: d.clash });

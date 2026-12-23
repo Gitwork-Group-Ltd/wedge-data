@@ -91,7 +91,22 @@ export interface Conditions {
   /** Where the wind blows from, and the direction of the shot, in degrees from north. */
   wind_from_deg?: number;
   shot_deg?: number;
+  /** Air temperature, and height above sea level. Warm or thin air carries the ball further. */
+  temp_c?: number;
+  altitude_m?: number;
 }
+
+/**
+ * How much further the ball carries than at sea level on a 20 degree day, as a percentage. Air density is
+ * physics. The share of it that reaches the ball's carry is fitted to Titleist's published rule, 1.16% for
+ * each 1,000 feet of height, so it's a rule of thumb for a full shot and too much for a chip.
+ */
+export function airEffect(tempC: number, altitudeM = 0): number {
+  const kelvin = tempC + 273.15;
+  const density = (Math.exp(-altitudeM / 8434) * 293.15) / kelvin;
+  return Math.round((1 - density) * CARRY_PER_DENSITY * 1000) / 10;
+}
+const CARRY_PER_DENSITY = 0.0116 / (1 - Math.exp(-304.8 / 8434));
 
 /**
  * Rules of thumb, not physics: a yard longer for each yard of climb, 1% for each mph of headwind
@@ -106,5 +121,6 @@ export function playsLike(yards: number, c: Conditions) {
     const into = c.wind_ms * 2.23694 * Math.cos(((c.wind_from_deg - c.shot_deg) * Math.PI) / 180);
     wind = yards * into * (into > 0 ? PLAYS_LIKE.headwindPerMph : PLAYS_LIKE.tailwindPerMph);
   }
-  return { yards, slope_yards: Math.round(slope), wind_yards: Math.round(wind), plays_like_yards: Math.round(yards + slope + wind) };
+  const air = c.temp_c === undefined && c.altitude_m === undefined ? 0 : -(yards * airEffect(c.temp_c ?? 20, c.altitude_m)) / 100;
+  return { yards, slope_yards: Math.round(slope), wind_yards: Math.round(wind), air_yards: Math.round(air) || 0, plays_like_yards: Math.round(yards + slope + wind + air) };
 }

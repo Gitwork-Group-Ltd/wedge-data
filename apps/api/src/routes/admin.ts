@@ -29,6 +29,8 @@ import { acceptSuggestions, decideRequest, listRequests } from "../services/requ
 import { answer, ASKED, checkRequest } from "../services/signin.js";
 import { originOf } from "./signin.js";
 import { agentState, dataMap, integrationStatus } from "../services/layers.js";
+import { ask } from "../services/ask.js";
+import { conditionsAt } from "../services/conditions.js";
 import { decideClaim, headSnapshot, proposalDetail, rejectProposal, submitProposal, type ClaimInput } from "../services/proposals.js";
 import { publishProposal, rollback, type WarningAck } from "../services/publish.js";
 import { licensedCourse, licensedTotals, licensedVenue, osmTotals, osmVenue, searchEverything } from "../services/layered.js";
@@ -381,6 +383,11 @@ admin.post("/notes/:id/keep-out", requireUser("admin"), async (c) => {
   return c.json({ ok: true });
 });
 
+admin.post("/ask", requireUser("viewer"), async (c) => {
+  const b = await jsonBody(c, 20_000);
+  return c.json(await ask(c.env, str(b, "question", { required: true, max: 500 })!, { before: b.before, notes: true }));
+});
+
 /** What the agent has read, is reading and has waiting. */
 admin.get("/work", requireUser("viewer"), async (c) => {
   const items = await new D1Adapter(c.env.CORE_DB).all(
@@ -563,6 +570,8 @@ admin.post("/signin", requireUser("viewer"), async (c) => {
   if (me.kind !== "user") throw forbidden();
   return c.json({ go: await answer(db, a, me, b.allow === true, b.notes === true, originOf(c)) });
 });
+
+admin.get("/venues/:id/conditions", requireUser("viewer"), async (c) => c.json(await conditionsAt(c.env, new D1Adapter(c.env.CORE_DB), c.req.param("id"), "")));
 
 admin.get("/tokens", requireUser("admin"), async (c) => c.json({ tokens: await new TokensRepo(new D1Adapter(c.env.CORE_DB)).list() }));
 

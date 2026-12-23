@@ -3,6 +3,9 @@
  *   npx tsx scripts/open-file.mjs france dataes.json out.json 2026-12-23
  *   npx tsx scripts/open-file.mjs finland lipas.json out.json 2026-12-23
  *   npx tsx scripts/open-file.mjs wikidata sparql.json out.json 2026-12-23 venues.jsonl
+ *   npx tsx scripts/open-file.mjs utah|bc features.geojson out.json 2026-12-23
+ *   npx tsx scripts/open-file.mjs mexico|victoria rows.json out.json 2026-12-23
+ * Mexico's CSV and Victoria's spreadsheet go in as a JSON list of rows, with the columns named as they came.
  * The date is the day the list was downloaded. Where each list comes from is in its SOURCES entry.
  * Only what a list says is claimed. Anything unclear is left out and counted, never guessed.
  */
@@ -16,15 +19,23 @@ export const SOURCES = {
   france: { ...open, name: "Data ES (France)", licence: "Licence Ouverte 2.0", terms_url: "https://github.com/etalab/licence-ouverte/blob/master/LO.md", attribution: "Ministère chargé des Sports, Data ES", notes: "France's national list of sports facilities. Gives courses, practice areas and the year each opened." },
   finland: { ...open, name: "LIPAS (Finland)", licence: "CC BY 4.0", terms_url: "https://www.jyu.fi/en/lipas-sport-facility-gis-database", attribution: "LIPAS, University of Jyväskylä, lipas.fi", notes: "Finland's national list of sports facilities. Gives holes, practice areas and the year each opened." },
   wikidata: { ...open, name: "Wikidata", licence: "CC0 1.0", terms_url: "https://www.wikidata.org/wiki/Wikidata:Licensing", attribution: "Wikidata", notes: "Opening years, designers and websites. Written by volunteers, so only used for venues another list also has." },
+  utah: { ...open, name: "Utah Golf Courses (UGRC)", licence: "CC BY 4.0", terms_url: "https://gis.utah.gov/documentation/policy/license/", attribution: "Utah Geospatial Resource Center (UGRC), changed by Wedge", notes: "Outlines traced by the state from aerial photos, with holes. The state says it worked from the Utah Golf Association's list." },
+  bc: { ...open, name: "Golf Courses (GeoBC)", licence: "Open Government Licence, British Columbia", terms_url: "https://www2.gov.bc.ca/gov/content?id=A519A56BC2BF44E4A008B33FCF527F61", attribution: "Contains information licensed under the Open Government Licence, British Columbia", notes: "The province's own list of golf courses, with addresses." },
+  mexico: { ...open, name: "DENUE (Mexico)", licence: "Términos de Libre Uso de la Información del INEGI", terms_url: "https://www.inegi.org.mx/inegi/terminos.html", attribution: "Fuente: INEGI, Directorio Estadístico Nacional de Unidades Económicas (DENUE) 11_2026. Changed by Wedge. INEGI doesn't endorse this use", notes: "Mexico's national business directory, golf courses only. Anyone shown this data must be told it was changed and that INEGI doesn't endorse it." },
+  victoria: { ...open, name: "Sport and Recreational Facilities (Victoria)", licence: "CC BY 4.0", terms_url: "https://creativecommons.org/licenses/by/4.0/", attribution: "State of Victoria, Sport and Recreational Facilities list, changed by Wedge", notes: "Holes and addresses. The list itself dates from August 2020, so it only adds to venues another list also has." },
 };
 const URLS = {
+  utah: "https://gis.utah.gov/products/sgid/recreation/golf-courses/",
+  bc: "https://catalogue.data.gov.bc.ca/dataset/golf-courses",
+  mexico: "https://www.inegi.org.mx/app/descarga/?ti=6",
+  victoria: "https://discover.data.vic.gov.au/dataset/sport-and-recreational-facilities-list",
   france: "https://equipements.sports.gouv.fr/explore/dataset/data-es/",
   finland: "https://www.lipas.fi/",
   wikidata: "https://query.wikidata.org/",
 };
-const TITLE = { france: "Golf venues in France, Data ES", finland: "Golf venues in Finland, LIPAS", wikidata: "Golf course facts, Wikidata" };
+const TITLE = { france: "Golf venues in France, Data ES", finland: "Golf venues in Finland, LIPAS", wikidata: "Golf course facts, Wikidata", utah: "Golf courses in Utah, UGRC", bc: "Golf courses in British Columbia, GeoBC", mexico: "Golf courses in Mexico, DENUE", victoria: "Golf courses in Victoria, state facilities list" };
 
-const SMALL = /(?<=[\s'’-])(De|Du|Des|D|La|Le|Les|L|Et|Sur|Sous|En|Aux?)(?=[\s'’-])/g;
+const SMALL = /(?<=[\s'’-])(De|Del|Du|Des|D|La|Le|Les|L|Et|Sur|Sous|En|Aux?)(?=[\s'’-])/g;
 /** Capitals throughout are a form-filling habit, not a name. */
 export const tidy = (s) => {
   const t = (s ?? "").replace(/\s+/g, " ").trim();
@@ -99,17 +110,86 @@ export function wikidata(answer, out, known) {
   });
 }
 
+/** The middle of a shape's outline, by area, so a long thin course doesn't drag it off to one side. */
+function middle(rings) {
+  let [a, x, y] = [0, 0, 0];
+  const [ox, oy] = rings[0][0];
+  for (const r of rings) for (let i = 0; i < r.length - 1; i++) {
+    const [x1, y1, x2, y2] = [r[i][0] - ox, r[i][1] - oy, r[i + 1][0] - ox, r[i + 1][1] - oy];
+    const c = x1 * y2 - x2 * y1;
+    a += c; x += (x1 + x2) * c; y += (y1 + y2) * c;
+  }
+  return a ? { lat: oy + y / (3 * a), lon: ox + x / (3 * a) } : null;
+}
+
+/** "Promontory - Dye Canyon Course" and "Promontory - The Hills Course" are one place to visit. */
+export function utah(geo, out) {
+  const places = new Map();
+  for (const f of geo.features) {
+    const p = f.properties, key = `${(p.NAME ?? "").split(" - ")[0].trim()}|${p.City}`;
+    places.set(key, [...(places.get(key) ?? []), f]);
+  }
+  return [...places.values()].flatMap((all) => {
+    const p = all[0].properties, g = all[0].geometry;
+    const at0 = g && middle(g.type === "MultiPolygon" ? g.coordinates.flat() : g.coordinates);
+    if (!p.NAME || !at0) return out("no name or place");
+    const holes = all.map((f) => f.properties.Holes);
+    return [row("utah_ugrc", all.length > 1 ? p.NAME.split(" - ")[0].trim() : p.NAME.trim(), { name: all.length > 1 ? p.NAME.split(" - ")[0].trim() : p.NAME.trim(), country_code: "US", latitude: at(at0.lat), longitude: at(at0.lon), locality: p.City, region: "Utah", holes_total: holes.every((h) => Number.isInteger(h) && h > 0) ? holes.reduce((a, b) => a + b, 0) : null })];
+  });
+}
+
+const PRACTICE = /driving range|golf range|academy|pitch (&|and) putt/i;
+export function bc(geo, out) {
+  return geo.features.flatMap(({ properties: p }) => {
+    if (!p.FACILITY_NAME || p.LATITUDE == null || p.LONGITUDE == null) return out("no name or place");
+    if (PRACTICE.test(p.FACILITY_NAME) && !/golf course/i.test(p.FACILITY_NAME)) return out("only for practice");
+    return [row("geobc", p.SOURCE_DATA_ID, { name: p.FACILITY_NAME.trim(), country_code: "CA", latitude: at(p.LATITUDE), longitude: at(p.LONGITUDE), address: p.STREET_ADDRESS, locality: p.LOCALITY, region: "British Columbia", website: website(p.WEBSITE_URL) })];
+  });
+}
+
+const GOLF_MX = /golf|campestre|country|club/i;
+// Offices, workshops and shops are listed as businesses of their own, often on the same land.
+const NOT_MX = /oficina|taller|bodega|planta de|operadora|administradora|asociaci|academi|restaurante|p[aá]del|podel|casas? club|ventas/i;
+const BARE_MX = /^(club|campos?|country)( de| del)?( golf| club)?$/i;
+export function mexico(rows, out) {
+  const kept = [];
+  for (const r of rows) {
+    const name = tidy((r.nom_estab ?? "").replace(/\s+S\.? ?A\.? ?DE ?C\.? ?V\.?$/i, "")), lat = Number(r.latitud), lon = Number(r.longitud);
+    if (r.codigo_act !== "713910" || !GOLF_MX.test(name) || NOT_MX.test(name)) { out("an office, workshop or something else on the site"); continue; }
+    if (BARE_MX.test(name)) { out("only called golf club"); continue; }
+    if (!r.latitud || !Number.isFinite(lat) || !Number.isFinite(lon)) { out("no name or place"); continue; }
+    if (kept.some((k) => distanceM(k, { lat, lon }) < 3000 && matchPlaces({ name, lat, lon }, k).verdict === "same")) { out("listed twice"); continue; }
+    const street = /^(ninguno|otro)$/i.test(r.nom_vial ?? "") ? null : [tidy(r.nom_vial), r.numero_ext].filter(Boolean).join(" ");
+    const www = (r.www ?? "").toLowerCase();
+    kept.push({ name, lat, lon, row: row("denue", r.clee, { name, country_code: "MX", latitude: at(lat), longitude: at(lon), address: street, locality: r.localidad?.trim(), region: r.entidad, postcode: r.cod_postal, website: /\.[a-z]{2,}$/.test(www) && !/^www\.[^.]+$/.test(www) ? website(`https://${www.replace(/^https?:\/\//, "")}`) : null }) });
+  }
+  return kept.map((k) => k.row);
+}
+
+/** "12 Hole Course - Public, 9 Hole Course - Public" is 21 holes. */
+export function victoria(rows, out) {
+  return rows.flatMap((r) => {
+    const [lat, lon] = [Number(r.Latitude), Number(r.Longitude)];
+    if (r["Sports Played"] !== "Golf") return out("another sport");
+    if (!r["Facility Name"] || !r.Latitude || !Number.isFinite(lat) || !Number.isFinite(lon)) return out("no name or place");
+    if (lat < -39.3 || lat > -33.9 || lon < 140.9 || lon > 150.1) return out("a place that isn't in Victoria");
+    const holes = [...(r["Field/Surface Type"] ?? "").matchAll(/(\d+) Hole Course/g)].map((m) => Number(m[1]));
+    const num = r["Street #"], street = [num, r["Street Name"], r["Street Type"]].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+    return [{ ...row("vic_srv", r["Facility ID"], { name: r["Facility Name"].trim(), country_code: "AU", latitude: at(lat), longitude: at(lon), address: street, locality: tidy(r["Suburb/Town"]), region: "Victoria", postcode: r.Pcode, holes_total: holes.length ? holes.reduce((a, b) => a + b, 0) : null }), only_known: true }];
+  });
+}
+
 export function openFile(which, raw, day, known = []) {
   const left = {};
   const out = (why) => { left[why] = (left[why] ?? 0) + 1; return []; };
-  const rows = { france, finland, wikidata }[which](raw, out, known);
+  const rows = { france, finland, wikidata, utah, bc, mexico, victoria }[which](raw, out, known);
   const source = { ...SOURCES[which], date_checked: day };
   return { file: { hub_file: 1, title: TITLE[which], sources: [source], venues: [{ source: source.name, title: TITLE[which], url: URLS[which], fetched_at: `${day}T00:00:00Z`, rows }] }, left };
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const [which, src, dst, day, venues] = process.argv.slice(2);
-  if (!SOURCES[which] || !/^\d{4}-\d\d-\d\d$/.test(day ?? "")) throw new Error("Usage: open-file.mjs france|finland|wikidata <in> <out> <day> [venues.jsonl]");
+  if (!SOURCES[which] || !/^\d{4}-\d\d-\d\d$/.test(day ?? "")) throw new Error(`Usage: open-file.mjs ${Object.keys(SOURCES).join("|")} <in> <out> <day> [venues.jsonl]`);
   const known = venues ? choose(readFileSync(venues, "utf8").trim().split("\n").map((l) => JSON.parse(l))).kept : [];
   const { file, left } = openFile(which, JSON.parse(readFileSync(src, "utf8")), day, known);
   writeFileSync(dst, JSON.stringify(file));

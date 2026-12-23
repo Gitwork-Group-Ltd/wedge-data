@@ -1,15 +1,17 @@
 /** Public read API. Approved data only, served from immutable publications. API key required. */
 import { Hono, type Context } from "hono";
 import { EQUIPMENT_CATEGORIES, fv, snapshotValues, type Attribution, type CourseSnapshot, type EquipmentSnapshot, type FieldMap, type RootType, type Snapshot, type VenueSnapshot } from "@hub/schema";
-import { courseHandicap, playingHandicap, scoreRound } from "@hub/scoring";
+import { courseHandicap, playingHandicap, playsLike, scoreRound } from "@hub/scoring";
 import { requireToken } from "../auth/middleware.js";
-import { fixtureFilter, type AppBindings, type Env } from "../env.js";
-import { jsonBody } from "../lib/body.js";
+import { fixtureFilter, isInside, type AppBindings, type Env } from "../env.js";
+import { jsonBody, str } from "../lib/body.js";
 import { D1Adapter, type SqlDb } from "../lib/db.js";
 import { badRequest, errorResponse, forbidden, notFound } from "../lib/errors.js";
 import { sha256Hex, stableStringify } from "../lib/ids.js";
 import { normaliseName } from "../lib/normalise.js";
 import { openapi } from "../openapi.js";
+import { ask } from "../services/ask.js";
+import { conditionsAt } from "../services/conditions.js";
 import { csv, matchVenues, parsePoint, parseWanted, venuesNear } from "../services/lookup.js";
 
 export const v1 = new Hono<AppBindings>();
@@ -18,7 +20,8 @@ v1.onError((e, c) => errorResponse(c, e));
 
 // The spec is public; everything else needs a read key.
 v1.get("/openapi.json", (c) => c.json(openapi));
-v1.use("*", requireToken(["read_api"]));
+const readKey = requireToken(["read_api"]);
+v1.use("*", (c, next) => (isInside(c.env) ? next() : readKey(c, next)));
 
 /** Fictional fixtures never leave a production API. */
 
@@ -221,6 +224,12 @@ v1.post("/match", async (c) => {
   return c.json({ data: await matchVenues(new D1Adapter(c.env.CORE_DB), parseWanted(b.places), fixtureFilter(c.env, "v")) });
 });
 
+/** Weather, daylight and the best few hours to play. */
+v1.get("/venues/:id/conditions", async (c) => {
+  c.header("Cache-Control", "private, max-age=600");
+  return c.json(await conditionsAt(c.env, new D1Adapter(c.env.CORE_DB), c.req.param("id"), fixtureFilter(c.env, "v")));
+});
+
 v1.get("/venues/:id", async (c) => {
   const db = new D1Adapter(c.env.CORE_DB);
   const row = await head(c, db, "venue", c.req.param("id"));
@@ -282,6 +291,29 @@ v1.post("/scoring", async (c) => {
     if (e instanceof RangeError) throw badRequest("invalid_field", e.message);
     throw e;
   }
+});
+
+/** What a shot plays like after slope, wind and air. Nothing is stored. */
+v1.post("/plays-like", async (c) => {
+  const b = await jsonBody(c, 2_000);
+  const v = (k: string, min: number, max: number) => {
+    const x = b[k];
+    if (x == null) return undefined;
+    if (typeof x !== "number" || !(x >= min && x <= max)) throw badRequest("invalid_field", `${k} must be a number from ${min} to ${max}`);
+    return x;
+  };
+  const yards = v("yards", 1, 700);
+  if (yards === undefined) throw badRequest("missing_field", "yards is required");
+  const wind = { wind_ms: v("wind_ms", 0, 60), wind_from_deg: v("wind_from_deg", 0, 360), shot_deg: v("shot_deg", 0, 360) };
+  if (wind.wind_ms && (wind.wind_from_deg === undefined || wind.shot_deg === undefined)) throw badRequest("missing_field", "Wind needs wind_from_deg and shot_deg too");
+  return c.json({ ...playsLike(yards, { ...wind, rise_m: v("rise_m", -200, 200), temp_c: v("temp_c", -30, 55), altitude_m: v("altitude_m", -450, 5000) }), note: "A rule of thumb for a full shot, not a measurement." });
+});
+
+/** A question in plain words, answered from the data here. Notes only with a key that's allowed them. */
+v1.post("/ask", async (c) => {
+  const b = await jsonBody(c, 20_000);
+  const me = c.var.actor;
+  return c.json(await ask(c.env, str(b, "question", { required: true, max: 500 })!, { before: b.before, notes: me.kind === "token" && me.notes }));
 });
 
 v1.get("/changes", async (c) => {

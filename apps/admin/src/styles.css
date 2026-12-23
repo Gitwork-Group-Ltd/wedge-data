@@ -254,6 +254,19 @@ table.card:not(.spec) tbody tr:nth-child(9) > * { border-block-end: 2px solid va
 table.card tfoot :is(th, td) { background: var(--green-50); color: var(--green-500); font: var(--weight-display) var(--text-h5)/1.4 var(--font-display); border: 0; }
 table.figures :is(td, thead th:not(:first-child)) { text-align: end; }
 table.figures tbody th { position: sticky; inset-inline-start: 0; background: var(--white); }
+table.weather :is(th, td) { white-space: nowrap; }
+
+/* Ask */
+.asked { display: grid; gap: var(--space-4); list-style: none; margin: 0; padding: 0; }
+.asked .panel { margin: 0; }
+.panel > .facts + .table-wrap { margin-block-start: var(--space-4); }
+.ask { display: grid; gap: var(--space-3); }
+.ask > * { margin: 0; }
+.answer { white-space: pre-line; overflow-wrap: anywhere; max-width: 70ch; }
+.ask textarea { width: 100%; field-sizing: content; min-height: 4.5rem; max-height: 16rem; }
+.tries { display: flex; flex-wrap: wrap; gap: var(--space-2); list-style: none; margin: 0; padding: 0; }
+.tries button { white-space: normal; text-align: start; }
+
 .cell-changed ins { text-decoration: none; background: var(--colour-fairway-light); color: var(--colour-deep-rough); padding: 0 var(--space-1); border-radius: var(--radius-sm); }
 .cell-changed del { color: var(--grey-500); }
 .cell-conflict { color: var(--red-600); font-size: var(--text-body-s); text-decoration: underline; }

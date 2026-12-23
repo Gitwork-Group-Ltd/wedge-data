@@ -1,5 +1,5 @@
 /**
- * The only code that makes requests to outside sites. GET only, public https hosts only,
+ * Requests to outside sites. GET only, public https hosts only,
  * spaced out per site, robots.txt respected for pages and feeds, size and time capped.
  */
 import type { Env } from "../env.js";
@@ -59,7 +59,7 @@ async function takeTurn(env: Env, db: SqlDb, host: string): Promise<boolean> {
   return changes > 0;
 }
 
-async function get(url: string, headers: Record<string, string>): Promise<Response | string> {
+export async function get(url: string, headers: Record<string, string>): Promise<Response | string> {
   try {
     return await fetch(url, { headers: { "user-agent": AGENT, ...headers }, redirect: "manual", signal: AbortSignal.timeout(8_000) });
   } catch (e) {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { courseHandicap, playingHandicap, playsLike, roundHalfUp, scoreRound, strokesPerHole } from "../src/index.js";
+import { airEffect, courseHandicap, playingHandicap, playsLike, roundHalfUp, scoreRound, strokesPerHole } from "../src/index.js";
 
 const tee = { par: 72, course_rating: 71.2, slope_rating: 128 };
 const card = Array.from({ length: 18 }, (_, i) => ({ number: i + 1, par: 4, stroke_index: i + 1 }));
@@ -52,6 +52,16 @@ describe("rounds", () => {
   it("keeps points but no net score when a hole was picked up", () => {
     const r = scoreRound(18, card, [null, ...new Array(17).fill(5)]);
     expect([r.points, r.net, r.gross, r.adjusted_gross]).toEqual([34, null, null, null]);
+  });
+});
+
+describe("warm and thin air", () => {
+  it("fits Titleist's altitude rule, and TrackMan's 1.3 to 1.7 yards for ten degrees Fahrenheit", () => {
+    expect(airEffect(20)).toBe(0);
+    expect(airEffect(20, 304.8)).toBeCloseTo(1.2, 1);
+    expect(airEffect(20, 1524)).toBeGreaterThan(5); expect(airEffect(20, 1524)).toBeLessThan(6);
+    const yards = (playsLike(250, { temp_c: 0 }).air_yards - playsLike(250, { temp_c: 100 / 1.8 }).air_yards) / 10;
+    expect(yards).toBeGreaterThan(1.3); expect(yards).toBeLessThan(1.7);
   });
 });
 

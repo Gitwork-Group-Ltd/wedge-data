@@ -45,3 +45,8 @@ export function isProduction(env: Env): boolean {
 
 /** SQL that keeps fictional rows out of a production answer. */
 export const fixtureFilter = (env: Env, alias: string) => (isProduction(env) ? `AND ${alias}.is_fixture = 0` : "");
+
+/** Marks a lookup the hub makes for someone already signed in, so it can use the Data API's own routes. Nothing from outside can carry a symbol. */
+const INSIDE = Symbol("inside");
+export const inside = (env: Env): Env => ({ ...env, ...{ [INSIDE]: true } });
+export const isInside = (env: Env) => INSIDE in env;

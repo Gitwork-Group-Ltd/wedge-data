@@ -61,3 +61,4 @@ So the hub:
 5. Do we read golfapi.io's terms correctly: stored, shown in our own products, never passed on? Can we correct our own data where it disagrees with theirs?
 6. Do the Wedge app's terms let us store and republish scorecards and course data that users send in?
 7. What must we do if a club asks us to remove its data?
+8. The Rules of Handicapping (rule 1.2) say only authorised bodies may use the World Handicap System, its name or its formula. `POST /v1/scoring` works out course handicaps. Can Wedge show that to golfers without permission from the USGA, The R&A or a national union?

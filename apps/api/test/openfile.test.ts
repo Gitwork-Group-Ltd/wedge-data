@@ -47,4 +47,30 @@ describe("open lists of venues", () => {
   });
 
   it("leaves names that aren't shouted alone", () => expect([tidy("Golf Club d'Essai"), tidy("GOLF D'ESSAI"), tidy("UGOLF")]).toEqual(["Golf Club d'Essai", "Golf d'Essai", "Ugolf"]));
+
+  it("finds the middle of a Utah course and joins the courses of one resort", () => {
+    const box = (x: number, y: number) => ({ type: "Polygon", coordinates: [[[x, y], [x + 0.02, y], [x + 0.02, y + 0.01], [x, y + 0.01], [x, y]]] });
+    const f = (NAME: string, Holes: number, x: number) => ({ properties: { NAME, City: "Testville", Holes, Par: 72 }, geometry: box(x, 1) });
+    const rows = openFile("utah", { features: [f("Fictional Peak - East Course", 18, 2), f("Fictional Peak - West Course", 9, 3), f("Made-up Mesa", 18, 4)] }, "2026-12-23").file.venues[0].rows;
+    expect(rows.map((r: any) => [r.values.name, r.values.holes_total, r.values.longitude, r.values.latitude])).toEqual([["Fictional Peak", 27, 2.01, 1.005], ["Made-up Mesa", 18, 4.01, 1.005]]);
+  });
+
+  it("leaves out what isn't a course in British Columbia and Mexico", () => {
+    const b = (SOURCE_DATA_ID: string, FACILITY_NAME: string) => ({ properties: { SOURCE_DATA_ID, FACILITY_NAME, LATITUDE: 1, LONGITUDE: 2, STREET_ADDRESS: "1 Nowhere Rd", LOCALITY: "Testville" } });
+    expect(openFile("bc", { features: [b("1", "Fictional Golf Course & Academy"), b("2", "Fictional Driving Range")] }, "2026-12-23").file.venues[0].rows.map((r: any) => r.id.value)).toEqual(["1"]);
+    const m = (clee: string, nom_estab: string, latitud: string, more = {}) => ({ clee, nom_estab, codigo_act: "713910", latitud, longitud: "2", nom_vial: "NINGUNO", localidad: "Testville   ", www: "WWW.FICTICIO.EXAMPLE", ...more });
+    const { file, left } = openFile("mexico", [m("a", "CLUB DE GOLF DEL FICTICIO S.A. DE C.V", "1"), m("b", "CLUB DE GOLF DEL FICTICIO", "1.001"), m("c", "TALLER DE CLUB DE GOLF", "1"), m("d", "CAMPO DE GOLF", "5"), m("e", "CLUB CAMPESTRE INVENTADO", "9", { www: "WWW.INVENTADO", nom_vial: "CALLE FALSA", numero_ext: "12" })], "2026-12-23");
+    expect(file.venues[0].rows.map((r: any) => r.values)).toEqual([
+      { name: "Club de Golf del Ficticio", country_code: "MX", latitude: 1, longitude: 2, locality: "Testville", website: "https://www.ficticio.example/" },
+      { name: "Club Campestre Inventado", country_code: "MX", latitude: 9, longitude: 2, address: "Calle Falsa 12", locality: "Testville" },
+    ]);
+    expect(Object.values(left)).toEqual([1, 1, 1]);
+  });
+
+  it("adds up holes in Victoria, and only for venues another list has", () => {
+    const v = { "Facility ID": "X1", "Facility Name": "Fictional Bay Golf Club", Latitude: "-37", Longitude: "145", "Sports Played": "Golf", "Field/Surface Type": "12 Hole Course - Public, 9 Hole Course - Public", "Street #": "", "Street Name": "Nowhere", "Street Type": "Road", "Suburb/Town": "TESTVILLE", Pcode: "0000" };
+    const { file } = openFile("victoria", [v, { ...v, "Facility ID": "X2", "Field/Surface Type": "Grass" }, { ...v, "Facility ID": "X3", Latitude: "-377" }], "2026-12-23");
+    expect(file.venues[0].rows.map((r: any) => [r.values.holes_total, r.only_known, r.values.locality])).toEqual([[21, true, "Testville"], [undefined, true, "Testville"]]);
+    expect(checkVenueRows(file.venues[0].rows)).toHaveLength(2);
+  });
 });
