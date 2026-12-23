@@ -2,72 +2,68 @@ import { useRef, useState } from "react";
 import { Conditions } from "./Conditions.js";
 import { fv, roleAtLeast, type CourseSnapshot, type VenueSnapshot } from "@hub/schema";
 import { api, useLoad, type ApiError, type CourseDetail, type Licensed, type Me, type OsmCourse, type Place, type Picture, type Places, type Richness } from "../api.js";
+import { Choose, Table, useKept, type Column, type Sort } from "../Table.js";
 import { countryName, Dialog, Empty, ErrorBox, fmtDate, fmtTime, fmtValue, Initials, Loaded, plural, Score, Search, Tag, Title, useSettled, WedgeMark } from "../ui.js";
 import { CourseMap } from "./CourseMap.js";
 import { Scorecard } from "./Scorecard.js";
 
-const where = (p: Place) => [p.locality, p.region, p.country_code && countryName(p.country_code)].filter(Boolean).join(", ");
+interface Filters { q: string; country: string; band: string; kind: string; sort: string; page: number }
+const NONE: Filters = { q: "", country: "", band: "", kind: "", sort: "", page: 1 };
+/** Each heading's two orders, as the server names them. */
+const ORDER: Record<string, [up: string, down: string]> = { yards: ["short", "long"], full: ["empty", "full"] };
 
 export function Courses() {
-  const [text, setText] = useState("");
-  const [country, setCountry] = useState("");
-  const [band, setBand] = useState("");
-  const [page, setPage] = useState(1);
-  const q = useSettled(text);
-  const load = useLoad<Places>(`/places?q=${encodeURIComponent(q)}&country=${country}&band=${band}&page=${page}`);
+  const [f, setF] = useKept<Filters>("courses:filters", NONE);
+  const set = (part: Partial<Filters>) => setF({ ...f, page: 1, ...part });
+  const q = useSettled(f.q);
+  const load = useLoad<Places>(`/places?q=${encodeURIComponent(q)}&country=${f.country}&band=${f.band}&kind=${f.kind}&sort=${f.sort}&page=${f.page}`);
   // Keep the last list on screen while the next one loads, so typing doesn't make the page jump.
   const last = useRef<Places | null>(null);
   if (load.data) last.current = load.data;
   const d = load.data ?? last.current;
   const pages = d ? Math.ceil(d.total / 50) : 1;
   const nothing = d && d.total === 0;
-  const found = !d ? "Loading…" : nothing ? "" : d.suggested ? `No exact match for “${q}”. Did you mean:` : q || country || band ? `${plural(d.total, "venue")} found` : plural(d.total, "venue");
+  const on = !!(q || f.country || f.band || f.kind);
+  const byLength = f.sort === "long" || f.sort === "short";
+  const found = !d ? "Loading…" : nothing ? "" : d.suggested ? `No exact match for “${q}”. Did you mean:` : `${plural(d.total, byLength ? "venue with a full scorecard" : "venue", byLength ? "venues with a full scorecard" : "venues")}${on ? " found" : ""}`;
+  const heading = Object.entries(ORDER).find(([, o]) => o.includes(f.sort));
+  const sort: Sort = heading ? { key: heading[0], dir: heading[1][0] === f.sort ? "ascending" : "descending" } : { key: "name", dir: "ascending" };
+  const to = (p: Place) => { const live = p.courses.find((c) => c.version); return p.version || p.licensed ? `#/venues/${p.id}` : live ? `#/courses/${live.id}` : null; };
+  const cols: Column<Place>[] = [
+    { key: "name", label: "Venue", far: true, show: (p) => { const name = p.name ?? "Unnamed venue", href = to(p); return <>{href ? <a href={href}>{name}</a> : name}{p.licensed && <span className="muted small">golfapi.io only</span>}</>; } },
+    { key: "town", label: "Town", show: (p) => p.locality ?? p.region },
+    { key: "country", label: "Country", show: (p) => p.country_code && countryName(p.country_code) },
+    { key: "courses", label: "Courses", show: (p) => p.courses.length || null, end: true },
+    { key: "holes", label: "Holes", show: (p) => p.holes ?? p.courses[0]?.holes_count, end: true },
+    { key: "par", label: "Par", show: (p) => p.par ?? p.courses[0]?.par_total, end: true },
+    { key: "yards", label: "Yards", far: true, show: (p) => p.yards?.toLocaleString("en-GB"), end: true },
+    { key: "full", label: "Complete", far: true, show: (p) => <>{p.own && <WedgeMark />}<Score score={p.score} band={p.band} /></>, end: true },
+  ];
   return (
     <>
       <Title sub="Every golf venue the hub knows about, with its courses.">Courses</Title>
       <section className="panel">
-        <Search label="Find a venue or course" hint="Any part of the name, course or town, in any order. Small spelling mistakes are fine." value={text} onChange={(v) => { setText(v); setBand(""); setPage(1); }} found={found}>
-          {d && d.countries.length > 1 && (
-            <label className="finder-side">Country
-              <select value={country} onChange={(e) => { setCountry(e.target.value); setPage(1); }}>
-                <option value="">All countries</option>
-                {d.countries.map((c) => <option key={c.code} value={c.code}>{countryName(c.code)} ({c.n.toLocaleString("en-GB")})</option>)}
-              </select>
-            </label>
-          )}
-          <label className="finder-side">How complete
-            <select value={band} onChange={(e) => { setBand(e.target.value); setText(""); setPage(1); }}>
-              <option value="">Any</option><option value="green">Green, 75% and over</option><option value="amber">Amber, 40% to 74%</option><option value="red">Red, under 40%</option>
-            </select>
-          </label>
+        <Search label="Find a venue or course" hint="Any part of the name, course or town, in any order. Small spelling mistakes are fine." value={f.q} onChange={(v) => set({ q: v })} found={found}>
+          <Choose label="Country" any="All countries" value={f.country} onChange={(country) => set({ country })} options={(d?.countries ?? []).map((c) => [c.code, `${countryName(c.code)} (${c.n.toLocaleString("en-GB")})`])} />
+          <Choose label="What it is" any="Anything" value={f.kind} onChange={(kind) => set({ kind })} options={[["course", "Golf courses"], ["range", "Driving ranges"], ["indoor", "Indoor golf"], ["mini_golf", "Mini golf"], ["shop_or_lessons", "Shops and lessons"], ["other", "Not places to play"], ["unsure", "AI isn't sure"]]} />
+          <Choose label="How complete" any="Any" value={f.band} onChange={(band) => set({ band })} options={[["green", "Green, 75% and over"], ["amber", "Amber, 40% to 74%"], ["red", "Red, under 40%"]]} />
         </Search>
-        <p className="muted key">The percentage is how much of each course Wedge has from free sources or its own data. <WedgeMark /> means nothing on it needs golfapi.io.</p>
+        <div className="bar-row">
+          <p className="muted">Yards are the longest course from its longest tees, on golfapi.io's card. Complete is how much Wedge has by itself. <WedgeMark /> means nothing on it needs golfapi.io.{f.kind && " The AI is still sorting, so this list grows."}</p>
+          {(on || f.sort) && <button onClick={() => setF(NONE)}>Clear filters</button>}
+        </div>
         {load.error ? <ErrorBox error={load.error} retry={load.reload} /> : !d ? null : nothing
-          ? (q || country || band
-            ? <Empty title="No matches">Try fewer words, or just the town.{country && " You're only looking in one country."}</Empty>
+          ? (on || f.sort
+            ? <Empty title="No matches">Take a filter off, try fewer words, or just the town.</Empty>
             : <Empty title="No venues yet"><a href="#/sources">Upload a file of venues</a>, then check and publish it.</Empty>)
           : (
             <>
-              <ul className="rows">
-                {d.places.map((p) => {
-                  const body = (
-                    <>
-                      <Initials name={p.name ?? "Venue"} />
-                      <span className="row-title">{p.name ?? "Unnamed venue"}</span>
-                      <span className="row-meta">{[where(p), p.courses.length ? `${p.courses.slice(0, 3).map((x) => x.name ?? "Unnamed course").join(", ")}${p.courses.length > 3 ? ` and ${p.courses.length - 3} more` : ""}` : "No courses yet"].filter(Boolean).join(". ")}</span>
-                      <span className="row-end">{p.own && <WedgeMark />}<Score score={p.score} band={p.band} /></span>
-                      {!p.version && !p.courses.some((c) => c.version) && <Tag>{p.licensed ? "Provider only" : "Not published"}</Tag>}
-                    </>
-                  );
-                  const only = p.version || p.licensed ? `#/venues/${p.id}` : p.courses.find((c) => c.version) ? `#/courses/${p.courses.find((c) => c.version)!.id}` : null;
-                  return <li key={p.id}>{only ? <a href={only}>{body}</a> : <div>{body}</div>}</li>;
-                })}
-              </ul>
+              <Table caption="Venues" cols={cols} rows={d.places} id={(p) => p.id} sort={sort} onSort={(s) => set({ sort: s.key === "name" ? "" : sort.key === s.key ? ORDER[s.key]![s.dir === "ascending" ? 0 : 1] : ORDER[s.key]![1] })} />
               {pages > 1 && (
                 <nav className="pager" aria-label="Pages">
-                  <button disabled={page === 1} onClick={() => { setPage(page - 1); scrollTo(0, 0); }}>Previous</button>
+                  <button disabled={f.page === 1} onClick={() => { set({ page: f.page - 1 }); scrollTo(0, 0); }}>Previous</button>
                   <span>Page {d.page} of {pages.toLocaleString("en-GB")}</span>
-                  <button disabled={page >= pages} onClick={() => { setPage(page + 1); scrollTo(0, 0); }}>Next</button>
+                  <button disabled={f.page >= pages} onClick={() => { set({ page: f.page + 1 }); scrollTo(0, 0); }}>Next</button>
                 </nav>
               )}
             </>

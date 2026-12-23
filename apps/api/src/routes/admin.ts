@@ -21,6 +21,7 @@ import { checkUrl, secretFor } from "../services/fetcher.js";
 import { assertIntegrationAllowed, collect, testConnection } from "../services/integrations.js";
 import { assertSourceUsable } from "../services/guard.js";
 import { checkProposal } from "../services/check.js";
+import { listClubs } from "../services/clubs.js";
 import { acceptAdvice, keptBack, PUBLISHABLE, waiting } from "../services/triage.js";
 import { coverage } from "../services/coverage.js";
 import { linkProvider } from "../services/link.js";
@@ -38,7 +39,7 @@ import { ask } from "../services/ask.js";
 import { conditionsAt } from "../services/conditions.js";
 import { decideClaim, headSnapshot, proposalDetail, rejectProposal, submitProposal, type ClaimInput } from "../services/proposals.js";
 import { publishProposal, rollback, type WarningAck } from "../services/publish.js";
-import { licensedCourse, licensedTotals, licensedVenue, osmTotals, osmVenue, searchBand, searchEverything } from "../services/layered.js";
+import { licensedCourse, licensedTotals, licensedVenue, osmTotals, osmVenue, browse, searchEverything } from "../services/layered.js";
 
 export const admin = new Hono<AppBindings>();
 
@@ -490,8 +491,9 @@ admin.post("/proposals/:id/reject", requireUser("reviewer"), async (c) => {
 // ---------------------------------------------------------------- courses and venues
 /** Venues and their courses in one list. Every word has to match somewhere; if nothing does, near misses are offered. */
 admin.get("/places", requireUser("viewer"), async (c) => {
-  const o = { country: c.req.query("country") ?? "", page: Number(c.req.query("page") ?? 1) || 1 }, band = c.req.query("band") ?? "";
-  const found = band === "green" || band === "amber" || band === "red" ? await searchBand(c.env, { ...o, band }) : await searchEverything(c.env, { q: c.req.query("q") ?? "", ...o });
+  const ask = (k: string) => c.req.query(k) ?? "";
+  const o = { q: ask("q"), country: ask("country"), page: Number(ask("page") || 1) || 1 }, more = { band: ask("band"), kind: ask("kind"), sort: ask("sort") };
+  const found = more.band || more.kind || more.sort ? await browse(c.env, { ...o, ...more }) : await searchEverything(c.env, o);
   const rich = await richnessOf(c.env, found.places.map((p) => p.id));
   return c.json({ ...found, places: found.places.map((p) => { const r = rich.get(p.id)!; return { ...p, score: r.score, band: r.band, own: r.own }; }) });
 });
@@ -522,19 +524,7 @@ admin.post("/requests/:id/decide", requireUser("reviewer"), async (c) => {
   return c.json({ ok: true });
 });
 
-admin.get("/equipment", requireUser("viewer"), async (c) => {
-  const words = normaliseName(c.req.query("q") ?? "").split(" ").filter(Boolean).slice(0, 8);
-  // Unpublished models are found by their identity key, because their values aren't approved yet.
-  const rows = await new D1Adapter(c.env.CORE_DB).all(
-    `SELECT m.id, m.brand, m.name, m.category, m.model_year, m.status, m.natural_key, p.version, p.published_at,
-       json_array_length(p.snapshot_json, '$.variants') AS variants,
-       EXISTS (SELECT 1 FROM proposals p WHERE p.root_type = 'equipment' AND p.root_id = m.id AND p.state = 'needs_review' AND ${PUBLISHABLE}) AS waiting
-     FROM equipment_models m LEFT JOIN published_heads h ON h.root_type = 'equipment' AND h.root_id = m.id LEFT JOIN publications p ON p.id = h.publication_id
-     WHERE 1 = 1 ${words.map(() => "AND (m.normalised_name LIKE ? OR m.natural_key LIKE ?)").join(" ")} ORDER BY m.natural_key LIMIT 200`,
-    words.flatMap((w) => [`%${w}%`, `%${w}%`]),
-  );
-  return c.json({ equipment: rows });
-});
+admin.get("/equipment", requireUser("viewer"), async (c) => c.json(await listClubs(new D1Adapter(c.env.CORE_DB), c.req.query("q") ?? "")));
 
 const ROOTS: Record<string, RootType> = { courses: "course", venues: "venue", equipment: "equipment" };
 

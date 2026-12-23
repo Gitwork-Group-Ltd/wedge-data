@@ -46,7 +46,8 @@ describe("review sorts itself", () => {
   it("lets people who sign in see a club that can't be published, and nobody else", async () => {
     const list = (await h.json("/admin/api/equipment", { as: VIEWER })).body.equipment;
     const m = list.find((e: any) => e.natural_key.endsWith("private"));
-    expect(m).toMatchObject({ version: null, waiting: 0 });
+    expect(m).toMatchObject({ version: null, waiting: 0, brand: "Fictional Forge", name: "Private", category: "driver", variants: 1 });
+    expect((await h.json("/admin/api/equipment?q=private", { as: VIEWER })).body.clubs).toEqual([{ model_id: m.id, key: "9", values: { loft_deg: 9 } }]);
     const d = (await h.json(`/admin/api/equipment/${m.id}`, { as: VIEWER })).body;
     expect(d).toMatchObject({ current: null, kept: { source: "Closed maker", can_publish: false } });
     expect(d.kept.snapshot.variants[0].fields.loft_deg.value).toBe(9);

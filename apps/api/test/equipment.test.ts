@@ -68,7 +68,9 @@ describe("equipment through review", () => {
     expect((await run()).stdout).toMatch(/sent for review/);
     expect((await run()).stdout).toMatch(/already sent/);
     const list = (await h.json("/admin/api/equipment?q=testmaker driver", { as: VIEWER })).body.equipment;
-    expect(list).toMatchObject([{ status: "proposed", brand: null, version: null }]); // no unapproved values on the model
+    expect(list).toMatchObject([{ status: "proposed", brand: "Fictional Forge", category: "driver", variants: 2, version: null }]);
+    // People who sign in see what's waiting, but no unapproved value is written to the model itself.
+    expect(await h.db.first("SELECT brand, name FROM equipment_models WHERE id = ?", [list[0].id])).toEqual({ brand: null, name: null });
     expect((await h.json("/v1/equipment", { token: h.tokens.read_api })).body.data).toEqual([]);
   });
 
@@ -95,6 +97,7 @@ describe("equipment through review", () => {
     expect((await h.json("/v1/equipment?category=putter", read)).body.data).toEqual([]);
     expect((await h.json("/v1/equipment?category=nonsense", read)).status).toBe(400);
     expect((await h.json("/admin/api/equipment", { as: VIEWER })).body.equipment.find((m: any) => m.id === modelId)).toMatchObject({ variants: 2, version: 1 });
+    expect((await h.json("/admin/api/equipment", { as: VIEWER })).body.clubs.filter((c: any) => c.model_id === modelId).map((c: any) => typeof c.values.loft_deg)).toEqual(["number", "number"]);
   });
 
   it("a second import finds the same model, asks about odd lofts, and rollback restores the old value", async () => {

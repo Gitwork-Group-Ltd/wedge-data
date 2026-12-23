@@ -109,6 +109,7 @@ export interface CardDetail {
   osm: OsmCourse[];
 }
 export interface Place {
+  yards: number | null; par: number | null; holes: number | null;
   cards: number; greens: number; licensed: boolean; score: number; band: "green" | "amber" | "red"; own: boolean;
   id: string; name: string | null; country_code: string | null; region: string | null; locality: string | null; status: string; version: number | null;
   courses: { id: string; name: string | null; holes_count: number | null; par_total: number | null; version: number | null }[];
@@ -121,7 +122,8 @@ export interface ImportBatch {
   venues: number; published: number; linked: number; changed: number; held: number; created_at: string; created_by: string; decided_by: string | null; decided_at: string | null; note: string | null;
 }
 export interface CourseSummary { id: string; name: string | null; status: string; holes_count: number | null; par_total: number | null; venue_name: string | null; country_code: string | null; version: number | null; published_at: string | null }
-export interface EquipmentSummary { id: string; brand: string | null; name: string | null; category: string | null; model_year: number | null; status: string; natural_key: string; variants: number | null; version: number | null; published_at: string | null; waiting: 0 | 1 }
+export interface EquipmentSummary { id: string; brand: string | null; name: string | null; category: string | null; model_year: number | null; status: string; natural_key: string; family: string | null; variants: number | null; version: number | null; published_at: string | null; waiting: 0 | 1 }
+export interface ClubRow { model_id: string; key: string; values: Record<string, string | number | null> }
 export interface CourseDetail {
   /** Only for equipment that isn't live: what we hold, for people who sign in. */
   kept?: { snapshot: Snapshot; proposal_id: string; source: string; can_publish: boolean } | null;

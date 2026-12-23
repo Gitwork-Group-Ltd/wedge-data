@@ -1,41 +1,102 @@
-import { useState } from "react";
 import { fv, type EquipmentSnapshot } from "@hub/schema";
-import { useLoad, type CourseDetail, type EquipmentSummary, type Me } from "../api.js";
-import { Empty, fmtDate, fmtValue, Initials, Loaded, plural, Search, Tag, Title, useSettled } from "../ui.js";
+import { useLoad, type ClubRow, type CourseDetail, type EquipmentSummary, type Me } from "../api.js";
+import { Choose, sorted, Table, tally, useKept, type Column, type Sort } from "../Table.js";
+import { Empty, fmtDate, fmtValue, Loaded, plural, Search, Tag, Title } from "../ui.js";
 import { History } from "./Courses.js";
 import { CATEGORY, SpecTable } from "./SpecTable.js";
 
-/** An unpublished model has no approved name yet, so show its identity key in words. */
+/** A model nobody has named yet shows its identity key in words. */
 const fromKey = (key: string) => { const [brand, , , name] = key.split(":"); return `${brand} ${name}`.replace(/-/g, " ").replace(/\b[a-z]/g, (c) => c.toUpperCase()); };
+const HAND: Record<string, string> = { right: "Right", left: "Left", both: "Both" };
+const num = (c: ClubRow, f: string) => { const v = c.values[f]; return typeof v === "number" ? v : null; };
+const range = (all: (number | null)[], unit: string) => { const n = all.filter((x): x is number => x !== null); if (!n.length) return null; const lo = Math.min(...n), hi = Math.max(...n); return lo === hi ? `${lo}${unit}` : `${lo}${unit === "°" ? unit : ""} to ${hi}${unit}`; };
+const least = (all: (number | null)[]) => { const n = all.filter((x): x is number => x !== null); return n.length ? Math.min(...n) : null; };
+/** The club as people say it: "7 iron", "PW", "2 hybrid". With only a loft to go on, it's the kind of club. */
+const clubName = (c: ClubRow, category: string | null) => { const said = String(c.values.club ?? "").replace(/^#/, ""); return /^\d$/.test(said) && category === "irons" ? `${said} iron` : said || (category && CATEGORY[category]) || c.key; };
+
+interface Filters { q: string; brand: string; type: string; family: string; club: string; hand: string }
+const NONE: Filters = { q: "", brand: "", type: "", family: "", club: "", hand: "" };
+type Model = EquipmentSummary & { clubs: ClubRow[]; title: string };
+type Line = { c: ClubRow; m: Model; club: string };
 
 export function EquipmentList() {
-  const [text, setText] = useState("");
-  const q = useSettled(text);
-  const load = useLoad<{ equipment: EquipmentSummary[] }>(`/equipment?q=${encodeURIComponent(q)}`);
+  const load = useLoad<{ equipment: EquipmentSummary[]; clubs: ClubRow[] }>("/equipment");
+  const [f, setF] = useKept<Filters>("equipment:filters", NONE);
+  const [view, setView] = useKept<"models" | "clubs">("equipment:view", "models");
+  const [bySort, setSort] = useKept<Record<string, Sort>>("equipment:sort", {});
+  const set = (k: keyof Filters) => (v: string) => setF({ ...f, [k]: v });
+  const sort = bySort[view] ?? null;
+
+  const link = (m: Model, body: string) => <a href={`#/equipment/${m.id}`}>{body}</a>;
+  const status = (m: Model) => (m.version ? <Tag tone="good">Live</Tag> : m.waiting ? <Tag tone="warn">In Review</Tag> : <Tag>Wedge only</Tag>);
+  const models: Column<Model>[] = [
+    { key: "model", label: "Model", show: (m) => link(m, m.title), by: (m) => m.title },
+    { key: "brand", label: "Brand", show: (m) => m.brand, by: (m) => m.brand },
+    { key: "type", label: "Type", show: (m) => m.category && (CATEGORY[m.category] ?? m.category), by: (m) => m.category && (CATEGORY[m.category] ?? m.category) },
+    { key: "family", label: "Range", show: (m) => m.family, by: (m) => m.family },
+    { key: "year", label: "Year", show: (m) => m.model_year, by: (m) => m.model_year, end: true },
+    { key: "clubs", label: "Clubs", show: (m) => m.clubs.length || null, by: (m) => m.clubs.length || null, end: true },
+    { key: "loft", label: "Loft", show: (m) => range(m.clubs.map((c) => num(c, "loft_deg")), "°"), by: (m) => least(m.clubs.map((c) => num(c, "loft_deg"))), end: true },
+    { key: "length", label: "Length", show: (m) => range(m.clubs.map((c) => num(c, "length_in")), " in"), by: (m) => least(m.clubs.map((c) => num(c, "length_in"))), end: true },
+    { key: "status", label: "Status", show: status, by: (m) => (m.version ? 0 : m.waiting ? 1 : 2) },
+  ];
+  const spec = (key: string, label: string, unit: string): Column<Line> => ({ key, label, show: (l) => { const v = num(l.c, key); return v === null ? null : `${v}${unit}`; }, by: (l) => num(l.c, key), end: true });
+  const lines: Column<Line>[] = [
+    { key: "club", label: "Club", show: (l) => link(l.m, l.club), by: (l) => l.club },
+    { key: "brand", label: "Brand", show: (l) => l.m.brand, by: (l) => l.m.brand },
+    { key: "model", label: "Model", show: (l) => l.m.title, by: (l) => l.m.title },
+    spec("loft_deg", "Loft", "°"), spec("length_in", "Length", " in"), spec("lie_deg", "Lie", "°"), spec("bounce_deg", "Bounce", "°"), spec("offset_mm", "Offset", " mm"), spec("head_volume_cc", "Head", " cc"),
+    { key: "hand", label: "Hand", show: (l) => HAND[String(l.c.values.handedness)] ?? null, by: (l) => HAND[String(l.c.values.handedness)] ?? null },
+  ];
+
   return (
     <>
       <Title sub="Clubs from the makers. Venues live under Courses.">Equipment</Title>
       <section className="panel">
-      <Search label="Find a club" hint="Any part of the brand or model, in any order." value={text} onChange={setText} found={!load.data ? "Loading…" : !load.data.equipment.length ? "" : q ? `${plural(load.data.equipment.length, "model")} found` : plural(load.data.equipment.length, "model")} />
-      <Loaded load={load}>
-        {({ equipment }) => equipment.length === 0
-          ? <Empty title={q ? "No matches" : "No equipment yet"}>{q ? "Try part of the name." : "Models appear once a proposal is submitted."}</Empty>
-          : (
-            <ul className="rows">
-              {equipment.map((m) => {
-                const body = (
-                  <>
-                    <Initials name={m.brand ?? fromKey(m.natural_key)} />
-                    <span className="row-title">{m.name ? `${m.brand} ${m.name}` : fromKey(m.natural_key)}</span>
-                    <span className="row-meta">{[m.category && (CATEGORY[m.category] ?? m.category), m.model_year, m.variants ? `${m.variants} ${m.variants === 1 ? "option" : "options"}` : null].filter(Boolean).join(", ")}</span>
-                    {m.version ? <Tag tone="good">Version {m.version}</Tag> : m.waiting ? <Tag tone="warn">In Review</Tag> : <Tag>Wedge only</Tag>}
-                  </>
-                );
-                return <li key={m.id}><a href={`#/equipment/${m.id}`}>{body}</a></li>;
-              })}
-            </ul>
-          )}
-      </Loaded>
+        <Loaded load={load}>{(d) => {
+          const held = new Map<string, ClubRow[]>();
+          for (const c of d.clubs) held.set(c.model_id, [...(held.get(c.model_id) ?? []), c]);
+          const all: Model[] = d.equipment.map((m) => ({ ...m, clubs: held.get(m.id) ?? [], title: m.name ?? fromKey(m.natural_key) }));
+          if (!all.length) return <Empty title="No equipment yet">Models appear once a maker's data comes in.</Empty>;
+          const words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
+          const text = (m: Model) => `${m.brand} ${m.title} ${m.category && CATEGORY[m.category]} ${m.family ?? ""}`.toLowerCase();
+          // Each list of choices is counted with the other filters on, so a choice never leads to nothing.
+          const fits = (m: Model, skip?: keyof Filters) => (skip === "brand" || !f.brand || m.brand === f.brand) && (skip === "type" || !f.type || m.category === f.type) && (skip === "family" || !f.family || m.family === f.family) && words.every((w) => text(m).includes(w));
+          const hands = (c: ClubRow) => !f.hand || c.values.handedness === f.hand || c.values.handedness === "both";
+          const mine = all.filter((m) => fits(m) && (!f.hand || m.clubs.some(hands)));
+          const every: Line[] = mine.flatMap((m) => m.clubs.filter(hands).map((c) => ({ c, m, club: clubName(c, m.category) })));
+          const shown = every.filter((l) => !f.club || l.club === f.club);
+          const count = view === "models" ? mine.length : shown.length;
+          const brands = tally(all.filter((m) => fits(m, "brand")), (m) => m.brand);
+          const pairs = (t: [string, number][], name = (k: string) => k): [string, string][] => t.map(([k, n]) => [k, `${name(k)} (${n})`]);
+          const on = Object.values(f).some(Boolean);
+          const mCols = models.filter((c) => c.key === "model" || c.key === "status" || all.some((m) => c.by!(m) !== null && c.by!(m) !== undefined));
+          const lCols = lines.filter((c) => c.key === "club" || shown.some((l) => c.by!(l) !== null));
+          return (
+            <>
+              <div className="seg seg-gap" role="group" aria-label="Brand">
+                <button aria-pressed={!f.brand} onClick={() => set("brand")("")}>All brands</button>
+                {brands.map(([b, n]) => <button key={b} aria-pressed={f.brand === b} onClick={() => set("brand")(f.brand === b ? "" : b)}>{b} {n}</button>)}
+              </div>
+              <Search label="Find a club" hint="Any part of the brand, model or type, in any order." value={f.q} onChange={set("q")} found={count ? plural(count, view === "models" ? "model" : "club") : ""}>
+                <Choose label="Type" any="All types" value={f.type} onChange={set("type")} options={pairs(tally(all.filter((m) => fits(m, "type")), (m) => m.category), (k) => CATEGORY[k] ?? k)} />
+                <Choose label="Range" any="All ranges" value={f.family} onChange={set("family")} options={pairs(tally(all.filter((m) => fits(m, "family")), (m) => m.family))} />
+                {view === "clubs" && <Choose label="Club" any="Every club" value={f.club} onChange={set("club")} options={pairs(tally(every, (l) => l.club))} />}
+                <Choose label="Hand" any="Either hand" value={f.hand} onChange={set("hand")} options={[["right", "Right-handed"], ["left", "Left-handed"]]} />
+              </Search>
+              <div className="bar-row">
+                <div className="seg" role="group" aria-label="Show">
+                  <button aria-pressed={view === "models"} onClick={() => { setView("models"); if (f.club) set("club")(""); }}>Models</button>
+                  <button aria-pressed={view === "clubs"} onClick={() => setView("clubs")}>Every club</button>
+                </div>
+                {on && <button onClick={() => setF(NONE)}>Clear filters</button>}
+              </div>
+              {!count ? <Empty title="No matches">Take a filter off, or try part of the name.</Empty>
+                : view === "models" ? <Table caption="Models" cols={mCols} rows={sorted(mine, mCols, sort)} id={(m) => m.id} sort={sort} onSort={(s) => setSort({ ...bySort, models: s })} />
+                : <Table caption="Every club" cols={lCols} rows={sorted(shown, lCols, sort)} id={(l) => l.c.model_id + l.c.key} sort={sort} onSort={(s) => setSort({ ...bySort, clubs: s })} />}
+            </>
+          );
+        }}</Loaded>
       </section>
     </>
   );

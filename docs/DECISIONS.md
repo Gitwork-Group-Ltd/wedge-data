@@ -105,3 +105,8 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - Nobody should have to sort anything (Dan, 23 December 2026). With autopilot on, the AI settles disagreements and replaces live values where it's sure, up to 100 a day, and what it isn't sure of is left as it is without asking. This replaces the earlier rule that autopilot never chooses between two answers. Every decision is recorded with its reason and can be rolled back.
 - Three things stay out of its reach: agreeing to a source's terms, publishing without the right to, and renaming or moving a live venue. A new venue within about two kilometres of a live one is also left, because it may be the same place. An AI agent's key still can't approve or publish: only the hub's own switch can.
 - The AI is never told what golfapi.io's card says. A scorecard that differs from it is left alone.
+- Courses and Equipment are tables you can sort by their headings and filter. Equipment also lists every single club, so the 7 irons from each maker sit side by side. Filters are remembered while the tab is open.
+- We don't hold how far a club hits the ball. Makers publish loft and length, not carry, so the hub shows those and never estimates.
+- Yards on the Courses list is the longest course from its longest tees, on golfapi.io's card. It's shown only to people who sign in, like the rest of that data, and isn't in `/v1`.
+- The AI puts equipment models into ranges from their names. A range is kept only if its words are in the model's name, and it isn't published.
+- The AI sums up three notes a run instead of one. On its first evening it used about 600 of its 9,000 daily neurons, so the timer was the limit, not the allowance.

@@ -61,20 +61,60 @@ async function totals(env: Env, db: D1Database | undefined, table: "lic_totals" 
 export const licensedTotals = (env: Env) => totals(env, env.LICENSED_DB, "lic_totals");
 export const osmTotals = (env: Env) => totals(env, env.OSM_DB, "osm_totals");
 
-export interface LayeredPlace extends PlaceRow { cards: number; greens: number; licensed: boolean }
+export interface LayeredPlace extends PlaceRow { cards: number; greens: number; licensed: boolean; /** Of the longest course, from its longest tees. */ yards: number | null; par: number | null; holes: number | null }
 
-/** The venues in one band of completeness. Ours only, since the band is about how far our own data has got. */
-export async function searchBand(env: Env, o: { band: Band; country: string; page: number }) {
+interface Fact { wedge_id: string; id: string; name: string | null; holes_count: number | null; par_total: number | null; has_card: number; greens: number; yards: number | null }
+const factsFor = (db: D1Adapter, ids: string[]) => db.all<Fact>(
+  "SELECT k.wedge_id, c.id, c.name, c.holes_count, c.par_total, c.has_card, c.greens, c.yards FROM lic_clubs k JOIN lic_courses c ON c.club_id = k.id WHERE k.wedge_id IN (SELECT value FROM json_each(?))", [JSON.stringify(ids)]);
+function dress(p: PlaceRow, licensed: boolean, f: Fact[]): LayeredPlace {
+  const long = f.filter((x) => x.yards).sort((a, b) => b.yards! - a.yards!)[0];
+  return {
+    ...p, licensed, courses: p.courses.length ? p.courses : f.map((x) => ({ id: x.id, name: x.name, holes_count: x.holes_count, par_total: x.par_total, version: null })),
+    cards: f.filter((x) => x.has_card).length, greens: f.filter((x) => x.greens > 0).length, yards: long?.yards ?? null, par: long?.par_total ?? null, holes: long?.holes_count ?? null,
+  };
+}
+const KIND = /^(course|range|indoor|mini_golf|shop_or_lessons|other|unsure)$/;
+type Count = { code: string; n: number };
+/** Ours and the clubs only the provider has, added up. */
+function together(ours: Count[], known: Record<string, number>): Count[] {
+  const count = new Map(ours.map((c) => [c.code, c.n]));
+  for (const [k, n] of Object.entries(known)) if (k.startsWith("country:")) count.set(k.slice(8), (count.get(k.slice(8)) ?? 0) + n);
+  return [...count].map(([code, n]) => ({ code, n })).sort((a, b) => b.n - a.n);
+}
+
+/** Sorted or narrowed by something other than the name. Length comes from the provider's cards, so it covers only venues with one. */
+export async function browse(env: Env, o: { q: string; country: string; band: string; kind: string; sort: string; page: number }) {
   const db = new D1Adapter(env.CORE_DB), page = Math.min(Math.max(Math.trunc(o.page) || 1, 1), 2000), country = /^[A-Za-z]{2}$/.test(o.country) ? o.country.toUpperCase() : "";
-  const [{ ids, total }, countries] = await Promise.all([inBand(env, { band: o.band, country, page, size: PAGE }), db.all<{ code: string; n: number }>("SELECT country_code AS code, COUNT(*) AS n FROM venues WHERE country_code IS NOT NULL GROUP BY country_code ORDER BY n DESC")]);
-  const rows = await placesById(db, ids);
-  return { places: rows.map((p) => ({ ...p, cards: 0, greens: 0, licensed: false })), total, page, countries, suggested: false };
+  const pick = { band: (["green", "amber", "red"].includes(o.band) ? o.band : "") as Band | "", kind: KIND.test(o.kind) ? o.kind : "", words: normaliseName(o.q).split(" ").filter(Boolean).slice(0, 8), country };
+  const lic = env.LICENSED_DB && (await allowed(env, "provider_reference")) ? new D1Adapter(env.LICENSED_DB) : null;
+  let ids: string[], total: number;
+  if ((o.sort === "long" || o.sort === "short") && lic) {
+    const only = pick.band || pick.kind ? JSON.stringify((await inBand(env, { ...pick, words: [], page: 1, size: 100_000 })).ids) : null;
+    const rows = await lic.all<{ id: string; n: number }>(
+      `SELECT k.wedge_id AS id, MAX(c.yards) AS y, COUNT(*) OVER () AS n FROM lic_courses c JOIN lic_clubs k ON k.id = c.club_id WHERE c.yards IS NOT NULL AND c.holes_count >= 18 AND (?1 = '' OR k.country_code = ?1)
+         AND (?2 IS NULL OR k.wedge_id IN (SELECT value FROM json_each(?2)))${pick.words.map((_, i) => ` AND (k.norm LIKE ?${i + 5} OR lower(k.locality) LIKE ?${i + 5})`).join("")}
+       GROUP BY k.wedge_id ORDER BY y ${o.sort === "long" ? "DESC" : ""}, k.wedge_id LIMIT ?3 OFFSET ?4`, [country, only, PAGE, (page - 1) * PAGE, ...pick.words.map((w) => `%${w}%`)]);
+    ids = rows.map((r) => r.id); total = rows[0]?.n ?? 0;
+  } else ({ ids, total } = await inBand(env, { ...pick, up: o.sort === "empty", page, size: PAGE }));
+  const [ours, facts, clubs, codes, known] = await Promise.all([
+    placesById(db, ids), lic ? factsFor(lic, ids) : [],
+    lic ? lic.all<{ wedge_id: string; name: string; country_code: string | null; region: string | null; locality: string | null }>("SELECT wedge_id, name, country_code, region, locality FROM lic_clubs WHERE linked = 0 AND wedge_id IN (SELECT value FROM json_each(?))", [JSON.stringify(ids)]) : [],
+    db.all<Count>("SELECT country_code AS code, COUNT(*) AS n FROM venues WHERE country_code IS NOT NULL GROUP BY country_code ORDER BY n DESC"), licensedTotals(env),
+  ]);
+  const mine = new Map(ours.map((p) => [p.id, p])), theirs = new Map(clubs.map((c) => [c.wedge_id, c]));
+  const places = ids.flatMap((id) => {
+    const p = mine.get(id), t = theirs.get(id), f = facts.filter((x) => x.wedge_id === id);
+    if (p) return [dress(p, false, f)];
+    return t ? [dress({ id, name: t.name, country_code: t.country_code, region: t.region, locality: t.locality, status: "licensed", version: null, courses: [] }, true, f)] : [];
+  });
+  // Only our own venues have a kind or a score, so the provider's are left out of the count there.
+  return { places, total, page, countries: o.sort === "long" || o.sort === "short" ? together(codes, known) : codes, suggested: false };
 }
 
 /** Our own venues first, then the provider's clubs we hold nothing of our own on yet, as one list. */
 export async function searchEverything(env: Env, o: { q: string; country: string; page: number }) {
   const ours = await searchPlaces(new D1Adapter(env.CORE_DB), o);
-  if (!env.LICENSED_DB || !(await allowed(env, "provider_reference"))) return { ...ours, places: ours.places.map((p) => ({ ...p, cards: 0, greens: 0, licensed: false })) };
+  if (!env.LICENSED_DB || !(await allowed(env, "provider_reference"))) return { ...ours, places: ours.places.map((p) => dress(p, false, [])) };
   const db = new D1Adapter(env.LICENSED_DB);
   const words = normaliseName(o.q).split(" ").filter(Boolean).slice(0, 8);
   const country = /^[A-Za-z]{2}$/.test(o.country) ? o.country.toUpperCase() : "";
@@ -85,7 +125,6 @@ export async function searchEverything(env: Env, o: { q: string; country: string
   const room = ours.suggested ? PAGE : Math.max(0, PAGE - ours.places.length);
   // With nothing typed the total is already known. Otherwise one pass gives the count and the page together.
   const known = await licensedTotals(env);
-  const countries = Object.entries(known).flatMap(([k, n]) => (k.startsWith("country:") ? [{ code: k.slice(8), n }] : []));
   type Club = { wedge_id: string; name: string; country_code: string | null; region: string | null; locality: string | null; total: number };
   const list = await db.all<Club>(`SELECT wedge_id, name, country_code, region, locality${words.length ? ", COUNT(*) OVER () AS total" : ""} FROM lic_clubs WHERE ${where} ORDER BY norm LIKE ? DESC, norm LIMIT ? OFFSET ?`, [...params, `${words.join(" ")}%`, Math.max(room, 1), from]);
   const all = words.length ? (list[0]?.total ?? (from ? (await db.first<{ n: number }>(`SELECT COUNT(*) AS n FROM lic_clubs WHERE ${where}`, params))!.n : 0))
@@ -96,20 +135,11 @@ export async function searchEverything(env: Env, o: { q: string; country: string
   const exact = more.n > 0;
   const mine = ours.suggested && exact ? [] : ours.places;
   const theirs = rows.map((r) => ({ id: r.wedge_id, name: r.name, country_code: r.country_code, region: r.region, locality: r.locality, status: "licensed", version: null, courses: [] as PlaceRow["courses"] }));
-  const ids = JSON.stringify([...mine, ...theirs].map((p) => p.id));
-  const facts = await db.all<{ wedge_id: string; id: string; name: string | null; holes_count: number | null; par_total: number | null; has_card: number; greens: number }>(
-    "SELECT k.wedge_id, c.id, c.name, c.holes_count, c.par_total, c.has_card, c.greens FROM lic_clubs k JOIN lic_courses c ON c.club_id = k.id WHERE k.wedge_id IN (SELECT value FROM json_each(?))", [ids]);
-  const by = new Map<string, typeof facts>();
-  for (const f of facts) by.set(f.wedge_id, [...(by.get(f.wedge_id) ?? []), f]);
-  const dress = (p: PlaceRow, licensed: boolean): LayeredPlace => {
-    const f = by.get(p.id) ?? [];
-    return { ...p, licensed, courses: p.courses.length ? p.courses : f.map((x) => ({ id: x.id, name: x.name, holes_count: x.holes_count, par_total: x.par_total, version: null })), cards: f.filter((x) => x.has_card).length, greens: f.filter((x) => x.greens > 0).length };
-  };
-  const count = new Map(ours.countries.map((c) => [c.code, c.n]));
-  for (const c of countries) count.set(c.code, (count.get(c.code) ?? 0) + c.n);
+  const facts = await factsFor(db, [...mine, ...theirs].map((p) => p.id));
+  const by = (p: PlaceRow) => facts.filter((f) => f.wedge_id === p.id);
   return {
-    places: [...mine.map((p) => dress(p, false)), ...theirs.map((p) => dress(p, true))],
+    places: [...mine.map((p) => dress(p, false, by(p))), ...theirs.map((p) => dress(p, true, by(p)))],
     total: (ours.suggested && exact ? 0 : ours.total) + more.n, page: ours.page, suggested: ours.suggested && !exact,
-    countries: [...count].map(([code, n]) => ({ code, n })).sort((a, b) => b.n - a.n),
+    countries: together(ours.countries, known),
   };
 }

@@ -61,6 +61,28 @@ describe("how complete each venue is", () => {
     expect((await list("")).places).toEqual(expect.arrayContaining([expect.objectContaining({ id: "a", score: 45, band: "amber", own: true }), expect.objectContaining({ id: "only", score: 0, own: false, licensed: true })]));
     expect(await list("band=amber")).toMatchObject({ total: 1, places: [{ id: "a" }] });
     expect(await list("band=green")).toMatchObject({ total: 0, places: [] });
+    expect((await list("sort=full")).places.map((p: any) => p.id)).toEqual(["a", "b"]);
+    expect((await list("sort=empty")).places.map((p: any) => p.id)).toEqual(["b", "a"]);
+    expect(await list("sort=full&q=fictional b")).toMatchObject({ total: 1, places: [{ id: "b" }] });
+    await h.db.run("INSERT INTO venue_sorts (venue_id, kind, sorted_at) VALUES ('b', 'range', '2026-01-01')", []);
+    expect(await list("kind=range")).toMatchObject({ total: 1, places: [{ id: "b" }] });
+    expect(await list("kind=range&band=amber")).toMatchObject({ total: 0 });
+    await h.db.run("DELETE FROM venue_sorts", []);
+  });
+
+  it("sorts by the longest course, whoever holds the venue, and only counts whole cards", async () => {
+    const list = async (q: string) => (await h.json(`/admin/api/places?${q}`, { as: VIEWER })).body;
+    const card = (id: string, unit: string, lengths: (number | null)[][], holes = 18) => h.env.LICENSED_DB!.prepare("INSERT INTO lic_courses (id, club_id, holes_count, par_total, has_card, card_json, updated_at) VALUES (?, ?, ?, 72, 1, ?, '2026-01-01')").bind(`y-${id}-${unit}`, `c-${id}`, holes, JSON.stringify({ unit, tees: lengths.map((l) => ({ lengths: l })) })).run();
+    await card("b", "yards", [Array(18).fill(300), Array(18).fill(350)]);
+    await card("only", "metres", [Array(18).fill(400), [...Array(17).fill(900), null]]);
+    await card("a", "yards", [Array(18).fill(200)], 9);
+    const long = await list("sort=long");
+    expect(long.places.map((p: any) => [p.id, p.yards, p.licensed])).toEqual([["only", 7874, true], ["b", 6300, false]]);
+    expect((await list("sort=short")).places.map((p: any) => p.id)).toEqual(["b", "only"]);
+    expect((await list("sort=long&band=red")).places.map((p: any) => p.id)).toEqual(["b"]);
+    // Nine holes played twice isn't 3,600 yards of golf.
+    expect((await list("q=fictional a")).places[0]).toMatchObject({ yards: 1800 });
+    await h.env.LICENSED_DB!.prepare("DELETE FROM lic_courses WHERE id LIKE 'y-%'").run();
   });
 
   it("tells the Data API nothing about the provider", async () => {

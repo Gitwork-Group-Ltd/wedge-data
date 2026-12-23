@@ -1,7 +1,7 @@
 /** The AI's standing job, with a scripted model. Every place here is made up. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { D1Adapter } from "../src/lib/db.js";
-import { organise, sortVenues } from "../src/services/organise.js";
+import { sortModels, organise, sortVenues } from "../src/services/organise.js";
 import { harness, post, REVIEWER, VIEWER, type Harness } from "./helpers.js";
 
 describe("the AI keeps things sorted", () => {
@@ -57,6 +57,16 @@ describe("the AI keeps things sorted", () => {
     expect((await h.json("/admin/api/notes/s:2", { as: VIEWER })).body.summary).toBeNull();
     expect((await h.json("/admin/api/notes?topic=planning", { as: VIEWER })).body.hits).toMatchObject([{ id: "s:1" }]);
     expect((await h.json("/admin/api/organised", { as: VIEWER })).body).toMatchObject({ connected: true, venues: { total: 5, sorted: 4 }, notes: { n: 2, done: 2 }, topics: [{ topic: "costs and contracts", n: 1 }, { topic: "planning", n: 1 }] });
+  });
+
+  it("puts club models in their range, using only words from the name", async () => {
+    for (const [id, name] of [["m1", "Testmaker Max Driver"], ["m2", "Testmaker Max Irons"], ["m3", "Plain Putter"]]) await h.db.run("INSERT INTO equipment_models (id, natural_key, brand, name, category, created_at, updated_at) VALUES (?1, ?1, 'Fictional Forge', ?2, 'driver', '2026-01-01', '2026-01-01')", [id!, name!]);
+    // In order of name: the putter, the driver, then the irons.
+    script = [{ models: [{ n: 1, range: "" }, { n: 2, range: "Testmaker Max" }, { n: 3, range: "Invented" }] }];
+    await sortModels(h.env, db);
+    expect(await h.db.all("SELECT model_id, family FROM model_sorts ORDER BY 1", [])).toEqual([{ model_id: "m1", family: "Testmaker Max" }, { model_id: "m2", family: null }, { model_id: "m3", family: null }]);
+    expect((await h.json("/admin/api/equipment", { as: VIEWER })).body.equipment.find((m: any) => m.id === "m1").family).toBe("Testmaker Max");
+    expect(await sortModels(h.env, db)).toBe(0);
   });
 
   it("leaves a third of the day's allowance for everything else", async () => {

@@ -87,13 +87,16 @@ export async function standing(env: Env): Promise<Standing> {
   return { ours: { ...side(ours), own: ours.own }, paid: paid ? side(paid) : null };
 }
 
-/** Venues in one band, for the Courses page's filter. */
-export async function inBand(env: Env, o: { band: Band; country: string; page: number; size: number }) {
+export interface Pick { band?: Band | ""; kind?: string; words?: string[]; country: string; up?: boolean; page: number; size: number }
+/** Our venues by how complete they are, narrowed to a band, a kind of place or a few words. */
+export async function inBand(env: Env, o: Pick) {
   const db = new D1Adapter(env.CORE_DB);
-  const [from, to] = o.band === "green" ? [GREEN, 101] : o.band === "amber" ? [AMBER, GREEN] : [0, AMBER];
-  const q = bind(`WITH mine AS MATERIALIZED (SELECT v.id, v.normalised_name AS name, ${mask("ours")} AS m FROM venues v WHERE v.status = 'published' AND (?4 = '' OR v.country_code = ?4))
+  const [from, to] = o.band === "green" ? [GREEN, 101] : o.band === "amber" ? [AMBER, GREEN] : o.band === "red" ? [0, AMBER] : [0, 101];
+  const words = o.words ?? [];
+  const q = bind(`WITH mine AS MATERIALIZED (SELECT v.id, v.normalised_name AS name, ${mask("ours")} AS m FROM venues v WHERE v.status = 'published' AND (?4 = '' OR v.country_code = ?4)
+      AND (?7 = '' OR EXISTS (SELECT 1 FROM venue_sorts t WHERE t.venue_id = v.id AND t.kind = ?7))${words.map((_, i) => ` AND (v.normalised_name LIKE ?${i + 8} OR lower(v.locality) LIKE ?${i + 8})`).join("")})
     SELECT id, COUNT(*) OVER () AS n FROM (SELECT id, name, ${score("m")} AS s FROM mine)
-    WHERE s >= ${from} AND s < ${to} ORDER BY s DESC, name LIMIT ?5 OFFSET ?6`, await lists(env, db, null));
-  const rows = await db.all<{ id: string; n: number }>(q.sql, [...q.params, o.country, o.size, (o.page - 1) * o.size]);
+    WHERE s >= ${from} AND s < ${to} ORDER BY s ${o.up ? "" : "DESC"}, name LIMIT ?5 OFFSET ?6`, await lists(env, db, null));
+  const rows = await db.all<{ id: string; n: number }>(q.sql, [...q.params, o.country, o.size, (o.page - 1) * o.size, o.kind ?? "", ...words.map((w) => `%${w}%`)]);
   return { ids: rows.map((r) => r.id), total: rows[0]?.n ?? 0 };
 }
