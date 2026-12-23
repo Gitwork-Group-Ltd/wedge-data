@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type KeyboardEvent } from "react";
 import { fv, roleAtLeast, type CourseSnapshot, type Issue } from "@hub/schema";
-import { api, useLoad, type ApiError, type Claim, type Me, type ProposalDetail } from "../api.js";
+import { api, useLoad, type ApiError, type Claim, type Me, type ProposalDetail, type SecondOpinion } from "../api.js";
 import { Dialog, fmtDate, fmtValue, Loaded, Tag, Title } from "../ui.js";
 import { CATEGORY, SpecTable, type SpecRow } from "./SpecTable.js";
 import { Scorecard, type CardHole, type Cell } from "./Scorecard.js";
@@ -150,6 +150,8 @@ export function Review({ id, me }: { id: string; me: Me }) {
               </section>
             )}
 
+            {open && d.proposal.root_type === "course" && <Second id={id} key={accepted} />}
+
             {d.proposal.root_type === "equipment" && (
               <section className="panel" aria-labelledby="specs">
                 <h2 id="specs">Specification</h2>
@@ -179,6 +181,21 @@ export function Review({ id, me }: { id: string; me: Me }) {
         );
       }}
     </Loaded>
+  );
+}
+
+/** The paid provider's card for the same club, as a check. The club's own card is often the newer one. */
+function Second({ id }: { id: string }) {
+  const { data: o } = useLoad<SecondOpinion>(`/proposals/${id}/check`);
+  if (!o || o.verdict === "none") return null;
+  const parts = ([["Pars", o.pars], ["Stroke indexes", o.stroke_indexes], ["Lengths", o.lengths]] as const).filter(([, t]) => t.of > 0);
+  return (
+    <section className="panel" aria-labelledby="second">
+      <div className="section-head"><h2 id="second">Checked against golfapi.io</h2><Tag tone={o.verdict === "agrees" ? "good" : "warn"}>{o.verdict === "agrees" ? "Agrees" : "Differs"}</Tag></div>
+      <dl className="facts">{parts.map(([label, t]) => <div key={label}><dt>{label}</dt><dd>{t.same} of {t.of} the same</dd></div>)}</dl>
+      {o.differences.length > 0 && <details><summary>Show {o.differences.length === 1 ? "the difference" : `${o.differences.length} differences`}</summary><ul>{o.differences.map((x) => <li key={x}>{x}</li>)}</ul></details>}
+      <p className="muted">{o.course ? `Their course: ${o.course}. ` : ""}A difference isn't always a mistake here: clubs change their cards, and theirs may be old.</p>
+    </section>
   );
 }
 

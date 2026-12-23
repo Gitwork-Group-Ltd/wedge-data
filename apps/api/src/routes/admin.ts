@@ -20,6 +20,7 @@ import { look } from "../services/mapped.js";
 import { checkUrl, secretFor } from "../services/fetcher.js";
 import { assertIntegrationAllowed, collect, testConnection } from "../services/integrations.js";
 import { assertSourceUsable } from "../services/guard.js";
+import { checkProposal } from "../services/check.js";
 import { coverage } from "../services/coverage.js";
 import { linkProvider } from "../services/link.js";
 import { addPart, batchSample, createBatch, getBatch, publishNextPart, rejectBatch } from "../services/imports.js";
@@ -416,6 +417,9 @@ admin.get("/proposals", requireUser("viewer"), async (c) => {
 });
 
 admin.get("/proposals/:id", requireUser("viewer"), async (c) => c.json(await proposalDetail(new D1Adapter(c.env.CORE_DB), c.req.param("id"))));
+
+/** The same club's card from the paid provider, held against this one. For the reviewer's screen only. */
+admin.get("/proposals/:id/check", requireUser("viewer"), async (c) => c.json(await checkProposal(c.env, c.req.param("id"))));
 
 admin.post("/proposals/:id/claims/:claimId/decision", requireUser("reviewer"), async (c) => {
   const b = await jsonBody(c);

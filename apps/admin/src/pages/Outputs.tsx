@@ -25,7 +25,8 @@ export function Outputs({ me }: { me: Me }) {
         )}
         <h3>Example</h3>
         <pre tabIndex={0} aria-label="Example request"><code>{`curl -H "Authorization: Bearer YOUR_KEY" \\\n  "${base}/courses?country=GB"`}</code></pre>
-        <p className="muted">To load everything into another system, page through <code>/export/courses</code> once, then poll <code>/changes</code>.</p>
+        <p className="muted">To load everything into another system, page through <code>/export/courses</code> and <code>/export/venues</code> once, then poll <code>/changes</code>. For a spreadsheet, add <code>format=csv</code> to the venues one.</p>
+        <p className="muted">Already have a list of clubs? Send names and locations to <code>/match</code>, up to 50 at a time, and get our IDs back.</p>
       </section>
       {roleAtLeast(me.role, "admin") ? <Keys scope="read_api" title="API keys" sub="These can read approved data and nothing else." limits="It can read approved data and nothing else." /> : <p className="notice">Admins create and revoke API keys.</p>}
     </>

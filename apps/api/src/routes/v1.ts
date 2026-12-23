@@ -10,6 +10,7 @@ import { badRequest, errorResponse, forbidden, notFound } from "../lib/errors.js
 import { sha256Hex, stableStringify } from "../lib/ids.js";
 import { normaliseName } from "../lib/normalise.js";
 import { openapi } from "../openapi.js";
+import { csv, matchVenues, parsePoint, parseWanted, venuesNear } from "../services/lookup.js";
 
 export const v1 = new Hono<AppBindings>();
 // Set here as well as on the app, because assistants call these routes directly.
@@ -136,8 +137,15 @@ v1.get("/venues", async (c) => {
   const q = normaliseName(c.req.query("q") ?? "");
   const country = (c.req.query("country") ?? "").toUpperCase();
   const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 50) || 50, 1), 200);
+  const near = c.req.query("near");
+  if (near) {
+    if (q || country || c.req.query("cursor")) throw badRequest("invalid_field", "near can't be combined with q, country or cursor");
+    const km = Number(c.req.query("within_km") ?? 25);
+    if (!(km > 0 && km <= 200)) throw badRequest("invalid_field", "within_km must be more than 0 and at most 200");
+    return send(c, { data: await venuesNear(db, parsePoint(near), km, limit, fixtureFilter(c.env, "v")), next_cursor: null });
+  }
   const rows = await db.all<{ id: string }>(
-    `SELECT v.id, v.name, v.country_code, p.version, p.published_at,
+    `SELECT v.id, v.name, v.country_code, v.region, v.locality, v.latitude, v.longitude, p.version, p.published_at,
        (SELECT COUNT(*) FROM courses c WHERE c.venue_id = v.id AND c.status = 'published' ${fixtureFilter(c.env, "c")}) AS course_count
      FROM venues v JOIN published_heads h ON h.root_type = 'venue' AND h.root_id = v.id JOIN publications p ON p.id = h.publication_id
      WHERE v.status = 'published' ${fixtureFilter(c.env, "v")} AND v.id > ? AND (? = '' OR v.country_code = ?) AND (? = '' OR v.normalised_name LIKE ?)
@@ -167,6 +175,51 @@ v1.get("/export/courses", async (c) => {
     next_cursor: rows.length > limit ? page[page.length - 1]!.row.root_id : null,
     attribution: await attributions(db, ...page.map((p) => p.s)),
   });
+});
+
+const VENUE_CSV = ["id", "name", "country_code", "region", "locality", "address", "postcode", "latitude", "longitude", "website", "phone", "holes_total", "opened_year", "designer", "driving_range", "version", "published_at"];
+
+/** Every venue with everything held on it, and its id in each source it came from. JSON, or CSV for a spreadsheet. */
+v1.get("/export/venues", async (c) => {
+  const db = new D1Adapter(c.env.CORE_DB);
+  const format = c.req.query("format") ?? "json";
+  if (format !== "json" && format !== "csv") throw badRequest("invalid_field", "format must be json or csv");
+  const country = (c.req.query("country") ?? "").toUpperCase();
+  const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 200) || 200, 1), 200);
+  const rows = await db.all<HeadRow & { ids: string }>(
+    `SELECT v.id AS root_id, p.version, p.published_at, p.snapshot_json, p.snapshot_hash,
+       (SELECT json_group_array(json_array(e.system, e.value)) FROM external_ids e WHERE e.entity_type = 'venue' AND e.entity_id = v.id AND e.status = 'linked') AS ids
+     FROM venues v JOIN published_heads h ON h.root_type = 'venue' AND h.root_id = v.id JOIN publications p ON p.id = h.publication_id
+     WHERE v.status = 'published' ${fixtureFilter(c.env, "v")} AND v.id > ? ${country ? "AND v.country_code = ?" : ""} ORDER BY v.id LIMIT ?`,
+    [c.req.query("cursor") ?? "", ...(country ? [country] : []), limit + 1],
+  );
+  const page = rows.slice(0, limit).map((r) => ({ r, s: JSON.parse(r.snapshot_json) as VenueSnapshot }));
+  const next = rows.length > limit ? page[page.length - 1]!.r.root_id : null;
+  if (format === "csv") {
+    if (next) c.header("X-Next-Cursor", next);
+    c.header("Cache-Control", "private, max-age=60");
+    return c.body(csv(page.map(({ r, s }) => ({ id: s.id, ...Object.fromEntries(Object.entries(s.fields).map(([k, v]) => [k, v.value])), version: r.version, published_at: r.published_at })), VENUE_CSV), 200, { "content-type": "text/csv; charset=utf-8" });
+  }
+  return send(c, {
+    data: page.map(({ r, s }) => ({ id: s.id, version: r.version, published_at: r.published_at, values: plain(s.fields), ids: (JSON.parse(r.ids) as [string, string][]).map(([system, value]) => ({ system, value })) })),
+    next_cursor: next,
+    attribution: await attributions(db, ...page.map((p) => p.s)),
+  });
+});
+
+/** Another system's id for a venue, turned into ours. */
+v1.get("/ids/:system/:value", async (c) => {
+  const row = await new D1Adapter(c.env.CORE_DB).first<{ id: string; name: string | null }>(
+    `SELECT v.id, v.name FROM external_ids e JOIN venues v ON v.id = e.entity_id WHERE e.system = ? AND e.value = ? AND e.status = 'linked' AND e.entity_type = 'venue' AND v.status = 'published' ${fixtureFilter(c.env, "v")}`,
+    [c.req.param("system"), c.req.param("value")]);
+  if (!row) throw notFound("We don't hold a venue with that id");
+  return send(c, { venue_id: row.id, name: row.name });
+});
+
+/** Your list of clubs, turned into Wedge IDs. Nothing you send is kept. */
+v1.post("/match", async (c) => {
+  const b = await jsonBody(c, 50_000);
+  return c.json({ data: await matchVenues(new D1Adapter(c.env.CORE_DB), parseWanted(b.places), fixtureFilter(c.env, "v")) });
 });
 
 v1.get("/venues/:id", async (c) => {

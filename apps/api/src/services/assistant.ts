@@ -32,6 +32,7 @@ const need = (a: Args, k: string) => encodeURIComponent(str(a, k, { required: tr
 
 const GOLF: ReadTool[] = [
   { name: "search_venues", description: "Find golf clubs by name or country.", inputSchema: obj({ query: text, country: { ...text, description: "Two-letter code, such as GB or IE" }, ...page }), run: (e, t, a) => get(e, t, "/venues", { q: a.query, country: a.country, limit: a.limit ?? 20, cursor: a.cursor }) },
+  { name: "venues_near", description: "Golf clubs near a point, nearest first.", inputSchema: obj({ latitude: { type: "number" }, longitude: { type: "number" }, within_km: { type: "number", maximum: 200 }, limit: page.limit }, ["latitude", "longitude"]), run: (e, t, a) => get(e, t, "/venues", { near: `${Number(a.latitude)},${Number(a.longitude)}`, within_km: a.within_km ?? 25, limit: a.limit ?? 20 }) },
   { name: "get_venue", description: "Everything held on one golf club, with the source of each value and its courses.", inputSchema: obj({ id: text }, ["id"]), run: (e, t, a) => get(e, t, `/venues/${need(a, "id")}`) },
   { name: "search_courses", description: "Find golf courses by course or club name.", inputSchema: obj({ query: text, country: text, ...page }), run: (e, t, a) => get(e, t, "/courses", { q: a.query, country: a.country, limit: a.limit ?? 20, cursor: a.cursor }) },
   { name: "get_course", description: "One course with its tees and the source of each value.", inputSchema: obj({ id: text }, ["id"]), run: (e, t, a) => get(e, t, `/courses/${need(a, "id")}`) },

@@ -81,3 +81,7 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - When one of our venues goes live, a paid-provider club nearby that clearly matches moves under our Wedge ID. No provider value is copied. Doubtful ones wait.
 - We can leave golfapi.io in a country once we hold at least 95% of its clubs, 95% as many scorecards of our own, and an open map with nine or more greens for 95% of the clubs it gives green positions for. The Coverage page works this out hourly and keeps one total a day. It counts what we hold. It doesn't check that the values agree.
 - Until then golfapi.io stays in use, and everything we collect is matched against it.
+- A new scorecard can be checked against golfapi.io's card for the same club. When every par agrees, with at least 90% of stroke indexes and lengths, a person can publish those together. Each still goes through the normal publish checks. Provider values are shown to the reviewer and never copied. A difference isn't treated as our mistake, because a club's own card is often newer.
+- `POST /v1/match` turns another platform's list of clubs into Wedge IDs. A name without a location is never better than "maybe", and two clubs that both fit are left for a person.
+- `/v1` never gives out provider ids or data, in exports included.
+- Bulk loads into the live hub wait as lists. The database itself refuses data from a source nobody has approved, and that check is never worked around.

@@ -106,7 +106,7 @@ function App() {
         {me.error ? <ErrorBox error={me.error} retry={me.reload} />
           : !me.data ? <p className="loading" role="status">Loading…</p>
           : section === "" ? <Overview />
-          : section === "review" ? (id ? <Review key={id} id={id} me={me.data} /> : <ReviewList />)
+          : section === "review" ? (id ? <Review key={id} id={id} me={me.data} /> : <ReviewList me={me.data} />)
           : section === "courses" ? (id ? <Course key={id} id={id} me={me.data} /> : <Courses />)
           : section === "cards" && id ? <Card key={id} id={decodeURIComponent(id)} />
           : section === "venues" && id ? <Venue key={id} id={id} me={me.data} />
