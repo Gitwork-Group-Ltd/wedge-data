@@ -260,6 +260,19 @@ table.weather :is(th, td) { white-space: nowrap; }
 .ticks li { padding-block: var(--space-3); border-block-start: 1px solid var(--grey-100); }
 .ticks p { margin: var(--space-1) 0 0; padding-inline-start: var(--space-8, 32px); }
 
+/* Review */
+.calls { list-style: none; margin: 0; padding: 0; }
+.calls > li { padding-block: var(--space-6); border-block-start: 1px solid var(--grey-100); }
+.calls > li:last-child { padding-block-end: 0; }
+.calls h3 { margin: 0; }
+.why { margin: var(--space-2) 0 0; padding-inline-start: var(--space-6); }
+.advice { margin-block: var(--space-4) 0; padding: var(--space-4); border-radius: var(--radius-md); background: var(--grey-50); }
+.advice p { margin: var(--space-2) 0 0; }
+.advice p:first-child { margin: 0; }
+.calls .actions-inline { margin-block-start: var(--space-4); }
+.plain { list-style: none; margin: 0; padding: 0; }
+.plain li { padding-block: var(--space-2); }
+
 /* Completeness */
 .score { display: inline-grid; place-items: center; min-inline-size: 3.25rem; padding: var(--space-1) var(--space-2); border-radius: var(--radius-full); font: var(--weight-display) var(--text-h5)/1.4 var(--font-display); font-variant-numeric: tabular-nums; }
 .score-green { background: var(--green-500); color: var(--white); }

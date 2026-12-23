@@ -64,6 +64,8 @@ describe("reading club websites", () => {
     expect(asked).toHaveLength(0); // a home page with no scorecard costs nothing
     await readerTurn(h.env, db);
     await readerTurn(h.env, db);
+    // Sorting what the page gave it takes a turn of its own, then it carries on reading.
+    await readerTurn(h.env, db);
     expect(asked.length).toBeGreaterThan(0);
     const props = await db.all<{ root_id: string; state: string; created_via: string; created_by: string }>("SELECT root_id, state, created_via, created_by FROM proposals");
     // The web page and the PDF are about the same course, so they mustn't make two.

@@ -91,8 +91,8 @@ function useRoute(): string[] {
 function App() {
   const [section = "", id] = useRoute();
   const me = useLoad<Me>("/me");
-  const counts = useLoad<{ proposals: { state: string; n: number }[] }>("/overview");
-  const waiting = counts.data?.proposals.find((p) => p.state === "needs_review")?.n ?? 0;
+  const counts = useLoad<{ waiting: number }>("/overview");
+  const waiting = counts.data?.waiting ?? 0;
   // Moving between pages is when the number is likely to have changed.
   useEffect(() => { void counts.reload(); }, [section, id]);
   return (

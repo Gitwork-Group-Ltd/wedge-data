@@ -1,10 +1,11 @@
 /**
  * One switch that lets the hub press its own safe buttons. Off until an admin turns it on.
  *
- * On, it publishes waiting venue lists, facts read from a club's own website that fill a gap, what each
- * venue is, and matched requests. It never approves a source, picks between two answers, changes a value
- * someone already published, or takes a doubtful match. Those always wait for a person. The switch acts here, in
- * the hub: an AI agent's key still can't approve or publish anything.
+ * On, it publishes waiting venue lists, anything in Review that passed every check, what each
+ * venue is, matched requests, and what the AI decided about the rest: which of two answers to use, or whether a
+ * new value should replace a live one. Nobody is asked about what's left. It stays as it is until something new
+ * turns up. It never approves a source, renames or moves a live venue, or publishes what we have no right to.
+ * The switch acts here, in the hub: an AI agent's key still can't approve or publish anything.
  */
 import type { Env } from "../env.js";
 import type { SqlDb } from "../lib/db.js";
@@ -13,14 +14,16 @@ import { nowIso } from "../lib/ids.js";
 import { AuditRepo } from "../repo/audit.js";
 import { publishNextPart } from "./imports.js";
 import { linkProvider } from "./link.js";
-import { claimsFor, currentValue, getProposal, headSnapshot } from "./proposals.js";
 import { publishProposal } from "./publish.js";
 import { acceptSuggestions } from "./requests.js";
+import { acceptAdvice, passes, PUBLISHABLE, sortWaiting } from "./triage.js";
 
 const KEY = "autopilot";
 export const PILOT = "autopilot";
 /** New venues a day, so publishing stays inside the free plan's daily writes. */
 const DAILY = 3500;
+/** Decisions of the AI's it acts on in a day, so a bad day is small enough to undo. */
+const DECISIONS = 100;
 export interface Autopilot { on: boolean; by: string | null; at: string | null }
 
 export async function autopilot(db: SqlDb): Promise<Autopilot> {
@@ -35,28 +38,43 @@ export async function setAutopilot(db: SqlDb, by: string, on: boolean): Promise<
   return a;
 }
 
-/** Publishes a proposal if it only fills gaps in something we already hold, and nothing about it needs a decision. */
-export async function publishIfSafe(db: SqlDb, id: string): Promise<boolean> {
-  const p = await getProposal(db, id);
-  const claims = await claimsFor(db, id);
-  const known = p.root_type === "venue" ? p.root_id : (await db.first<{ venue_id: string }>("SELECT venue_id FROM courses WHERE id = ?", [p.root_id]))?.venue_id;
-  if (!known || !(await db.first("SELECT 1 FROM venues WHERE id = ? AND status = 'published'", [known]))) return false;
-  const live = (await headSnapshot(db, p.root_type, p.root_id))?.snapshot ?? null;
-  if (claims.some((c) => { const now = currentValue(live, c); return now && now.value !== null && now.value !== JSON.parse(c.value_json); })) return false;
+/** Publishes a proposal if every check passes, looked at afresh. */
+export async function publishIfSafe(env: Env, db: SqlDb, id: string): Promise<boolean> {
+  if (!(await passes(env, db, id))) return false;
   // Anything it would have to give a reason for, or choose between, is refused here and stays in Review.
-  try { await publishProposal(db, PILOT, id, { approveAll: true, warningAcks: [], note: "Filled a gap by itself" }); return true; } catch (e) { if (e instanceof HttpError) return false; throw e; }
+  try { await publishProposal(db, PILOT, id, { approveAll: true, warningAcks: [], note: "Passed every check" }); return true; } catch (e) { if (e instanceof HttpError) return false; throw e; }
 }
 
-/** One part of a waiting list a turn, then anything the AI has sorted since. */
+/** Something from Review or one part of a waiting list a turn, then anything the AI has sorted since. */
 export async function autopilotTurn(env: Env, db: SqlDb): Promise<void> {
   if (!(await autopilot(db)).on) return;
   // Calling one course part of another hides it, so a person decides that.
   await db.run("UPDATE venue_sorts SET accepted_by = ?, accepted_at = ? WHERE accepted_at IS NULL AND NOT (kind = 'course' AND part_of IS NOT NULL) AND kind IN ('course','range','indoor','mini_golf','shop_or_lessons','other')", [PILOT, nowIso()]);
   if (await db.first("SELECT 1 FROM course_requests WHERE found = 'maybe' AND decided_by IS NULL AND ai_venue_id IS NOT NULL LIMIT 1")) await acceptSuggestions(db, PILOT);
+  await sortWaiting(env, db);
+  for (const { id } of await db.all<{ id: string }>(`SELECT p.id FROM proposals p JOIN review_sorts t ON t.proposal_id = p.id WHERE p.state = 'needs_review' AND t.pile = 'ready' AND ${PUBLISHABLE} ORDER BY p.created_at, p.id LIMIT 5`)) if (await publishIfSafe(env, db, id)) return;
+  if (await decideNext(db)) return;
   // A venue's id starts with when it was made, so today's can be counted without reading the rest.
   const midnight = Date.parse(nowIso().slice(0, 10)).toString(16).padStart(12, "0");
   const today = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM venues WHERE id >= ?", [`${midnight.slice(0, 8)}-${midnight.slice(8)}`]);
   if (today!.n >= DAILY) return;
   const next = await db.first<{ id: string }>("SELECT b.id FROM import_batches b JOIN sources s ON s.id = b.source_id WHERE b.state IN ('needs_review','publishing') AND s.review_status = 'approved' AND s.can_store = 1 ORDER BY b.state = 'publishing' DESC, b.created_at, b.id LIMIT 1");
   if (next) await publishNextPart(db, PILOT, next.id, (v) => linkProvider(env, v));
+}
+
+/** Does what the AI decided about one change it was sure of. */
+async function decideNext(db: SqlDb): Promise<boolean> {
+  const spent = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM audit_log WHERE actor = ? AND action = 'review.suggestion_accepted' AND at >= ?", [PILOT, nowIso().slice(0, 10)]);
+  if (spent!.n >= DECISIONS) return false;
+  const next = await db.all<{ id: string; advised_at: string }>(`SELECT p.id, t.advised_at FROM proposals p JOIN review_sorts t ON t.proposal_id = p.id WHERE p.state = 'needs_review' AND t.pile = 'look'
+    AND json_extract(t.advice_json, '$.verdict') IN ('publish','reject') AND t.reasons_json NOT LIKE '%"kind":"identity"%' AND ${PUBLISHABLE} ORDER BY t.advised_at, p.id LIMIT 5`);
+  for (const { id, advised_at } of next) {
+    try { await acceptAdvice(db, PILOT, id, advised_at); return true; } catch (e) {
+      if (!(e instanceof HttpError)) throw e;
+      if (e.code === "moved_on") continue;
+      // The publish checks said no. Leave it as it is, and say why, instead of trying again all day.
+      await db.run("UPDATE review_sorts SET advice_json = ? WHERE proposal_id = ?", [JSON.stringify({ verdict: "unsure", why: e.message.slice(0, 240), drop: [], picks: [] }), id]);
+    }
+  }
+  return false;
 }

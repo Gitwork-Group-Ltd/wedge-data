@@ -21,6 +21,7 @@ import { checkUrl, secretFor } from "../services/fetcher.js";
 import { assertIntegrationAllowed, collect, testConnection } from "../services/integrations.js";
 import { assertSourceUsable } from "../services/guard.js";
 import { checkProposal } from "../services/check.js";
+import { acceptAdvice, keptBack, PUBLISHABLE, waiting } from "../services/triage.js";
 import { coverage } from "../services/coverage.js";
 import { linkProvider } from "../services/link.js";
 import { addPart, batchSample, createBatch, getBatch, publishNextPart, rejectBatch } from "../services/imports.js";
@@ -45,13 +46,15 @@ admin.get("/me", requireUser("viewer"), (c) => c.json(c.var.actor));
 
 admin.get("/overview", requireUser("viewer"), async (c) => {
   const db = new D1Adapter(c.env.CORE_DB);
-  const [proposals, sources, courses, requests] = await Promise.all([
+  const [waitingFor, proposals, sources, courses, requests] = await Promise.all([
+    db.first<{ n: number }>(`SELECT COUNT(*) AS n FROM proposals p WHERE p.state = 'needs_review' AND ${PUBLISHABLE}`),
     db.all<{ state: string; n: number }>("SELECT state, COUNT(*) AS n FROM proposals GROUP BY state"),
     db.all<{ review_status: string; n: number }>("SELECT review_status, COUNT(*) AS n FROM sources GROUP BY review_status"),
     db.all<{ status: string; n: number }>("SELECT status, COUNT(*) AS n FROM courses GROUP BY status"),
     db.all<{ status: string; n: number; demand: number }>("SELECT status, COUNT(*) AS n, SUM(demand_count) AS demand FROM course_requests GROUP BY status"),
   ]);
-  return c.json({ proposals, sources, courses, requests });
+  // With autopilot on, nobody has to do anything here.
+  return c.json({ waiting: (await autopilot(db)).on ? 0 : waitingFor!.n, proposals, sources, courses, requests });
 });
 
 // ---------------------------------------------------------------- sources
@@ -429,6 +432,13 @@ admin.post("/integrations/:id/key", requireUser("admin"), async (c) => {
 });
 
 // ---------------------------------------------------------------- proposals
+/** What's waiting, already sorted: what needs a person, what passed every check, and what can't be published. */
+admin.get("/review", requireUser("viewer"), async (c) => c.json(await waiting(c.env, new D1Adapter(c.env.CORE_DB))));
+
+/** Does what the AI suggested, as the person who agreed. */
+admin.post("/review/:id/accept", requireUser("reviewer"), async (c) =>
+  c.json(await acceptAdvice(new D1Adapter(c.env.CORE_DB), actorId(c.var.actor), c.req.param("id"), str(await jsonBody(c), "advised_at", { required: true })!)));
+
 admin.get("/proposals", requireUser("viewer"), async (c) => {
   const state = c.req.query("state") ?? "needs_review";
   if (!(PROPOSAL_STATES as readonly string[]).includes(state)) throw badRequest("invalid_field", "Unknown state");
@@ -517,7 +527,8 @@ admin.get("/equipment", requireUser("viewer"), async (c) => {
   // Unpublished models are found by their identity key, because their values aren't approved yet.
   const rows = await new D1Adapter(c.env.CORE_DB).all(
     `SELECT m.id, m.brand, m.name, m.category, m.model_year, m.status, m.natural_key, p.version, p.published_at,
-       json_array_length(p.snapshot_json, '$.variants') AS variants
+       json_array_length(p.snapshot_json, '$.variants') AS variants,
+       EXISTS (SELECT 1 FROM proposals p WHERE p.root_type = 'equipment' AND p.root_id = m.id AND p.state = 'needs_review' AND ${PUBLISHABLE}) AS waiting
      FROM equipment_models m LEFT JOIN published_heads h ON h.root_type = 'equipment' AND h.root_id = m.id LEFT JOIN publications p ON p.id = h.publication_id
      WHERE 1 = 1 ${words.map(() => "AND (m.normalised_name LIKE ? OR m.natural_key LIKE ?)").join(" ")} ORDER BY m.natural_key LIMIT 200`,
     words.flatMap((w) => [`%${w}%`, `%${w}%`]),
@@ -537,13 +548,14 @@ admin.get("/:root{courses|venues|equipment}/:id", requireUser("viewer"), async (
     [rootType, id],
   );
   const [licensed, osm] = rootType === "venue" ? await Promise.all([licensedVenue(c.env, id), osmVenue(c.env, id)]) : [null, []];
-  if (!head && history.length === 0 && !licensed) throw notFound();
+  const kept = !head && rootType === "equipment" ? await keptBack(db, rootType, id) : null;
+  if (!head && history.length === 0 && !licensed && !kept) throw notFound();
   const more = rootType === "venue" ? {
     courses: await db.all(`SELECT c.id, c.name, c.holes_count, c.par_total, (SELECT p.version FROM published_heads h JOIN publications p ON p.id = h.publication_id WHERE h.root_type = 'course' AND h.root_id = c.id) AS version FROM courses c WHERE c.venue_id = ? ORDER BY c.normalised_name`, [id]),
     ids: await db.all("SELECT system, value, method FROM external_ids WHERE entity_type = 'venue' AND entity_id = ? AND status = 'linked' ORDER BY system", [id]),
     licensed, osm, richness: (await richnessOf(c.env, [id])).get(id), pictures: await picturesOf(db, id),
   } : {};
-  return c.json({ ...more, current: head, history, audit: await new AuditRepo(db).list({ entityType: rootType, entityId: id, limit: 50 }) });
+  return c.json({ ...more, kept, current: head, history, audit: await new AuditRepo(db).list({ entityType: rootType, entityId: id, limit: 50 }) });
 });
 
 admin.post("/:root{courses|venues|equipment}/:id/rollback", requireUser("reviewer"), async (c) => {

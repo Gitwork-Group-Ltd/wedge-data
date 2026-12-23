@@ -35,8 +35,8 @@ export function Organised({ me }: { me: Me }) {
           {pilot.data && <section className="panel" aria-labelledby="pilot">
             <div className="section-head"><div>
               <h2 id="pilot">Autopilot is {pilot.data.on ? "on" : "off"}</h2>
-              <p>{pilot.data.on ? "The hub publishes by itself:" : "Turn it on and the hub publishes by itself, instead of waiting for you to press each button:"} waiting venue lists, up to 3,500 new venues a day, facts from club websites that fill a gap, what each venue is, and matched requests.</p>
-              <p className="muted">It never approves a source's terms, chooses between two answers, changes something already published or takes a doubtful match. Those still come to a person.{pilot.data.on && pilot.data.by && ` Turned on by ${pilot.data.by}.`}</p>
+              <p>{pilot.data.on ? "The hub publishes by itself:" : "Turn it on and the hub publishes by itself, instead of waiting for you to press each button:"} waiting venue lists, up to 3,500 new venues a day, anything in Review that passed every check, the AI's own decisions where it's sure (up to 100 a day), what each venue is, and matched requests.</p>
+              <p className="muted">It never approves a source's terms, renames or moves a live venue, or publishes something we have no right to. What the AI isn't sure of is left as it is, and nobody is asked.{pilot.data.on && pilot.data.by && ` Turned on by ${pilot.data.by}.`}</p>
             </div>{roleAtLeast(me.role, "admin") && <button className={pilot.data.on ? "" : "primary"} disabled={busy} onClick={async () => {
               setBusy(true); setMessage(null);
               try { await api("/autopilot", { body: { on: !pilot.data!.on } }); await pilot.reload(); setMessage({ tone: "good", text: pilot.data!.on ? "Autopilot is off." : "Autopilot is on. It starts within 15 minutes." }); } catch (e) { setMessage({ tone: "bad", text: (e as ApiError).message }); }

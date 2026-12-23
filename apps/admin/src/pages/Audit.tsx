@@ -5,6 +5,7 @@ const LABEL: Record<string, string> = {
   "proposal.submitted": "Proposal submitted", "proposal.rejected": "Proposal rejected", "claim.approved": "Value approved", "claim.rejected": "Value rejected",
   "publication.created": "Published", "publication.rolled_back": "Rolled back", "source.created": "Source added", "source.updated": "Source edited",
   "source.reviewed": "Source reviewed", "source_record.created": "Source record stored", "integration.created": "Integration added", "integration.updated": "Integration edited", "integration.tested": "Integration tested", "integration.run": "Integration run", "agent.read": "Page read by the agent", "integration.enabled": "Integration switched on", "integration.disabled": "Integration switched off",
+  "review.suggestion_accepted": "AI suggestion accepted",
   "autopilot.on": "Autopilot turned on", "autopilot.off": "Autopilot turned off", "venues.sorting_accepted": "AI sorting accepted", "venue.sorted": "Venue kind set", "photo.hidden": "Photo hidden", "token.created": "Token created", "token.revoked": "Token revoked", "user.updated": "User changed",
 };
 

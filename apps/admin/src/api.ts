@@ -85,6 +85,14 @@ export interface ProposalDetail {
   claims: Claim[];
   issues: Issue[];
 }
+export interface Waiting { id: string; title: string; root_type: string; is_fixture: number; created_at: string; n: number; source: string; reasons: { kind: string; text: string }[]; advised_at: string | null; advice: { verdict: "publish" | "reject" | "unsure"; why: string; picks: string[] } | null }
+export interface ReviewData {
+  /** The AI does all of this by itself. */ pilot: boolean;
+  done: { id: string; title: string; state: "approved" | "rejected"; decided_at: string; note: string | null }[];
+  look: Waiting[]; ready: Waiting[]; left: number;
+  kept: { source: string; root_type: string; n: number; approved: number }[];
+  also: { lists: number; list_venues: number; sources: number; requests: number; kinds: number };
+}
 export interface ProposalSummary { id: string; root_type: string; title: string; created_via: string; created_at: string; claim_count: number; source_count: number; decided_by: string | null; decided_at: string | null; is_fixture: number }
 export interface Source {
   id: string; name: string; kind: SourceKind; licence: string; terms_url: string; date_checked: string; attribution: string;
@@ -113,8 +121,10 @@ export interface ImportBatch {
   venues: number; published: number; linked: number; changed: number; held: number; created_at: string; created_by: string; decided_by: string | null; decided_at: string | null; note: string | null;
 }
 export interface CourseSummary { id: string; name: string | null; status: string; holes_count: number | null; par_total: number | null; venue_name: string | null; country_code: string | null; version: number | null; published_at: string | null }
-export interface EquipmentSummary { id: string; brand: string | null; name: string | null; category: string | null; model_year: number | null; status: string; natural_key: string; variants: number | null; version: number | null; published_at: string | null }
+export interface EquipmentSummary { id: string; brand: string | null; name: string | null; category: string | null; model_year: number | null; status: string; natural_key: string; variants: number | null; version: number | null; published_at: string | null; waiting: 0 | 1 }
 export interface CourseDetail {
+  /** Only for equipment that isn't live: what we hold, for people who sign in. */
+  kept?: { snapshot: Snapshot; proposal_id: string; source: string; can_publish: boolean } | null;
   current: { snapshot: Snapshot; version: number; publication_id: string } | null;
   history: { id: string; version: number; published_by: string; published_at: string; note: string | null; rollback_of: string | null; proposal_id: string | null }[];
 }

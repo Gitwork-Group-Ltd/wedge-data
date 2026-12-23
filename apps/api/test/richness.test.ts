@@ -125,8 +125,8 @@ describe("how complete each venue is", () => {
     const id = (await h.db.first<{ id: string }>("SELECT id FROM venues WHERE name = 'Invented Valley Golf Club'", []))!.id;
     await h.db.run("INSERT INTO source_records (id, source_id, fetched_at, idempotency_key, created_by, created_at, is_fixture) VALUES ('rec', ?, '2026-01-01', 'rec', 'x', '2026-01-01', 1)", [src]);
     const send = async (key: string, field: string, value: unknown) => (await h.json("/pipeline/proposals", { ...post({ idempotency_key: key, title: key, root_type: "venue", root_id: id, claims: [{ target: { type: "venue" }, field, value, source_record_id: "rec", observed_at: "2026-01-01T00:00:00Z" }] }), token: h.tokens.pipeline })).body;
-    expect(await publishIfSafe(db, (await send("fill", "opening_hours", "Daily 8am to 6pm")).id)).toBe(true);
-    expect(await publishIfSafe(db, (await send("clash", "name", "Another Name Golf Club")).id)).toBe(false);
+    expect(await publishIfSafe(h.env, db, (await send("fill", "opening_hours", "Daily 8am to 6pm")).id)).toBe(true);
+    expect(await publishIfSafe(h.env, db, (await send("clash", "name", "Another Name Golf Club")).id)).toBe(false);
     expect((await h.json(`/v1/venues/${id}`, { token: h.tokens.read_api })).body.values).toMatchObject({ name: "Invented Valley Golf Club", opening_hours: "Daily 8am to 6pm" });
   });
 });

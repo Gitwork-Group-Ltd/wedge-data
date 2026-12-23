@@ -1,17 +1,17 @@
-import { useFresh, useLoad, type AuditEntry, type DataMapData, type ProposalSummary, type Source } from "../api.js";
+import { useFresh, useLoad, type AuditEntry, type DataMapData, type ReviewData, type Source } from "../api.js";
 import { Empty, fmtDate, fmtTime, Loaded, StatCard, Title } from "../ui.js";
 import { Standing, type StandingData } from "./Standing.js";
 import { actionLabel } from "./Audit.js";
 
 interface Row { n: number; state?: string; status?: string; review_status?: string }
-interface Data { proposals: Row[]; sources: Row[]; courses: Row[]; requests: Row[] }
+interface Data { waiting: number; proposals: Row[]; sources: Row[]; courses: Row[]; requests: Row[] }
 const count = (rows: Row[], key: string) => rows.find((r) => (r.state ?? r.status ?? r.review_status) === key)?.n ?? 0;
 
 export function Overview() {
   const load = useLoad<Data>("/overview");
   const standing = useLoad<StandingData>("/coverage");
   const map = useLoad<DataMapData>("/map");
-  const queue = useLoad<{ proposals: ProposalSummary[] }>("/proposals?state=needs_review");
+  const queue = useLoad<ReviewData>("/review");
   const sources = useLoad<{ sources: Source[] }>("/sources");
   const audit = useLoad<{ entries: AuditEntry[] }>("/audit?limit=6");
   useFresh(load, map, queue, sources, audit);
@@ -24,7 +24,7 @@ export function Overview() {
           const requests = d.requests.reduce((a, r) => a + r.n, 0);
           return (
             <ul className="stats">
-              <StatCard icon="check" label="To review" value={count(d.proposals, "needs_review")} caption="Proposals waiting for a person" href="#/review" />
+              <StatCard icon="check" label="To review" value={d.waiting} caption={d.waiting ? "Checked, and waiting for you" : "Nothing needs you"} href="#/review" />
               <StatCard icon="map" label="Venues live" value={map.data?.hub.venues ?? 0} caption={map.error ? "Didn't load" : "Clubs and courses with contact details"} href="#/courses" />
               <StatCard icon="golf-hole" label="Scorecards held" value={map.data?.licensed.cards ?? 0} caption={map.data ? `From golfapi.io, ${map.data.licensed.linked.toLocaleString("en-GB")} clubs matched to ours` : "Didn't load"} href="#/courses" />
               <StatCard icon="map" label="Holes mapped" value={map.data?.osm.holes ?? 0} caption={map.data ? `On ${map.data.osm.courses.toLocaleString("en-GB")} OpenStreetMap courses` : "Didn't load"} href="#/courses" />
@@ -41,18 +41,16 @@ export function Overview() {
       <div className="split">
         <section className="panel" aria-labelledby="queue">
           <div className="section-head">
-            <div><h2 id="queue">Waiting for review</h2><p className="muted">Nothing is served until a person approves it.</p></div>
-            {!!queue.data?.proposals.length && <a className="button primary" href="#/review">Start reviewing</a>}
+            <div><h2 id="queue">Waiting for you</h2><p className="muted">The hub checks everything first. This is what's left.</p></div>
+            {!!queue.data && !queue.data.pilot && !!(queue.data.look.length || queue.data.ready.length) && <a className="button primary" href="#/review">Open Review</a>}
           </div>
           <Loaded load={queue}>
-            {({ proposals }) => proposals.length === 0 ? <Empty title="The queue is clear">New proposals appear here when an import or the agent sends them.</Empty> : (
+            {({ pilot, look, ready, also }) => (pilot || (!look.length && !ready.length && !also.lists)) && !also.sources ? <Empty title="Nothing needs you">Anything new is checked first.</Empty> : (
               <ul className="rows">
-                {proposals.slice(0, 5).map((p) => (
-                  <li key={p.id}><a href={`#/review/${p.id}`}>
-                    <span className="row-title">{p.title}</span>
-                    <span className="row-meta">{p.claim_count} {p.claim_count === 1 ? "value" : "values"}, sent {fmtDate(p.created_at)}</span>
-                  </a></li>
-                ))}
+                {!pilot && look.slice(0, 4).map((p) => <li key={p.id}><a href="#/review"><span className="row-title">{p.title}</span><span className="row-meta">{p.reasons[0]?.text}</span></a></li>)}
+                {!pilot && ready.length > 0 && <li><a href="#/review"><span className="row-title">{ready.length} ready to publish</span><span className="row-meta">They passed every check</span></a></li>}
+                {!pilot && also.lists > 0 && <li><a href="#/sources"><span className="row-title">{also.lists} venue lists to publish</span><span className="row-meta">{also.list_venues.toLocaleString("en-GB")} new venues</span></a></li>}
+                {also.sources > 0 && <li><a href="#/sources"><span className="row-title">{also.sources} sources to approve</span><span className="row-meta">Check their terms, then approve several at once</span></a></li>}
               </ul>
             )}
           </Loaded>

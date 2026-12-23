@@ -106,6 +106,7 @@ export function Review({ id, me }: { id: string; me: Me }) {
         const holes = settled.filter(isHole);
         const errors = d.issues.filter((i) => i.severity === "error");
         const blockedSources = [...new Set(d.claims.filter((c) => c.status !== "rejected" && !c.source.publishable).map((c) => c.source.name))];
+        const kept = blockedSources.length > 0 && d.claims.every((c) => c.status === "rejected" || !c.source.publishable);
         const accepted = d.claims.filter((c) => c.status !== "rejected").length;
         const stop = conflicts.length > 0 ? `Choose a value for ${conflicts.length === 1 ? "the conflict" : `${conflicts.length} conflicts`} first.`
           : errors.length > 0 ? "Fix or reject the values with errors first."
@@ -166,7 +167,13 @@ export function Review({ id, me }: { id: string; me: Me }) {
               </section>
             )}
 
-            {can && (
+            {can && kept && (
+              <div className="bar">
+                <p>For Wedge only. {blockedSources.join(" and ")} can't be published, so there's nothing to decide.</p>
+                <button onClick={() => setDialog("reject")}>Remove</button>
+              </div>
+            )}
+            {can && !kept && (
               <div className="bar">
                 <p>{stop ?? `${accepted} ${accepted === 1 ? "value is" : "values are"} ready to publish.`}</p>
                 <button onClick={() => setDialog("reject")}>Reject all</button>

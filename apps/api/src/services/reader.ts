@@ -9,6 +9,7 @@ import type { SqlDb } from "../lib/db.js";
 import { HttpError } from "../lib/errors.js";
 import { followLink, nextItem, skipItem, submitFindings } from "./agent.js";
 import { autopilot, publishIfSafe } from "./autopilot.js";
+import { adviseNext } from "./triage.js";
 import { aiReady, askAi } from "./ai.js";
 import { matchRequests, sortRequests } from "./requests.js";
 import { organise } from "./organise.js";
@@ -40,7 +41,7 @@ export async function readOne(env: Env, db: SqlDb): Promise<boolean> {
   // A course name alone isn't worth anyone's time to review.
   if (useful.some((v) => v.type !== "course" || v.field !== "name")) {
     const { proposals } = await submitFindings(db, ME, item.id, useful);
-    if ((await autopilot(db)).on) for (const p of proposals) await publishIfSafe(db, p);
+    if ((await autopilot(db)).on) for (const p of proposals) await publishIfSafe(env, db, p);
   } else await skipItem(db, item.id, ME, `Nothing new on this page.${links ? ` ${links} linked ${links === 1 ? "page" : "pages"} to read next.` : ""}`);
   return true;
 }
@@ -48,6 +49,7 @@ export async function readOne(env: Env, db: SqlDb): Promise<boolean> {
 /** Called by its own timer. One page or one round of sorting a run, to stay inside the free plan's limits. */
 export async function readerTurn(env: Env, db: SqlDb): Promise<void> {
   if (!(await aiReady(env, db))) return void (await matchRequests(env, db));
+  if (await adviseNext(env, db)) return;
   if (await readOne(env, db)) return;
   if (await queueClubSites(db)) return;
   if (await matchRequests(env, db)) return;
