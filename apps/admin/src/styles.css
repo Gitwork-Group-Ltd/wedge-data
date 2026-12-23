@@ -42,6 +42,7 @@ h1:focus, main:focus { outline: none; }
 .icon-logout { mask-image: url("./assets/icons/logout.svg"); }
 .icon-hourglass { mask-image: url("./assets/icons/hourglass.svg"); }
 .icon-search { mask-image: url("./assets/icons/search.svg"); }
+.icon-groups { mask-image: url("./assets/icons/groups.svg"); }
 .icon-golf-hole { mask-image: url("./assets/icons/golf-hole.svg"); }
 
 /* Sidebar, or a bar with a menu button when there isn't room */
@@ -326,6 +327,27 @@ dialog h2 { font-size: var(--text-h3); letter-spacing: 0.06em; padding-inline-en
 .close { position: absolute; inset: var(--space-2) var(--space-2) auto auto; width: var(--tap); padding: 0; border: 0; color: var(--black); }
 .close::before { content: ""; width: var(--icon-lg); height: var(--icon-lg); background: currentColor; mask: url("./assets/icons/close.svg") center / contain no-repeat; }
 .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-3); margin-block-start: var(--space-6); }
+
+/* Connect and Knowledge */
+.stacked { display: grid; gap: var(--space-6); }
+.recipe { margin: 0; border-block-start: 1px solid var(--grey-100); }
+.recipe summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--space-1) var(--space-4); min-block-size: var(--tap); align-content: center; list-style: none; }
+.recipe summary::-webkit-details-marker { display: none; }
+.recipe summary::after { content: ""; grid-area: 1 / 2 / 3 / 3; align-self: center; width: 10px; height: 10px; border: solid var(--green-500); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.recipe[open] summary::after { transform: rotate(-135deg); }
+.recipe summary .muted { font: var(--weight-body) var(--text-body-s)/1.4 var(--font-body); letter-spacing: 0; word-spacing: 0; text-transform: none; }
+.recipe > div { padding-block-end: var(--space-6); }
+.recipe h3 { margin-block: var(--space-6) 0; }
+.recipe ol { padding-inline-start: var(--space-6); }
+.recipe ol li { margin-block: var(--space-2); }
+.snippet { margin-block: var(--space-3) var(--space-4); }
+.snippet > div { display: flex; align-items: center; gap: var(--space-3); margin-block-start: var(--space-2); }
+.fields { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr)); gap: 0 var(--space-6); }
+.fields .muted { margin: calc(-1 * var(--space-2)) 0 0; }
+mark { background: var(--colour-fairway-light); color: var(--colour-deep-rough); border-radius: var(--radius-sm); }
+.prose p { white-space: pre-line; overflow-wrap: anywhere; }
+.prose li { max-width: 70ch; margin-block: var(--space-1); overflow-wrap: anywhere; }
+.prose > :first-child { margin-block-start: 0; }
 
 @container (width < 640px) {
   table.stack, .stack tbody, .stack tr, .stack th, .stack td { display: block; }

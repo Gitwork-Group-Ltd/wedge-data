@@ -8,7 +8,7 @@ export const fmtValue = (v: string | number | null | undefined, unit?: string | 
   v === null || v === undefined ? "Not set" : `${typeof v === "number" ? v.toLocaleString("en-GB") : v}${unit ? ` ${unit}` : ""}`;
 
 /** Wedge's own icons, from the Figma icon set. They take the colour of the text around them. */
-export type IconName = "dashboard" | "check" | "map" | "bag" | "document" | "subscribe" | "globe" | "notes" | "logout" | "hourglass" | "golf-hole" | "search";
+export type IconName = "dashboard" | "check" | "map" | "bag" | "document" | "subscribe" | "globe" | "notes" | "logout" | "hourglass" | "golf-hole" | "search" | "groups";
 export const Icon = ({ name }: { name: IconName }) => <span className={`icon icon-${name}`} aria-hidden="true" />;
 
 /** The page's name, shown in the bar at the top. */
@@ -126,5 +126,19 @@ export function KeyReveal({ name, token, onClose, children }: { name: string; to
       <p role="status">{copied === "yes" ? "Copied." : copied === "no" ? "Couldn't copy. Select the key and copy it yourself." : ""}</p>
       <div className="actions"><button onClick={() => navigator.clipboard.writeText(token).then(() => setCopied("yes"), () => setCopied("no"))}>Copy key</button><button className="primary" onClick={onClose}>Done</button></div>
     </Dialog>
+  );
+}
+
+/** Text to copy into another platform, with the button beside it. */
+export function Snippet({ label, children }: { label: string; children: string }) {
+  const [said, setSaid] = useState("");
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const say = (text: string) => { clearTimeout(timer.current); setSaid(text); timer.current = setTimeout(() => setSaid(""), 2500); };
+  return (
+    <div className="snippet">
+      <pre tabIndex={0} role="region" aria-label={label}><code>{children}</code></pre>
+      <div><button type="button" onClick={async () => { try { await navigator.clipboard.writeText(children); say("Copied"); } catch { say("Couldn't copy. Select the text instead."); } }}>Copy<span className="visually-hidden"> {label}</span></button><span role="status">{said}</span></div>
+    </div>
   );
 }

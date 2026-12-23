@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { roleAtLeast } from "@hub/schema";
+import { FIELDS, roleAtLeast } from "@hub/schema";
 import { api, useLoad, type ApiError, type ImportBatch, type Me, type Source } from "../api.js";
 import { countryName, Dialog, Empty, fmtDate, Loaded, plural, Tag, Title } from "../ui.js";
 
@@ -126,7 +126,7 @@ export function Upload({ me, onChange }: { me: Me; onChange: () => Promise<unkno
   );
 }
 
-interface Detail { import: ImportBatch & { parts: number }; sample: VenueRow[]; held: { row: VenueRow; like: { id: string; name: string | null }; reasons: string[] }[] }
+interface Detail { import: ImportBatch & { parts: number }; sample: VenueRow[]; held: { row: VenueRow; like: { id: string; name: string | null }; reasons?: string[]; clash?: { field: string; ours: string | number; from: string; theirs: string | number }[] }[] }
 const place = (v: VenueRow["values"]) => [v.locality, v.region, v.postcode].filter(Boolean).join(", ");
 
 /** Look over a list of venues, then publish or reject all of it. */
@@ -142,10 +142,10 @@ export function ImportPage({ id, me }: { id: string; me: Me }) {
     setAsking(null); setError("");
     let b = load.data!.import as ImportBatch;
     try {
-      setRun({ done: b.published + b.linked + b.held, of: b.venues });
+      setRun({ done: Math.min(b.venues, b.published + b.linked + b.changed + b.held), of: b.venues });
       do {
         b = await api<ImportBatch>(`/imports/${id}/publish`, { body: {} });
-        setRun({ done: b.published + b.linked + b.held, of: b.venues });
+        setRun({ done: Math.min(b.venues, b.published + b.linked + b.changed + b.held), of: b.venues });
       } while (b.state === "publishing");
     } catch (e) { setError(`${(e as ApiError).message} What was published stays. Choose Carry on to finish the rest.`); }
     setRun(null);
@@ -166,6 +166,7 @@ export function ImportPage({ id, me }: { id: string; me: Me }) {
               <div><dt>Venues</dt><dd>{b.venues.toLocaleString("en-GB")}</dd></div>
               <div><dt>Published</dt><dd>{b.published.toLocaleString("en-GB")}</dd></div>
               <div><dt>Already here</dt><dd>{b.linked.toLocaleString("en-GB")}</dd></div>
+              {b.changed > 0 && <div><dt>Brought up to date</dt><dd>{b.changed.toLocaleString("en-GB")}</dd></div>}
               <div><dt>Not sure</dt><dd>{b.held.toLocaleString("en-GB")}</dd></div>
             </dl>
             {open && can && (
@@ -179,8 +180,8 @@ export function ImportPage({ id, me }: { id: string; me: Me }) {
             )}
             {held.length > 0 && (
               <section className="panel" aria-labelledby="held">
-                <div className="section-head"><div><h2 id="held">Not sure about these</h2><p className="muted">Each one is close to a venue you already have, so it wasn't added.</p></div></div>
-                <ul className="rows">{held.map((h) => <li key={h.row.id.value}><a href={`#/venues/${h.like.id}`}><span className="row-title">{String(h.row.values.name)}</span><span className="row-meta">Looks like {h.like.name ?? "an unnamed venue"}: {h.reasons.join(", ")}</span></a></li>)}</ul>
+                <div className="section-head"><div><h2 id="held">Not sure about these</h2><p className="muted">Each one is close to a venue you already have, or says something different from another source. Nothing was overwritten.</p></div></div>
+                <ul className="rows">{held.map((h) => <li key={h.row.id.value}><a href={`#/venues/${h.like.id}`}><span className="row-title">{String(h.row.values.name)}</span><span className="row-meta">{h.clash ? h.clash.map((c) => `${FIELDS.venue[c.field]?.label ?? c.field}: ${c.from} says ${c.ours}, this list says ${c.theirs}`).join(". ") : `Looks like ${h.like.name ?? "an unnamed venue"}: ${h.reasons?.join(", ")}`}</span></a></li>)}</ul>
               </section>
             )}
             {sample.length > 0 && (

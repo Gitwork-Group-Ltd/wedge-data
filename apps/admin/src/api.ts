@@ -106,7 +106,7 @@ export interface Place {
 export interface Places { places: Place[]; total: number; page: number; countries: { code: string; n: number }[]; suggested: boolean }
 export interface ImportBatch {
   id: string; source_id: string; source_name: string; licence: string; attribution: string; title: string; state: "uploading" | "needs_review" | "publishing" | "done" | "rejected";
-  venues: number; published: number; linked: number; held: number; created_at: string; created_by: string; decided_by: string | null; decided_at: string | null; note: string | null;
+  venues: number; published: number; linked: number; changed: number; held: number; created_at: string; created_by: string; decided_by: string | null; decided_at: string | null; note: string | null;
 }
 export interface CourseSummary { id: string; name: string | null; status: string; holes_count: number | null; par_total: number | null; venue_name: string | null; country_code: string | null; version: number | null; published_at: string | null }
 export interface EquipmentSummary { id: string; brand: string | null; name: string | null; category: string | null; model_year: number | null; status: string; natural_key: string; variants: number | null; version: number | null; published_at: string | null }
@@ -118,12 +118,13 @@ export interface AuditEntry { id: string; at: string; actor: string; action: str
 export type MapTone = "on" | "partly" | "off";
 export interface DataMapData {
   checked_at: string;
-  inputs: { id: string; label: string; to: "agent" | "review" | "hub" | "osm" | "licensed"; tag: string; tone: MapTone; status: string }[];
+  inputs: { id: string; label: string; to: "agent" | "review" | "hub" | "osm" | "licensed" | "notes"; tag: string; tone: MapTone; status: string }[];
   agent: { keys: number; last_seen: string | null; queued: number; reading: number; tone: MapTone };
   review: { proposals: number; values: number; lists: number };
   hub: { venues: number; courses: number; equipment: number };
   osm: { courses: number; linked: number; holes: number; greens: number };
   licensed: { clubs: number; linked: number; maybe: number; courses: number; cards: number; greens: number; problems: number };
+  notes: { count: number; tone: MapTone };
   outputs: { id: string; label: string; tone: MapTone }[];
   keys: number;
   records_30_days: number;
@@ -131,8 +132,12 @@ export interface DataMapData {
 export interface Integration {
   id: string; name: string; kind: "api" | "rss" | "page" | "push"; purpose: "import" | "compare"; source_id: string; source_name: string; source_status: string;
   url: string | null; auth_type: "none" | "bearer" | "header"; auth_header: string | null; secret_name: string | null; secret_set: boolean | null; provides: string | null;
-  every_hours: number; course_id: string | null; course_name: string | null; waiting: number; last_run_at: string | null; last_run_ok: 0 | 1 | null; last_run_detail: string | null;
+  every_hours: number; mapping_json: string | null; course_id: string | null; course_name: string | null; waiting: number; last_run_at: string | null; last_run_ok: 0 | 1 | null; last_run_detail: string | null;
   enabled: 0 | 1; tone: MapTone; status: string; last_check_at: string | null; last_check_ok: 0 | 1 | null; last_check_detail: string | null; records: number; last_record_at: string | null;
 }
 export interface ApiKey { id: string; name: string; scope: string; expires_at: string | null; revoked_at: string | null; last_used_at: string | null; created_at: string }
 export interface WorkItem { id: string; url: string; title: string | null; state: "queued" | "reading" | "done" | "nothing" | "failed"; detail: string | null; updated_at: string; integration: string }
+
+export interface Hook { id: string; name: string; site: string; style: "events" | "slack"; roots: string[]; enabled: 0 | 1; sent: number; last_at: string | null; last_ok: 0 | 1 | null; last_detail: string | null }
+export interface NoteShelf { id: string; name: string; about: string; synced_at: string; notes: number; newest: string | null; kinds: string }
+export interface NoteHit { id: string; shelf: string; shelf_name: string; kind: string; title: string; url: string | null; date: string | null; passage: string }

@@ -12,6 +12,9 @@ import { Course, Courses, Venue } from "./pages/Courses.js";
 import { Equipment, EquipmentList } from "./pages/Equipment.js";
 import { Sources } from "./pages/Sources.js";
 import { Integrations } from "./pages/Integrations.js";
+import { Connect } from "./pages/Connect.js";
+import { ConnectNew } from "./pages/ConnectNew.js";
+import { Knowledge, Note } from "./pages/Knowledge.js";
 import { Outputs } from "./pages/Outputs.js";
 import { Audit } from "./pages/Audit.js";
 import "./styles.css";
@@ -19,7 +22,8 @@ import "./styles.css";
 const NAV: [string, [path: string, label: string, icon: IconName][]][] = [
   ["Overview", [["", "Dashboard", "dashboard"], ["review", "Review", "check"]]],
   ["Golf", [["courses", "Courses", "map"], ["equipment", "Equipment", "bag"]]],
-  ["Data", [["sources", "Sources", "document"], ["integrations", "Integrations", "subscribe"], ["api", "Data API", "globe"]]],
+  ["Brain", [["knowledge", "Knowledge", "search"]]],
+  ["Data", [["sources", "Sources", "document"], ["connect", "Connect", "groups"], ["integrations", "Integrations", "subscribe"], ["api", "Data API", "globe"]]],
   ["Records", [["audit", "Audit", "notes"]]],
 ];
 const ROLE = { viewer: "Viewer", reviewer: "Reviewer", admin: "Admin" } as const;
@@ -107,6 +111,8 @@ function App() {
           : section === "equipment" ? (id ? <Equipment key={id} id={id} me={me.data} /> : <EquipmentList />)
           : section === "sources" ? <Sources me={me.data} />
           : section === "integrations" ? <Integrations me={me.data} />
+          : section === "connect" ? (id === "new" ? <ConnectNew me={me.data} /> : <Connect me={me.data} />)
+          : section === "knowledge" ? (id ? <Note key={id} id={decodeURIComponent(id)} /> : <Knowledge />)
           : section === "api" ? <Outputs me={me.data} />
           : section === "audit" ? <Audit />
           : <><Title>Page not found</Title><p><a href="#/">Go to the dashboard</a></p></>}

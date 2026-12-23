@@ -7,7 +7,7 @@ import { Keys } from "./Outputs.js";
 import { Catalogue } from "./Catalogue.js";
 
 const KIND = { api: "API", rss: "RSS", page: "Page", push: "Sends" } as const;
-const TAG = (i: Integration) => (i.purpose === "compare" ? "Compare" : KIND[i.kind]);
+const TAG = (i: Integration) => (i.mapping_json ? "Direct" : i.purpose === "compare" ? "Compare" : KIND[i.kind]);
 const EVERY: [number, string][] = [[1, "Every hour"], [24, "Every day"], [168, "Every week"], [720, "Every 30 days"], [2160, "Every 90 days"]];
 const often = (h: number) => EVERY.find(([n]) => n === h)?.[1] ?? `Every ${h} hours`;
 
@@ -43,7 +43,10 @@ export function Integrations({ me }: { me: Me }) {
     return { tone: r.ok ? "good" : "bad", text: `${i.name}: ${r.detail}.${r.found.length ? ` Found: ${r.found.join(", ")}.` : ""}`.replace("..", ".") };
   });
   const collect = (i: Integration) => run(i, async () => {
-    const r = await api<{ ok: boolean; detail: string }>(`/integrations/${i.id}/run`, { body: {} });
+    type Ran = { ok: boolean; detail: string; more?: boolean; import_id?: string };
+    let r = await api<Ran>(`/integrations/${i.id}/run`, { body: {} });
+    // A long list comes a page at a time, with a gap so the other end isn't hurried.
+    while (r.more && i.mapping_json) { await new Promise((f) => setTimeout(f, r.ok ? 5_200 : 2_500)); r = await api<Ran>(`/integrations/${i.id}/run`, { body: {} }); }
     return { tone: r.ok ? "good" : "bad", text: `${i.name}: ${r.detail}.`.replace("..", ".") };
   });
   const issue = (i: Integration) => run(i, async () => { setKey({ name: i.name, token: (await api(`/integrations/${i.id}/key`, { body: {} })).token }); return null; });
@@ -69,7 +72,7 @@ export function Integrations({ me }: { me: Me }) {
           <div><h2 id="conns">Connections</h2><p className="muted">Web pages, RSS feeds, APIs, and systems that send to us. Switch one off and it stops straight away.</p></div>
           <div className="head-actions">
             {list.data && <span className="muted">{list.data.integrations.filter((i) => i.enabled).length} of {list.data.integrations.length} on</span>}
-            {admin && <button className="primary" onClick={() => setEditing("new")}>Add integration</button>}
+            {admin && <><button onClick={() => setEditing("new")}>Add a page or feed</button><a className="button primary" href="#/connect/new">Connect an API or file</a></>}
           </div>
         </div>
         {list.error && list.data && <ErrorBox error={list.error} retry={list.reload} />}
@@ -147,7 +150,7 @@ function Edit({ item, onClose, onDone }: { item: Integration | null; onClose: ()
         e.preventDefault();
         const f = new FormData(e.currentTarget);
         const v = (k: string) => String(f.get(k) ?? "").trim() || undefined;
-        const body = { name: v("name"), kind, every_hours: Number(v("every_hours") ?? 168), course_id: v("course_id"), source_id: item?.source_id ?? v("source_id"), provides: v("provides"), purpose: v("purpose"), url: v("url"), auth_type: auth, auth_header: v("auth_header"), secret_name: v("secret_name") };
+        const body = { name: v("name"), kind, every_hours: Number(v("every_hours") ?? 168), course_id: v("course_id"), source_id: item?.source_id ?? v("source_id"), provides: v("provides"), purpose: v("purpose"), url: v("url"), auth_type: auth, auth_header: v("auth_header"), secret_name: v("secret_name"), ...(item?.mapping_json ? { mapping: JSON.parse(item.mapping_json) } : {}) };
         setBusy(true); setError("");
         try { await api(item ? `/integrations/${item.id}` : "/integrations", { method: item ? "PUT" : "POST", body }); onDone(body.name!, kind === "push"); }
         catch (x) { setError((x as ApiError).message); setBusy(false); }
@@ -167,10 +170,10 @@ function Edit({ item, onClose, onDone }: { item: Integration | null; onClose: ()
         <label>What it provides (optional)<input name="provides" maxLength={200} defaultValue={item?.provides ?? ""} /></label>
         {kind !== "push" && (
           <>
-            {kind === "api" && <label>Use<select name="purpose" value={purpose} onChange={(e) => setPurpose(e.target.value as typeof purpose)}><option value="import">Import: the agent reads it, a person reviews</option><option value="compare">Compare only, never store</option></select></label>}
+            {kind === "api" && !item?.mapping_json && <label>Use<select name="purpose" value={purpose} onChange={(e) => setPurpose(e.target.value as typeof purpose)}><option value="import">Import: the agent reads it, a person reviews</option><option value="compare">Compare only, never store</option></select></label>}
             <label>{kind === "rss" ? "Feed address" : kind === "page" ? "Page address" : "Address to call"}<input name="url" type="url" required pattern="https://.*" defaultValue={item?.url ?? ""} aria-describedby="url-hint" /><span className="hint" id="url-hint">Starts with https://.{kind === "page" ? " It can also follow scorecard and course links on the same site." : kind === "rss" ? " Entries on other sites are skipped." : " Leave keys out of it."}</span></label>
             {purpose === "import" && <label>Check for changes<select key={kind} name="every_hours" defaultValue={item?.every_hours ?? (kind === "rss" ? 24 : 720)}>{EVERY.map(([h, l]) => <option key={h} value={h}>{l}</option>)}</select></label>}
-            {kind !== "rss" && purpose === "import" && !!courses.data?.courses.length && <label>Course it's about (optional)<select name="course_id" key={courses.data ? "ready" : "wait"} defaultValue={item?.course_id ?? ""}><option value="">Let the agent say</option>{courses.data.courses.map((c) => <option key={c.id} value={c.id}>{c.name ?? "Unnamed course"}{c.venue_name ? `, ${c.venue_name}` : ""}</option>)}</select></label>}
+            {kind !== "rss" && purpose === "import" && !item?.mapping_json && !!courses.data?.courses.length && <label>Course it's about (optional)<select name="course_id" key={courses.data ? "ready" : "wait"} defaultValue={item?.course_id ?? ""}><option value="">Let the agent say</option>{courses.data.courses.map((c) => <option key={c.id} value={c.id}>{c.name ?? "Unnamed course"}{c.venue_name ? `, ${c.venue_name}` : ""}</option>)}</select></label>}
             {kind === "api" && <label>Sign-in<select value={auth} onChange={(e) => setAuth(e.target.value as typeof auth)}><option value="none">None</option><option value="bearer">Bearer token</option><option value="header">Key in a header</option></select></label>}
             {kind === "api" && auth === "header" && <label>Header name<input name="auth_header" required defaultValue={item?.auth_header ?? "X-Api-Key"} /></label>}
             {kind === "api" && auth !== "none" && <label>Name of the Worker secret<input name="secret_name" required pattern="INTEGRATION_[A-Z0-9_]+" defaultValue={item?.secret_name ?? "INTEGRATION_"} autoComplete="off" /><span className="hint">For example INTEGRATION_ACME_KEY. Set the key itself in Cloudflare, never here.</span></label>}

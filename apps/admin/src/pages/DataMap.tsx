@@ -20,11 +20,12 @@ export function DataMap({ data: d }: { data: DataMapData }) {
   const W = 860, rowH = 36, pillH = 28, top = 14;
   const src = { x: 1, w: 226 };
   const inputs = [...d.inputs].sort((a, b) => order(a.to) - order(b.to));
-  const height = Math.max(top * 2 + inputs.length * rowH - (rowH - pillH), 326);
+  const height = Math.max(top * 2 + inputs.length * rowH - (rowH - pillH), 456);
   const agent = { x: 312, y: top, w: 176, h: 58 };
   const review = { x: 312, y: agent.y + agent.h + 30, w: 176, h: 58 };
-  // The paid provider and OpenStreetMap each keep to their own lane, below review.
-  const osm = { x: 312, y: height - top - 48, w: 176, h: 48 };
+  // The paid provider, OpenStreetMap and Wedge's notes each keep to their own lane, below review.
+  const notes = { x: 312, y: height - top - 48, w: 176, h: 48 };
+  const osm = { x: 312, y: notes.y - 62, w: 176, h: 48 };
   const licensed = { x: 312, y: osm.y - 62, w: 176, h: 48 };
   const hub = { x: 544, y: cy(review) - 36, w: 160, h: 72 };
   const out = { x: 745, w: 114, h: 28 };
@@ -37,7 +38,7 @@ export function DataMap({ data: d }: { data: DataMapData }) {
   const osmTone: MapTone = d.osm.courses > 0 ? "on" : "off";
   const outs = d.outputs.filter((o) => o.id !== "osm").map((o, i, all) => ({ ...o, y: cy(hub) - out.h / 2 + (i - (all.length - 1) / 2) * 38 }));
   const osmOut = d.outputs.find((o) => o.id === "osm");
-  const target = { agent, review, hub, osm, licensed };
+  const target = { agent, review, hub, osm, licensed, notes };
   const licTone: MapTone = d.licensed.clubs > 0 ? "on" : "off";
 
   let lane = 0;
@@ -52,7 +53,7 @@ export function DataMap({ data: d }: { data: DataMapData }) {
   const waiting = [d.review.lists && `${n(d.review.lists, "list")}`, d.review.proposals && n(d.review.proposals, "proposal")].filter(Boolean).join(", ") || "Queue clear";
   const toRead = d.agent.queued + d.agent.reading;
   const agentWord = d.agent.keys === 0 ? (toRead ? `Not connected, ${toRead} to read` : "Not connected yet") : toRead ? `${n(toRead, "page")} to read` : d.agent.last_seen ? "Nothing left to read" : "Key made, not seen yet";
-  const summary = `Inputs: ${inputs.map((i) => `${i.label}, ${i.status.toLowerCase()}`).join("; ") || "none connected"}. AI agent: ${agentWord.toLowerCase()}. In review: ${waiting}. Hub: ${published}. Paid provider, kept separate: ${n(d.licensed.clubs, "club")}, ${n(d.licensed.cards, "scorecard")}. OpenStreetMap, kept separate: ${n(d.osm.holes, "hole")} on ${n(d.osm.courses, "course")}. Outputs: ${d.outputs.map((o) => `${o.label}, ${TONE_WORD[o.tone].toLowerCase()}`).join("; ")}.`;
+  const summary = `Inputs: ${inputs.map((i) => `${i.label}, ${i.status.toLowerCase()}`).join("; ") || "none connected"}. AI agent: ${agentWord.toLowerCase()}. In review: ${waiting}. Hub: ${published}. Paid provider, kept separate: ${n(d.licensed.clubs, "club")}, ${n(d.licensed.cards, "scorecard")}. OpenStreetMap, kept separate: ${n(d.osm.holes, "hole")} on ${n(d.osm.courses, "course")}. Knowledge, kept separate: ${n(d.notes.count, "note")}. Outputs: ${d.outputs.map((o) => `${o.label}, ${TONE_WORD[o.tone].toLowerCase()}`).join("; ")}.`;
 
   return (
     <div className="map-frame">
@@ -99,13 +100,18 @@ export function DataMap({ data: d }: { data: DataMapData }) {
         <g>
           <rect x={hub.x} y={hub.y} width={hub.w} height={hub.h} rx={8} className="map-hub" />
           <text x={hub.x + 14} y={hub.y + 30} className="map-head map-on-white">Golf Data Hub</text>
-          <text x={hub.x + 14} y={hub.y + 48} className="map-on-white">{cut(published, 26)}</text>
+          <text x={hub.x + 14} y={hub.y + 48} className="map-on-white">{cut(published, 23)}</text>
         </g>
 
         {osmOut && <Out label={osmOut.label} x={out.x} y={cy(osm) - out.h / 2} w={out.w} h={out.h} tone={osmOut.tone}><Line path={flow(osm.x + osm.w, cy(osm), out.x, cy(osm))} tone={osmTone === "off" ? "off" : osmOut.tone} /></Out>}
         <rect x={osm.x} y={osm.y} width={osm.w} height={osm.h} rx={8} className="map-node" strokeDasharray={osmTone === "off" ? "3 3" : undefined} />
         <text x={osm.x + 14} y={osm.y + 18} className="map-head">OpenStreetMap</text>
         <text x={osm.x + 14} y={osm.y + 33} className="map-soft">{d.osm.courses ? `${n(d.osm.holes, "hole")} on ${n(d.osm.courses, "course")}` : "Kept separate, empty"}</text>
+
+        <Out label="Assistants" x={out.x} y={cy(notes) - out.h / 2} w={out.w} h={out.h} tone={d.notes.tone}><Line path={flow(notes.x + notes.w, cy(notes), out.x, cy(notes))} tone={d.notes.tone} /></Out>
+        <rect x={notes.x} y={notes.y} width={notes.w} height={notes.h} rx={8} className="map-node" strokeDasharray={d.notes.count ? undefined : "3 3"} />
+        <text x={notes.x + 14} y={notes.y + 18} className="map-head">Knowledge</text>
+        <text x={notes.x + 14} y={notes.y + 33} className="map-soft">{d.notes.count ? n(d.notes.count, "note") : "Kept separate, empty"}</text>
 
         <Out label="Wedge app" x={out.x} y={cy(licensed) - out.h / 2} w={out.w} h={out.h} tone="off"><Line path={flow(licensed.x + licensed.w, cy(licensed), out.x, cy(licensed))} tone="off" /></Out>
         <rect x={licensed.x} y={licensed.y} width={licensed.w} height={licensed.h} rx={8} className="map-node" strokeDasharray={licTone === "off" ? "3 3" : undefined} />
@@ -117,7 +123,7 @@ export function DataMap({ data: d }: { data: DataMapData }) {
   );
 }
 
-const order = (to: string) => ["agent", "review", "hub", "licensed", "osm"].indexOf(to);
+const order = (to: string) => ["agent", "review", "hub", "licensed", "osm", "notes"].indexOf(to);
 
 function Out({ label, x, y, w, h, tone, children }: { label: string; x: number; y: number; w: number; h: number; tone: MapTone; children: ReactNode }) {
   return (
