@@ -97,6 +97,8 @@ export interface RunResult {
   detail: string;
   /** Another page is waiting, so call again. */
   more?: boolean;
+  /** The site was visited a moment ago. Nothing was read and nothing is wrong. */
+  wait?: boolean;
   import_id?: string;
 }
 
@@ -109,7 +111,7 @@ export async function collect(env: Env, db: SqlDb, i: IntegrationRow): Promise<R
   let result: RunResult;
   if (i.kind === "rss") {
     const r = await fetchFor(env, db, i, i.url);
-    if (!r.ok && r.wait) return { ok: false, queued: 0, detail: r.detail };
+    if (!r.ok && r.wait) return { ok: false, queued: 0, detail: r.detail, wait: true };
     const items = r.ok ? readFeed(r.text, r.url) : null;
     if (!r.ok || !items) result = { ok: false, queued: 0, detail: r.ok ? "That address isn't an RSS or Atom feed" : r.detail };
     else {
@@ -140,9 +142,13 @@ export async function collectDue(env: Env, db: SqlDb): Promise<void> {
     // The usual gap between requests still applies. What's left waits for the next run.
     for (let n = 0; r.more && r.ok && n < 2; n++) {
       await new Promise((f) => setTimeout(f, Number(env.SITE_GAP_MS ?? 5000) + 100));
-      r = await collect(env, db, (await repo.get(i.id))!);
+      const next = await collect(env, db, (await repo.get(i.id))!);
+      if (next.wait) break;
+      r = next;
     }
-    if (r.more) await repo.recordRun(i.id, true, r.detail);
+    // Told to wait before it began: as if it never ran, so it's tried again next time.
+    if (r.wait) await db.run("UPDATE integrations SET last_run_at = ?, last_run_ok = ?, last_run_detail = ? WHERE id = ?", [i.last_run_at, i.last_run_ok, i.last_run_detail, i.id]);
+    else if (r.more) await repo.recordRun(i.id, true, r.detail);
   } catch (e) {
     await repo.recordRun(i.id, false, e instanceof Error ? e.message.slice(0, 300) : "Failed");
   }

@@ -18,7 +18,7 @@ import { PART_SIZE } from "./imports.js";
 
 const MAX_PAGES = 1000;
 interface Sync { batch: string; record: string; url: string; page: number; parts: number; rows: number; read: number; skipped: Record<string, number>; hash: string }
-export interface StepResult { ok: boolean; queued: number; detail: string; more?: boolean; import_id?: string }
+export interface StepResult { ok: boolean; queued: number; detail: string; more?: boolean; wait?: boolean; import_id?: string }
 
 /** Looks at an address and says what's there. Nothing is stored. */
 export async function look(env: Env, db: SqlDb, i: IntegrationRow): Promise<Shape | { error: string; wait: boolean }> {
@@ -56,7 +56,7 @@ export async function step(env: Env, db: SqlDb, i: IntegrationRow, m: Mapping): 
   const url = s?.url ?? i.url!;
   const got = await read(env, db, i, url);
   if (!got.ok) {
-    if (got.wait) return { ok: false, queued: 0, detail: got.detail, more: true };
+    if (got.wait) return { ok: false, queued: 0, detail: got.detail, more: true, wait: true };
     await abandon(db, i, s);
     return { ok: false, queued: 0, detail: got.detail };
   }
@@ -131,7 +131,7 @@ export async function stepNotes(env: Env, db: SqlDb, i: IntegrationRow, m: Mappi
   const save = (v: string | null) => db.run("UPDATE integrations SET sync_json = ? WHERE id = ?", [v, i.id]);
   const stop = async (detail: string): Promise<StepResult> => { await save(null); return { ok: false, queued: 0, detail }; };
   const got = await read(env, db, i, s.url);
-  if (!got.ok) return got.wait ? { ok: false, queued: 0, detail: got.detail, more: true } : stop(got.detail);
+  if (!got.ok) return got.wait ? { ok: false, queued: 0, detail: got.detail, more: true, wait: true } : stop(got.detail);
   const data = got.cut ? null : readBody(got.text, got.type);
   if (!data) return stop(got.cut ? "The answer is too big to read in one go. Ask for fewer at a time." : "It no longer answers with data the hub can read");
   const { rows, skipped, total } = applyNotes(data.body, m);

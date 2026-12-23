@@ -24,6 +24,9 @@ describe("text made to be slow", () => {
   it("still finds what it should", () => {
     expect(redact(`x-eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJmaWN0aW9uYWwifQ.c2ln and https://docs.example.test/a-long-page-name.html`).text).toBe("x-[removed] and https://docs.example.test/a-long-page-name.html");
     expect(plain('<li class="a">One<li>Two<style type="x">p{}</style>')).toBe("- One\n- Two");
+    expect(plain('<p>Kept</p><script data-a="x<y">var dropped = 1;</script>')).toBe("Kept");
+    const atom = `<feed><entry><id>1</id><title>T</title><link rel="http://x.example.test/related" href="https://x.example.test/no"/><link rel="alternate" href="https://x.example.test/yes"/></entry></feed>`;
+    expect(readBody(atom, "")!.body).toMatchObject([{ link: "https://x.example.test/yes" }]);
   });
   it("splits lists by size, keeping every item once", () => {
     const items = ["é".repeat(10), "b", "c".repeat(30), "d"];
@@ -118,6 +121,14 @@ describe("imports and timers", () => {
     const next = capped();
     await collectDue(next.env, next.db);
     expect((await h.db.all<{ d: string }>("SELECT last_run_detail AS d FROM integrations ORDER BY last_run_at")).map((x) => x.d)).toEqual(["Started, but didn't finish", expect.stringContaining("Nothing new")]);
+  });
+
+  it("tries again soon when the site was visited a moment ago", async () => {
+    answer(() => ({ data: [] }));
+    const id = await connect("one", M);
+    await h.db.run("INSERT INTO site_visits (host, last_at) VALUES ('one.example.test', ?)", [new Date().toISOString()]);
+    await collectDue({ ...h.env, SITE_GAP_MS: "60000" }, h.db);
+    expect(await h.db.first("SELECT last_run_at, last_run_detail FROM integrations WHERE id = ?", [id])).toEqual({ last_run_at: null, last_run_detail: null });
   });
 
   it("isn't held up by receivers with nothing to be told", async () => {

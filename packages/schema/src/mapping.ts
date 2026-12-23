@@ -88,14 +88,14 @@ const entities = (t: string) => t.replace(/&(#x?[0-9a-f]{1,6}|[a-z]{2,8});/gi, (
 /** Web markup as plain text. Text that isn't markup is left as it is. Every pattern stops at the next "<", so no page can make it slow. */
 export function plain(t: string): string {
   if (!/<\/?[a-z][^<>]*>/i.test(t)) return /&(#\d{1,7}|[a-z]{1,8});/i.test(t) ? entities(t).trim() : t.trim();
-  return entities(t.replace(/<(script|style)\b[^<>]*>[\s\S]*?(<\/\1\s*>|$)/gi, "").replace(/<li\b[^<>]*>/gi, "\n- ").replace(/<(br|\/p|\/div|\/h[1-6]|\/ul|\/ol|\/tr|\/blockquote)\b[^<>]*>/gi, "\n").replace(/<\/?[a-z][^<>]*>/gi, ""))
+  return entities(t.replace(/<(script|style)\b[^>]{0,500}>[\s\S]*?(<\/\1\s*>|$)/gi, "").replace(/<li\b[^<>]*>/gi, "\n- ").replace(/<(br|\/p|\/div|\/h[1-6]|\/ul|\/ol|\/tr|\/blockquote)\b[^<>]*>/gi, "\n").replace(/<\/?[a-z][^<>]*>/gi, ""))
     .replace(/[ \t]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 /** Atom keeps its link in an attribute, sometimes with others beside it. */
 function atomLink(e: string): string | null {
   for (const [tag] of [...e.matchAll(/<link\b[^<>]{1,1000}>/gi)].slice(0, 20)) {
-    const rel = /\srel=["']([a-z]{1,30})["']/i.exec(tag)?.[1];
+    const rel = /\srel=["']([^"']{1,200})["']/i.exec(tag)?.[1];
     const href = /\shref=["']([^"'\s]{1,900})["']/i.exec(tag)?.[1];
     if (href && (!rel || rel.toLowerCase() === "alternate")) return href;
   }
