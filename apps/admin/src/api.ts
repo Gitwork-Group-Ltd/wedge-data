@@ -44,6 +44,7 @@ export function useFresh(...loads: { reload: () => unknown }[]) {
   }, []);
 }
 
+/** Loads a path, and again when it changes. An empty path loads nothing. */
 export function useLoad<T>(path: string): Load<T> {
   const [state, set] = useState<{ path: string; data: T | null; error: ApiError | null; loading: boolean }>({ path, data: null, error: null, loading: true });
   const reload = useCallback(async () => {
@@ -56,7 +57,8 @@ export function useLoad<T>(path: string): Load<T> {
   }, [path]);
   useEffect(() => {
     let live = true;
-    set({ path, data: null, error: null, loading: true });
+    set({ path, data: null, error: null, loading: path !== "" });
+    if (!path) return;
     api<T>(path).then(
       (data) => live && set({ path, data, error: null, loading: false }),
       (error) => live && set({ path, data: null, error, loading: false }),

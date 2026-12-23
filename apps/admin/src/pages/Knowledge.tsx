@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from "react";
-import { useLoad, type NoteHit, type NoteShelf } from "../api.js";
-import { Empty, fmtDate, Loaded, plural, Search, Tag, Title, useSettled } from "../ui.js";
+import { useLoad, type EquipmentSummary, type NoteHit, type NoteShelf, type Places } from "../api.js";
+import { countryName, Empty, fmtDate, Loaded, plural, Search, Tag, Title, useSettled } from "../ui.js";
 
-const kind = (k: string) => k[0]!.toUpperCase() + k.slice(1);
+const KIND: Record<string, string> = { doc: "Document", pdf: "PDF", item: "Article" };
+const kind = (k: string) => KIND[k] ?? k[0]!.toUpperCase() + k.slice(1);
 const link = (id: string) => `#/knowledge/${encodeURIComponent(id)}`;
 
 /** Everything Wedge has written down, in one search. */
@@ -10,16 +11,26 @@ export function Knowledge() {
   const [text, setText] = useState("");
   const q = useSettled(text);
   const load = useLoad<{ shelves?: NoteShelf[]; recent?: Omit<NoteHit, "passage">[]; hits?: NoteHit[]; loose?: boolean }>(q ? `/notes?q=${encodeURIComponent(q)}` : "/notes");
+  // The golf data is searched at the same time, so there's one place to look.
+  const golf = useLoad<Places | null>(q ? `/places?q=${encodeURIComponent(q)}` : "");
+  const gear = useLoad<{ equipment: EquipmentSummary[] } | null>(q ? `/equipment?q=${encodeURIComponent(q)}` : "");
+  const venues = q && golf.data && !golf.data.suggested ? golf.data : null;
+  const models = q ? (gear.data?.equipment ?? []) : [];
   const hits = load.data?.hits;
-  const found = !q || load.error ? "" : !hits ? "Searching…" : hits.length === 0 ? "Nothing found" : `${hits.length === 30 ? "Top 30 matches" : plural(hits.length, "match", "matches")}${load.data?.loose ? ", with some of those words" : ""}`;
+  const found = !q || load.error ? "" : !hits ? "Searching…" : [venues?.total && plural(venues.total, "venue"), models.length && plural(models.length, "club model"), hits.length && `${hits.length === 30 ? "top 30 notes" : plural(hits.length, "note")}${load.data?.loose ? " with some of those words" : ""}`].filter(Boolean).join(", ").replace(/^t/, "T") || "Nothing found";
   return (
     <>
-      <Title sub="Wiki pages, meeting notes and releases. Only people who sign in can see them, and only the keys you allow.">Knowledge</Title>
-      <section className="panel" aria-label="Search notes">
+      <Title sub="Wiki pages, meeting notes and releases. Only people who sign in and keys you allow can see them. Searches clubs, courses and equipment too.">Knowledge</Title>
+      <section className="panel" aria-label="Search">
         <Search label="Search what Wedge knows" hint="Ask it the way you'd ask a person, or type a few words." value={text} onChange={setText} found={found} />
         {(q || load.error) && <Loaded load={load}>
-          {({ hits: h = [] }) => h.length === 0 ? <Empty title="No notes match">Try fewer words, or a different one.</Empty> : (
-            <ul className="rows">{h.map((n) => <li key={n.id}><a href={link(n.id)}><span className="row-title">{n.title}</span><span className="row-meta"><Passage text={n.passage} /><br />{n.date ? `${fmtDate(n.date)}, ` : ""}{n.shelf_name}</span><Tag>{kind(n.kind)}</Tag></a></li>)}</ul>
+          {({ hits: h = [] }) => h.length === 0 && !venues?.total && !models.length ? <Empty title="Nothing matches">Try fewer words, or a different one.</Empty> : (
+            <ul className="rows">
+              {venues?.places.slice(0, 3).map((p) => <li key={p.id}><a href={`#/venues/${p.id}`}><span className="row-title">{p.name ?? "Unnamed venue"}</span><span className="row-meta">{[p.locality, p.country_code && countryName(p.country_code)].filter(Boolean).join(", ")}{p.cards > 0 && `. ${plural(p.cards, "scorecard")}`}</span><Tag tone="good">Venue</Tag></a></li>)}
+              {(venues?.total ?? 0) > 3 && <li><a href="#/courses"><span className="row-title">{plural(venues!.total - 3, "more venue")}</span><span className="row-meta">Search under Courses to see them all</span></a></li>}
+              {models.slice(0, 3).map((m) => <li key={m.id}><a href={`#/equipment/${m.id}`}><span className="row-title">{m.name ? [m.brand, m.name].filter(Boolean).join(" ") : m.natural_key.split("|").filter(Boolean).join(" ")}</span><span className="row-meta">{m.model_year ?? "Year not known"}</span><Tag>Equipment</Tag></a></li>)}
+              {h.map((n) => <li key={n.id}><a href={link(n.id)}><span className="row-title">{n.title}</span><span className="row-meta"><Passage text={n.passage} /><br />{n.date ? `${fmtDate(n.date)}, ` : ""}{n.shelf_name}</span><Tag>{kind(n.kind)}</Tag></a></li>)}
+            </ul>
           )}
         </Loaded>}
       </section>
