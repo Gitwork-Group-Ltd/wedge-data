@@ -23,6 +23,9 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - Rejecting a source stops new imports, publishing and rollback. It does not take down values already live.
 - The agent can't read PDFs, images or JavaScript-only pages.
 - Compare-only connections can be tested, but comparing isn't built.
+- `scripts/elevation/heights.py` has never had a successful reply. The Environment Agency server answered 429 (too many requests) to all five tries on 23 December 2026, including the first.
+- Venues held back from an import are listed, but there is no button yet to link or add one.
+- Rejecting an import deletes its waiting rows. The source record stays.
 - Equipment goes through the same claims, review, publish and rollback as courses. A model is the thing published; its clubs, lofts and lengths are variants of it.
 - Equipment specs keep one unit per field, named in the field (`loft_deg`, `length_in`, `offset_mm`), because makers publish them that way. 0 is a real value for loft, bounce and offset.
 - A model's identity is brand, category, year (if known) and name. Importing it again finds the same model.

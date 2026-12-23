@@ -12,7 +12,7 @@ const ITEMS: { name: string; state: State; gives: string; next: string }[] = [
   { name: "Course matching", state: "ready", gives: "One Wedge ID per venue, with every other system's ID held against it.", next: "Runs by itself on each import." },
   { name: "Handicap and scoring", state: "ready", gives: "Course handicap, strokes per hole, net score and Stableford.", next: "Call POST /v1/scoring with a Data API key." },
   { name: "OpenStreetMap course maps", state: "partly", gives: "Greens, tees, fairways and bunkers. Free, but kept in its own database under its own licence.", next: "Needs file storage (R2) switched on in Cloudflare, and a lawyer's view on the licence." },
-  { name: "Ground height (lidar)", state: "partly", gives: "Slope and plays-like yardages from the national surveys. Free.", next: "Follows the course maps, because it needs to know where the greens are." },
+  { name: "Ground height (lidar)", state: "partly", gives: "Slope and plays-like yardages from the national surveys. Free.", next: "Not proven yet: the survey's server turned our test away. Also needs the course maps." },
   { name: "Apple WeatherKit", state: "key", gives: "Wind and weather for a course.", next: "Needs a WeatherKit key from Wedge's Apple developer account." },
   { name: "Open-Meteo", state: "key", gives: "The same, if WeatherKit falls short.", next: "Needs a paid plan for commercial use." },
   { name: "Google Places", state: "key", gives: "A second opinion on addresses. Only the place ID can be kept.", next: "Pay per call. Hold off until the free directory shows gaps." },
