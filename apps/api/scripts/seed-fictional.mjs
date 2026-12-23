@@ -56,7 +56,7 @@ function course(name) {
   pars.forEach((p, i) => out.push(claim({ type: "hole", hole: i + 1 }, "par", p)));
   return out;
 }
-const submit = (key, title, claims, root_id) => call("/pipeline/proposals", { token: pipeline, body: { idempotency_key: key, title, root_type: "course", venue_id: venue.root_id, root_id, claims } });
+const submit = (key, title, claims, root_id, root_type = "course") => call("/pipeline/proposals", { token: pipeline, body: { idempotency_key: key, title, root_type, venue_id: root_type === "course" ? venue.root_id : undefined, root_id, claims } });
 
 const first = await submit("seed-c1", "Fictional Links: Old Course", course("Fictional Old Course"));
 await call(`/admin/api/proposals/${first.id}/publish`, { as: "admin", body: { approve_all: true, note: "Seed" } });
@@ -69,6 +69,15 @@ await submit("seed-c1-b", "Fictional Links: Old Course update", [
 await submit("seed-c2", "Fictional Links: New Course", course("Fictional New Course"));
 const partial = course("Fictional Short Course").filter((c) => !(c.field === "stroke_index" && c.target.hole > 16));
 await submit("seed-c3", "Fictional Links: Short Course (incomplete card)", partial);
+// A made-up set of irons: one version live, and a change with a loft that needs a reason.
+const irons = (lofts) => [
+  claim({ type: "equipment_model" }, "brand", "Fictional Forge"), claim({ type: "equipment_model" }, "name", "Testmaker Irons"), claim({ type: "equipment_model" }, "category", "irons"),
+  ...Object.entries(lofts).flatMap(([club, loft], i) => [["club", club], ["loft_deg", loft], ["lie_deg", 61 + i / 2], ["length_in", 38 - i / 2], ["offset_mm", Math.max(0, 4 - i)], ["handedness", "both"]]
+    .map(([field, value]) => claim({ type: "equipment_variant", variant_key: club.toLowerCase() }, field, value))),
+];
+const set = await submit("seed-e1", "Fictional Forge Testmaker Irons", irons({ 5: 24, 6: 27, 7: 31, 8: 35, 9: 40, PW: 45 }), undefined, "equipment");
+await call(`/admin/api/proposals/${set.id}/publish`, { as: "admin", body: { approve_all: true, note: "Seed" } });
+await submit("seed-e2", "Fictional Forge Testmaker Irons: new lofts", irons({ 5: 24, 6: 27, 7: 3.1, 8: 34, 9: 40, PW: 45, SW: 54 }), undefined, "equipment");
 // Connections of each kind, switched off. The addresses are fictional, so testing one here says it can't connect.
 const web = await call("/admin/api/sources", { as: "admin", body: fixture("Fictional Heath website") });
 await call(`/admin/api/sources/${web.id}/review`, { as: "admin", body: { status: "approved" } });

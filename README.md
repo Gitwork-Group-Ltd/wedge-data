@@ -39,3 +39,20 @@ pnpm typecheck && pnpm test && pnpm build
 ```
 
 Set `OLLAMA_URL` to also test the agent against a real model.
+
+## Importing equipment
+
+1. Add the maker as a source ("Equipment maker website") and have an admin approve it.
+2. Check the file. This is a dry run and sends nothing:
+
+   ```bash
+   node apps/api/scripts/import-equipment.mjs data/equipment/file.csv
+   ```
+
+3. Send it for review with `HUB_URL` and `HUB_PIPELINE_TOKEN` set, and one `"Brand=source-id"` for each brand:
+
+   ```bash
+   node apps/api/scripts/import-equipment.mjs data/equipment/file.csv --send "Brand=source-id"
+   ```
+
+Nothing is published until a person approves it.
