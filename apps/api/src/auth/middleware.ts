@@ -45,8 +45,9 @@ export function requireToken(scopes: TokenScope[]): MiddlewareHandler<AppBinding
     const tokens = new TokensRepo(new D1Adapter(c.env.CORE_DB));
     const tok = await tokens.verify(raw);
     if (!tok) throw unauthorised("API token is invalid, expired or revoked");
+    if (tok.integration_id && !tok.integration_enabled) throw forbidden("This integration is switched off");
     if (!scopes.includes(tok.scope)) throw forbidden(`This token's scope (${tok.scope}) cannot use this route`);
-    c.set("actor", { kind: "token", id: tok.id, scope: tok.scope, name: tok.name });
+    c.set("actor", { kind: "token", id: tok.id, scope: tok.scope, name: tok.name, sourceId: tok.source_id, integrationId: tok.integration_id });
     await next();
   };
 }

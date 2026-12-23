@@ -1,0 +1,41 @@
+# Golf Data Hub
+
+Collects golf course, venue and equipment data from permitted sources, records where every value came from, has a person approve it, and serves it through an API.
+
+In development. Nothing is deployed. All golf data in this repo is fictional.
+
+| Folder | What it is |
+|---|---|
+| `apps/api` | Cloudflare Worker: admin API, `/v1` data API, `/pipeline` for systems that send data, `/agent` and `/mcp` for the AI agent |
+| `apps/admin` | Admin app |
+| `packages/schema` | Shared fields, checks and types |
+| `agent` | AI agent: Ollama reader and Hermes setup |
+| `docs` | Brief, plan, decisions, licensing |
+
+## Run it locally
+
+Needs Node 22 and pnpm.
+
+```bash
+pnpm install && pnpm build
+```
+
+```bash
+cd apps/api && node scripts/dev-setup.mjs && pnpm migrate:local && pnpm dev
+```
+
+In a second terminal, add fictional data:
+
+```bash
+cd apps/api && node scripts/seed-fictional.mjs
+```
+
+Sign-in uses Cloudflare Access. Locally, send a token from `apps/api/.wrangler/dev-jwt.json` in the `cf-access-jwt-assertion` header.
+
+## Checks
+
+```bash
+pnpm typecheck && pnpm test && pnpm build
+```
+
+Set `OLLAMA_URL` to also test the agent against a real model.

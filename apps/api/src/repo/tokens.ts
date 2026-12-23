@@ -11,18 +11,24 @@ export interface TokenRow {
   last_used_at: string | null;
   created_at: string;
   created_by: string;
+  integration_id: string | null;
+  source_id: string | null;
+  integration_enabled: 0 | 1 | null;
 }
+
+const SELECT = `SELECT t.id, t.name, t.scope, t.expires_at, t.revoked_at, t.last_used_at, t.created_at, t.created_by, t.integration_id,
+  i.source_id, i.enabled AS integration_enabled FROM api_tokens t LEFT JOIN integrations i ON i.id = t.integration_id`;
 
 export class TokensRepo {
   constructor(private readonly db: SqlDb) {}
 
   /** Creates a token and returns the plaintext once. Only its hash is stored. */
-  async create(name: string, scope: TokenScope, createdBy: string, expiresAt: string | null) {
+  async create(name: string, scope: TokenScope, createdBy: string, expiresAt: string | null, integrationId: string | null = null) {
     const token = newToken();
     const id = uuidv7();
     await this.db.run(
-      "INSERT INTO api_tokens (id, name, token_hash, scope, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-      [id, name, await sha256Hex(token), scope, createdBy, nowIso(), expiresAt],
+      "INSERT INTO api_tokens (id, name, token_hash, scope, created_by, created_at, expires_at, integration_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+      [id, name, await sha256Hex(token), scope, createdBy, nowIso(), expiresAt, integrationId],
     );
     return { id, token };
   }
@@ -30,7 +36,7 @@ export class TokensRepo {
   async verify(raw: string): Promise<TokenRow | null> {
     if (raw.length > 200) return null;
     const row = await this.db.first<TokenRow>(
-      "SELECT id, name, scope, expires_at, revoked_at, last_used_at, created_at, created_by FROM api_tokens WHERE token_hash = ?",
+      `${SELECT} WHERE t.token_hash = ?`,
       [await sha256Hex(raw)],
     );
     if (!row || row.revoked_at) return null;
@@ -43,9 +49,7 @@ export class TokensRepo {
   }
 
   list() {
-    return this.db.all<TokenRow>(
-      "SELECT id, name, scope, expires_at, revoked_at, last_used_at, created_at, created_by FROM api_tokens ORDER BY created_at DESC",
-    );
+    return this.db.all<TokenRow>(`${SELECT} ORDER BY t.created_at DESC`);
   }
 
   async revoke(id: string) {

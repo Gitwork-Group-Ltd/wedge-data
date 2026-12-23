@@ -4,7 +4,7 @@ import { Empty, fmtTime, Loaded, Title } from "../ui.js";
 const LABEL: Record<string, string> = {
   "proposal.submitted": "Proposal submitted", "proposal.rejected": "Proposal rejected", "claim.approved": "Value approved", "claim.rejected": "Value rejected",
   "publication.created": "Published", "publication.rolled_back": "Rolled back", "source.created": "Source added", "source.updated": "Source edited",
-  "source.reviewed": "Source reviewed", "source_record.created": "Source record stored", "token.created": "Token created", "token.revoked": "Token revoked", "user.updated": "User changed",
+  "source.reviewed": "Source reviewed", "source_record.created": "Source record stored", "integration.created": "Integration added", "integration.updated": "Integration edited", "integration.tested": "Integration tested", "integration.run": "Integration run", "agent.read": "Page read by the agent", "integration.enabled": "Integration switched on", "integration.disabled": "Integration switched off", "token.created": "Token created", "token.revoked": "Token revoked", "user.updated": "User changed",
 };
 
 export function Audit() {

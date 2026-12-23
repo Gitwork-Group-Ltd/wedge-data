@@ -7,10 +7,12 @@ import { ReviewList } from "./pages/ReviewList.js";
 import { Review } from "./pages/Review.js";
 import { Course, Courses } from "./pages/Courses.js";
 import { Sources } from "./pages/Sources.js";
+import { Integrations } from "./pages/Integrations.js";
+import { Outputs } from "./pages/Outputs.js";
 import { Audit } from "./pages/Audit.js";
 import "./styles.css";
 
-const NAV = [["", "Overview"], ["review", "Review"], ["courses", "Courses"], ["sources", "Sources"], ["audit", "Audit"]] as const;
+const NAV = [["", "Overview"], ["review", "Review"], ["courses", "Courses"], ["sources", "Sources"], ["integrations", "Integrations"], ["api", "Data API"], ["audit", "Audit"]] as const;
 
 function useRoute(): string[] {
   const read = () => location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
@@ -43,6 +45,8 @@ function App() {
           : section === "review" ? (id ? <Review key={id} id={id} me={me.data} /> : <ReviewList />)
           : section === "courses" ? (id ? <Course key={id} id={id} me={me.data} /> : <Courses />)
           : section === "sources" ? <Sources me={me.data} />
+          : section === "integrations" ? <Integrations me={me.data} />
+          : section === "api" ? <Outputs me={me.data} />
           : section === "audit" ? <Audit />
           : <div className="empty"><h1>Page not found</h1><p><a href="#/">Go to the overview</a></p></div>}
       </main>

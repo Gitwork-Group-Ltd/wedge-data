@@ -1,0 +1,155 @@
+/**
+ * The only code that makes requests to outside sites. GET only, public https hosts only,
+ * spaced out per site, robots.txt respected for pages and feeds, size and time capped.
+ */
+import type { Env } from "../env.js";
+import type { SqlDb } from "../lib/db.js";
+import { badRequest } from "../lib/errors.js";
+import { nowIso } from "../lib/ids.js";
+import { robotsAllows, sameSite } from "../lib/page.js";
+import type { IntegrationRow } from "../repo/integrations.js";
+
+const MAX_BYTES = 768 * 1024;
+const AGENT = "golf-data-hub";
+
+/** Public HTTPS hosts only: no IP addresses, internal names, odd ports or credentials in the URL. */
+export function checkUrl(raw: string): string {
+  let u: URL;
+  try {
+    u = new URL(raw);
+  } catch {
+    throw badRequest("invalid_field", "url is not a valid address");
+  }
+  const host = u.hostname.toLowerCase();
+  if (u.protocol !== "https:") throw badRequest("invalid_field", "url must start with https://");
+  if (u.username || u.password) throw badRequest("invalid_field", "Don't put credentials in the url. Use a named secret.");
+  if (u.port) throw badRequest("invalid_field", "url must use the standard https port");
+  if (!host.includes(".") || host.startsWith("[") || /^[\d.]+$/.test(host) || /(^|\.)(localhost|local|internal|lan|home|arpa)\.?$/.test(host)) {
+    throw badRequest("invalid_field", "url must be a public web address");
+  }
+  for (const k of u.searchParams.keys()) {
+    if (/key|token|secret|password|signature/i.test(k)) throw badRequest("invalid_field", `"${k}" in the url looks like a credential. Use a named secret.`);
+  }
+  u.hash = "";
+  return u.toString();
+}
+
+export function secretFor(env: Env, name: string | null): string | null {
+  if (!name || !/^INTEGRATION_[A-Z0-9_]+$/.test(name)) return null;
+  const v = (env as unknown as Record<string, unknown>)[name];
+  return typeof v === "string" && v ? v : null;
+}
+
+export type Fetched =
+  | { ok: true; url: string; status: number; type: string; text: string; cut: boolean }
+  /** wait: the site was visited a moment ago. Try later; nothing is wrong. */
+  | { ok: false; wait?: boolean; detail: string };
+
+const siteOf = (url: string) => new URL(url).hostname.toLowerCase();
+
+/** Books a slot for this site. Atomic, so two runs can't both take it. */
+async function takeTurn(env: Env, db: SqlDb, host: string): Promise<boolean> {
+  const gap = Number(env.SITE_GAP_MS ?? 5000);
+  const { changes } = await db.run(
+    `INSERT INTO site_visits (host, last_at) VALUES (?, ?) ON CONFLICT(host) DO UPDATE SET last_at = excluded.last_at WHERE site_visits.last_at <= ?`,
+    [host, nowIso(), new Date(Date.now() - gap).toISOString()],
+  );
+  return changes > 0;
+}
+
+async function get(url: string, headers: Record<string, string>): Promise<Response | string> {
+  try {
+    return await fetch(url, { headers: { "user-agent": AGENT, ...headers }, redirect: "manual", signal: AbortSignal.timeout(8_000) });
+  } catch (e) {
+    return e instanceof Error && e.name === "TimeoutError" ? "No answer within 8 seconds" : "Couldn't connect";
+  }
+}
+
+async function readCapped(res: Response, max: number): Promise<{ text: string; cut: boolean }> {
+  if (!res.body) return { text: "", cut: false };
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let text = "";
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return { text: text + decoder.decode(), cut: false };
+    size += value.byteLength;
+    text += decoder.decode(value, { stream: true });
+    if (size > max) {
+      await reader.cancel();
+      return { text, cut: true };
+    }
+  }
+}
+
+/** A site that has no robots.txt allows us. One whose robots.txt fails to load does not (RFC 9309). */
+async function robotsFor(db: SqlDb, url: string): Promise<string | null> {
+  const host = siteOf(url);
+  const row = await db.first<{ robots: string | null; robots_at: string | null }>("SELECT robots, robots_at FROM site_visits WHERE host = ?", [host]);
+  if (row?.robots_at && row.robots !== null && Date.now() - Date.parse(row.robots_at) < 86_400_000) return row.robots;
+  let res = await get(`https://${host}/robots.txt`, {});
+  if (typeof res !== "string" && res.status >= 300 && res.status < 400) {
+    const to = res.headers.get("location");
+    try {
+      const next = checkUrl(new URL(to ?? "", `https://${host}/`).href);
+      res = sameSite(next, url) ? await get(next, {}) : "elsewhere";
+    } catch {
+      return null;
+    }
+  }
+  if (typeof res === "string" || res.status >= 500 || (res.status >= 300 && res.status < 400)) return null;
+  const robots = res.ok ? (await readCapped(res, 100_000)).text.slice(0, 100_000) : "";
+  await db.run("UPDATE site_visits SET robots = ?, robots_at = ? WHERE host = ?", [robots, nowIso(), host]);
+  return robots;
+}
+
+export async function fetchFor(env: Env, db: SqlDb, i: IntegrationRow, target: string): Promise<Fetched> {
+  let url = checkUrl(target);
+  const headers: Record<string, string> = { accept: i.kind === "api" ? "application/json" : i.kind === "rss" ? "application/rss+xml, application/atom+xml, application/xml, text/html" : "text/html" };
+  const crawl = i.kind !== "api";
+  if (i.auth_type !== "none") {
+    const secret = secretFor(env, i.secret_name);
+    if (!secret) return { ok: false, detail: `The secret ${i.secret_name} isn't set on the Worker` };
+    // A credential only ever goes to the host it was set up for.
+    if (siteOf(url) !== siteOf(i.url!)) return { ok: false, detail: "That address is on a different host" };
+    if (i.auth_type === "bearer") headers.authorization = `Bearer ${secret}`;
+    else headers[i.auth_header!] = secret;
+  }
+  if (!(await takeTurn(env, db, siteOf(url)))) return { ok: false, wait: true, detail: "This site was visited a moment ago. Try again in a few seconds." };
+
+  for (let hop = 0; ; hop++) {
+    if (crawl) {
+      const robots = await robotsFor(db, url);
+      if (robots === null) return { ok: false, detail: "Couldn't read the site's robots.txt, so it was left alone" };
+      if (!robotsAllows(robots, url, AGENT)) return { ok: false, detail: "The site's robots.txt asks us not to read this page" };
+    }
+    const res = await get(url, headers);
+    if (typeof res === "string") return { ok: false, detail: res };
+    if (res.status >= 300 && res.status < 400) {
+      // Pages often move to www or a new path. Follow within the same site only, never with an API key.
+      const to = res.headers.get("location");
+      if (!crawl || !to || hop >= 2) return { ok: false, detail: `Redirects elsewhere (${res.status}). Use the final address.` };
+      let next: string;
+      try {
+        next = checkUrl(new URL(to, url).href);
+      } catch {
+        return { ok: false, detail: "Redirects to an address we can't use" };
+      }
+      if (!sameSite(next, target)) return { ok: false, detail: `Redirects to another site, ${siteOf(next)}` };
+      url = next;
+      await db.run("INSERT INTO site_visits (host, last_at) VALUES (?, ?) ON CONFLICT(host) DO UPDATE SET last_at = excluded.last_at", [siteOf(url), nowIso()]);
+      continue;
+    }
+    if (res.status === 401 || res.status === 403) return { ok: false, detail: `Refused (${res.status}).${crawl ? "" : " Check the credential."}` };
+    if (!res.ok) return { ok: false, detail: `Answered with an error (${res.status})` };
+    const type = (res.headers.get("content-type") ?? "").toLowerCase();
+    if (/pdf|image|video|audio|zip|octet-stream/.test(type)) return { ok: false, detail: `That's a ${type.split(";")[0]} file. Only text can be read so far.` };
+    try {
+      const { text, cut } = await readCapped(res, MAX_BYTES);
+      return { ok: true, url, status: res.status, type, text, cut };
+    } catch {
+      return { ok: false, detail: "The connection dropped part-way" };
+    }
+  }
+}

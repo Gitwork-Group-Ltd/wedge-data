@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { ApiError, Load } from "./api.js";
 
 export const fmtDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "No date");
@@ -61,5 +61,18 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
       <h2 id="dialog-title">{title}</h2>
       {children}
     </dialog>
+  );
+}
+
+/** A new key, shown once. */
+export function KeyReveal({ name, token, onClose, children }: { name: string; token: string; onClose: () => void; children: ReactNode }) {
+  const [copied, setCopied] = useState<"yes" | "no" | null>(null);
+  return (
+    <Dialog title={`Key for ${name}`} onClose={onClose}>
+      <p><strong>Copy it now. It won't be shown again.</strong> {children}</p>
+      <label>Key<input readOnly value={token} className="mono" onFocus={(e) => e.target.select()} /></label>
+      <p role="status">{copied === "yes" ? "Copied." : copied === "no" ? "Couldn't copy. Select the key and copy it yourself." : ""}</p>
+      <div className="actions"><button onClick={() => navigator.clipboard.writeText(token).then(() => setCopied("yes"), () => setCopied("no"))}>Copy key</button><button className="primary" onClick={onClose}>Done</button></div>
+    </Dialog>
   );
 }

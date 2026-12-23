@@ -62,6 +62,8 @@ export interface ClaimInput {
   unit?: string | null;
   source_record_id: string;
   observed_at: string;
+  /** The words the value was read from. */
+  evidence?: string | null;
 }
 
 export interface ProposalInput {
@@ -83,6 +85,8 @@ export async function submitProposal(
   actor: string,
   via: "pipeline" | "agent" | "admin",
   input: ProposalInput,
+  /** Set when the token belongs to an integration: every record must come from this source. */
+  onlySourceId: string | null = null,
 ): Promise<{ id: string; root_id: string; created: boolean }> {
   const existing = await db.first<ProposalRow>("SELECT * FROM proposals WHERE idempotency_key = ?", [input.idempotency_key]);
   if (existing) return { id: existing.id, root_id: existing.root_id, created: false };
@@ -123,6 +127,7 @@ export async function submitProposal(
   const recordById = new Map(records.map((r) => [r.id, r]));
   const missing = recordIds.filter((id) => !recordById.has(id));
   if (missing.length) throw unprocessable("unknown_source_record", "Some source records do not exist", missing);
+  if (onlySourceId && records.some((r) => r.source_id !== onlySourceId)) throw forbidden("This token can only submit data for its own source");
   const sources = new Map<string, SourceRow>();
   const sourcesRepo = new SourcesRepo(db);
   for (const sid of new Set(records.map((r) => r.source_id))) {
@@ -213,6 +218,7 @@ export async function submitProposal(
   const rows = input.claims.map((c) => ({
     id: uuidv7(), entity_type: c.target.type, entity_id: resolve(c.target), field: c.field, value: JSON.stringify(c.value),
     unit: c.unit ?? null, source_record_id: c.source_record_id, observed_at: c.observed_at,
+    evidence: typeof c.evidence === "string" ? c.evidence.slice(0, 300) : null,
   }));
   await db.batch([
     {
@@ -220,9 +226,9 @@ export async function submitProposal(
       params: [proposalId, input.root_type, rootId!, input.title.slice(0, 200), actor, via, input.idempotency_key, now, now, isFixture],
     },
     {
-      sql: `INSERT INTO claims (id, proposal_id, entity_type, entity_id, field, value_json, unit, source_record_id, observed_at, status, created_at)
+      sql: `INSERT INTO claims (id, proposal_id, entity_type, entity_id, field, value_json, unit, source_record_id, observed_at, status, created_at, evidence)
             SELECT json_extract(value,'$.id'), ?, json_extract(value,'$.entity_type'), json_extract(value,'$.entity_id'), json_extract(value,'$.field'),
-              json_extract(value,'$.value'), json_extract(value,'$.unit'), json_extract(value,'$.source_record_id'), json_extract(value,'$.observed_at'), 'pending', ?
+              json_extract(value,'$.value'), json_extract(value,'$.unit'), json_extract(value,'$.source_record_id'), json_extract(value,'$.observed_at'), 'pending', ?, json_extract(value,'$.evidence')
             FROM json_each(?)`,
       params: [proposalId, now, JSON.stringify(rows)],
     },
@@ -247,6 +253,7 @@ export interface ClaimRow {
   reviewed_by: string | null;
   reviewed_at: string | null;
   review_reason: string | null;
+  evidence: string | null;
   // joined
   record_url: string | null;
   record_title: string | null;
@@ -392,6 +399,7 @@ export async function proposalDetail(db: SqlDb, id: string) {
       source: { id: c.source_id, name: c.source_name, kind: c.source_kind, licence: c.licence, publishable: c.can_redistribute === 1 && c.origin === "known" },
       record: { id: c.source_record_id, url: c.record_url, title: c.record_title, fetched_at: c.record_fetched_at },
       observed_at: c.observed_at,
+      evidence: c.evidence,
       conflict: conflicts.has(targetKey(c)),
       other_proposals: others.filter((o) => targetKey(o) === targetKey(c) && valueKey(o) !== valueKey(c)).map((o) => ({ proposal_id: o.proposal_id, title: o.other_title, value: JSON.parse(o.value_json), unit: o.unit, source: o.source_name })),
     })),

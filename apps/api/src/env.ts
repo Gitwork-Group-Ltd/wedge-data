@@ -10,11 +10,13 @@ export interface Env {
   ACCESS_JWKS_OVERRIDE?: string;
   BOOTSTRAP_ADMIN_EMAIL?: string;
   OSM_API_ENABLED?: string;
+  /** Least time between two requests to one site, in ms. Default 5000. */
+  SITE_GAP_MS?: string;
 }
 
 export type Actor =
   | { kind: "user"; email: string; role: Role }
-  | { kind: "token"; id: string; scope: TokenScope; name: string };
+  | { kind: "token"; id: string; scope: TokenScope; name: string; sourceId: string | null; integrationId: string | null };
 
 export function actorId(a: Actor): string {
   return a.kind === "user" ? a.email : `token:${a.id}`;

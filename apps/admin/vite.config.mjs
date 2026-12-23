@@ -12,5 +12,5 @@ export default defineConfig({
   plugins: [react()],
   publicDir: "public",
   build: { outDir: "dist/admin", emptyOutDir: true },
-  server: { proxy: { "/admin/api": { target: "http://localhost:8787", headers: jwt ? { "cf-access-jwt-assertion": jwt } : {} } } },
+  server: { proxy: { "/v1": "http://localhost:8787", "/admin/api": { target: "http://localhost:8787", headers: jwt ? { "cf-access-jwt-assertion": jwt } : {} } } },
 });

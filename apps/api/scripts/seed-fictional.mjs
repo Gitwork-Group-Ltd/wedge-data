@@ -69,4 +69,18 @@ await submit("seed-c1-b", "Fictional Links: Old Course update", [
 await submit("seed-c2", "Fictional Links: New Course", course("Fictional New Course"));
 const partial = course("Fictional Short Course").filter((c) => !(c.field === "stroke_index" && c.target.hole > 16));
 await submit("seed-c3", "Fictional Links: Short Course (incomplete card)", partial);
-console.log(JSON.stringify({ courseId: first.root_id, read }));
+// Connections of each kind, switched off. The addresses are fictional, so testing one here says it can't connect.
+const web = await call("/admin/api/sources", { as: "admin", body: fixture("Fictional Heath website") });
+await call(`/admin/api/sources/${web.id}/review`, { as: "admin", body: { status: "approved" } });
+const provider = await call("/admin/api/sources", { as: "admin", body: fixture("Fictional provider, compare only", { can_store: false, can_redistribute: false, can_use_with_ai: false }) });
+await call(`/admin/api/sources/${provider.id}/review`, { as: "admin", body: { status: "approved" } });
+const integrations = {};
+for (const [key, body] of Object.entries({
+  page: { name: "Fictional Heath scorecard", kind: "page", source_id: web.id, url: "https://heath.example.test/", provides: "Pars, lengths and stroke index", every_hours: 720 },
+  rss: { name: "Fictional Heath news", kind: "rss", source_id: web.id, url: "https://heath.example.test/feed.xml", provides: "Course changes", every_hours: 24 },
+  api: { name: "Fictional tee times API", kind: "api", purpose: "import", source_id: web.id, url: "https://api.example.test/courses", auth_type: "none", every_hours: 168 },
+  compare: { name: "Fictional provider", kind: "api", purpose: "compare", source_id: provider.id, url: "https://provider.example.test/v1", auth_type: "bearer", secret_name: "INTEGRATION_FICTIONAL_KEY" },
+  push: { name: "Fictional app scorecards", kind: "push", source_id: web.id, provides: "Cards sent by players" },
+})) integrations[key] = (await call("/admin/api/integrations", { as: "admin", body })).id;
+const agent = (await call("/admin/api/tokens", { as: "admin", body: { name: "Local Ollama reader", scope: "agent" } })).token;
+console.log(JSON.stringify({ integrations, agent, courseId: first.root_id, read }));

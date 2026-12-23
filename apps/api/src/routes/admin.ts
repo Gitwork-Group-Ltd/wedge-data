@@ -7,10 +7,14 @@ import { bool01, isoDate, jsonBody, str } from "../lib/body.js";
 import { D1Adapter } from "../lib/db.js";
 import { badRequest, conflict, forbidden, notFound } from "../lib/errors.js";
 import { normaliseName } from "../lib/normalise.js";
+import { IntegrationsRepo, type IntegrationInput } from "../repo/integrations.js";
 import { AuditRepo } from "../repo/audit.js";
 import { SourcesRepo, type NewSource } from "../repo/sources.js";
 import { TokensRepo } from "../repo/tokens.js";
 import { UsersRepo } from "../repo/users.js";
+import { checkUrl, secretFor } from "../services/fetcher.js";
+import { assertIntegrationAllowed, collect, testConnection } from "../services/integrations.js";
+import { agentState, dataMap, integrationStatus } from "../services/layers.js";
 import { decideClaim, headSnapshot, proposalDetail, rejectProposal } from "../services/proposals.js";
 import { publishProposal, rollback, type WarningAck } from "../services/publish.js";
 
@@ -95,6 +99,139 @@ admin.post("/sources/:id/review", requireUser("admin"), async (c) => {
   if (!changes) throw notFound("Source not found");
   await new AuditRepo(db).log(by, "source.reviewed", "source", c.req.param("id"), { status });
   return c.json({ ok: true });
+});
+
+// ---------------------------------------------------------------- data map and integrations
+admin.get("/map", requireUser("viewer"), async (c) => c.json(await dataMap(c.env)));
+
+const oneOf = <T extends string>(b: Record<string, unknown>, key: string, allowed: readonly T[]): T => {
+  const v = str(b, key, { required: true })!;
+  if (!(allowed as readonly string[]).includes(v)) throw badRequest("invalid_field", `${key} must be one of ${allowed.join(", ")}`);
+  return v as T;
+};
+
+function parseIntegration(b: Record<string, unknown>): IntegrationInput {
+  const kind = oneOf(b, "kind", ["api", "rss", "page", "push"] as const);
+  const hours = b.every_hours ?? 168;
+  if (!Number.isInteger(hours) || (hours as number) < 1 || (hours as number) > 8760) throw badRequest("invalid_field", "every_hours must be a whole number from 1 to 8760");
+  const base = {
+    name: str(b, "name", { required: true, max: 100 })!, kind, source_id: str(b, "source_id", { required: true })!, provides: str(b, "provides", { max: 200 }),
+    purpose: "import" as const, url: null, auth_type: "none" as const, auth_header: null, secret_name: null, every_hours: hours as number, course_id: null,
+  };
+  if (kind === "push") return base;
+  const url = checkUrl(str(b, "url", { required: true })!);
+  if (kind === "rss") return { ...base, url };
+  if (kind === "page") return { ...base, url, course_id: str(b, "course_id") };
+  const auth_type = oneOf(b, "auth_type", ["none", "bearer", "header"] as const);
+  const auth_header = auth_type === "header" ? str(b, "auth_header", { required: true, max: 60 })! : null;
+  if (auth_header && !/^[A-Za-z][A-Za-z0-9-]*$/.test(auth_header)) throw badRequest("invalid_field", "auth_header must be a header name such as X-Api-Key");
+  const secret_name = auth_type === "none" ? null : str(b, "secret_name", { required: true, max: 80 })!;
+  if (secret_name && !/^INTEGRATION_[A-Z0-9_]+$/.test(secret_name)) {
+    throw badRequest("invalid_field", "secret_name is the name of a Worker secret and must look like INTEGRATION_ACME_KEY. Never paste the key itself.");
+  }
+  return { ...base, purpose: oneOf(b, "purpose", ["import", "compare"] as const), url, auth_type, auth_header, secret_name, course_id: str(b, "course_id") };
+}
+
+/** The source and course an integration points at have to exist, and be the same sort: fictional or real. */
+async function checkLinks(db: D1Adapter, i: IntegrationInput) {
+  const source = await new SourcesRepo(db).get(i.source_id);
+  if (!source) throw notFound("Source is not in the registry");
+  if (!i.course_id) return;
+  const course = await db.first<{ is_fixture: number }>("SELECT is_fixture FROM courses WHERE id = ?", [i.course_id]);
+  if (!course) throw notFound("Course not found");
+  if ((course.is_fixture === 1) !== (source.kind === "fixture")) throw badRequest("mixed_fixture", "Fictional and real data can't be mixed");
+}
+
+async function getIntegration(db: D1Adapter, id: string) {
+  const i = await new IntegrationsRepo(db).get(id);
+  if (!i) throw notFound("Integration not found");
+  return i;
+}
+
+const uniqueName = (e: unknown) => {
+  if (e instanceof Error && /UNIQUE/i.test(e.message)) return conflict("duplicate", "An integration with that name exists");
+  return e;
+};
+
+admin.get("/integrations", requireUser("viewer"), async (c) => {
+  const db = new D1Adapter(c.env.CORE_DB);
+  const [rows, agent] = await Promise.all([new IntegrationsRepo(db).list(), agentState(db)]);
+  return c.json({ integrations: rows.map((r) => ({ ...r, ...integrationStatus(r, agent.keys > 0), secret_set: r.secret_name ? secretFor(c.env, r.secret_name) !== null : null })) });
+});
+
+admin.post("/integrations", requireUser("admin"), async (c) => {
+  const i = parseIntegration(await jsonBody(c));
+  const db = new D1Adapter(c.env.CORE_DB);
+  await checkLinks(db, i);
+  const by = actorId(c.var.actor);
+  const id = await new IntegrationsRepo(db).create(i, by).catch((e) => { throw uniqueName(e); });
+  await new AuditRepo(db).log(by, "integration.created", "integration", id, i);
+  return c.json({ id, enabled: false }, 201);
+});
+
+admin.put("/integrations/:id", requireUser("admin"), async (c) => {
+  const i = parseIntegration(await jsonBody(c));
+  const db = new D1Adapter(c.env.CORE_DB);
+  const old = await getIntegration(db, c.req.param("id"));
+  await checkLinks(db, i);
+  // Keys already handed out follow the integration, so its source can't be swapped underneath them.
+  if (old.source_id !== i.source_id || old.kind !== i.kind) throw conflict("fixed_field", "The source and type can't be changed. Add a new integration instead.");
+  await new IntegrationsRepo(db).update(old.id, i).catch((e) => { throw uniqueName(e); });
+  await new AuditRepo(db).log(actorId(c.var.actor), "integration.updated", "integration", old.id, i);
+  return c.json({ ok: true, enabled: false });
+});
+
+admin.post("/integrations/:id/test", requireUser("admin"), async (c) => {
+  const db = new D1Adapter(c.env.CORE_DB);
+  const i = await getIntegration(db, c.req.param("id"));
+  assertIntegrationAllowed(i, await new SourcesRepo(db).get(i.source_id));
+  const r = await testConnection(c.env, db, i);
+  await new IntegrationsRepo(db).recordCheck(i.id, r.ok, r.detail);
+  await new AuditRepo(db).log(actorId(c.var.actor), "integration.tested", "integration", i.id, { ok: r.ok, detail: r.detail });
+  return c.json(r);
+});
+
+admin.post("/integrations/:id/enabled", requireUser("admin"), async (c) => {
+  const b = await jsonBody(c);
+  if (typeof b.enabled !== "boolean") throw badRequest("invalid_field", "enabled must be true or false");
+  const db = new D1Adapter(c.env.CORE_DB);
+  const i = await getIntegration(db, c.req.param("id"));
+  if (b.enabled) {
+    assertIntegrationAllowed(i, await new SourcesRepo(db).get(i.source_id));
+    if (i.kind !== "push" && i.last_check_ok !== 1) throw conflict("not_tested", "Run a successful test before switching this on");
+  }
+  await new IntegrationsRepo(db).setEnabled(i.id, b.enabled);
+  await new AuditRepo(db).log(actorId(c.var.actor), b.enabled ? "integration.enabled" : "integration.disabled", "integration", i.id);
+  return c.json({ ok: true });
+});
+
+/** Looks for something new now instead of waiting for the timer. */
+admin.post("/integrations/:id/run", requireUser("admin"), async (c) => {
+  const db = new D1Adapter(c.env.CORE_DB);
+  const i = await getIntegration(db, c.req.param("id"));
+  const r = await collect(c.env, db, i);
+  await new AuditRepo(db).log(actorId(c.var.actor), "integration.run", "integration", i.id, { ok: r.ok, detail: r.detail });
+  return c.json(r);
+});
+
+/** What the agent has read, is reading and has waiting. */
+admin.get("/work", requireUser("viewer"), async (c) => {
+  const items = await new D1Adapter(c.env.CORE_DB).all(
+    `SELECT w.id, w.url, w.title, w.state, w.detail, w.updated_at, i.name AS integration FROM work_items w JOIN integrations i ON i.id = w.integration_id
+     ORDER BY CASE w.state WHEN 'reading' THEN 0 WHEN 'queued' THEN 1 ELSE 2 END, w.updated_at DESC LIMIT 50`,
+  );
+  return c.json({ items });
+});
+
+/** A key for an outside system to send data in. It works for this integration's source only. */
+admin.post("/integrations/:id/key", requireUser("admin"), async (c) => {
+  const db = new D1Adapter(c.env.CORE_DB);
+  const i = await getIntegration(db, c.req.param("id"));
+  if (i.kind !== "push") throw badRequest("invalid_field", "Only integrations that send data to us need a key");
+  const by = actorId(c.var.actor);
+  const { id, token } = await new TokensRepo(db).create(i.name, "pipeline", by, null, i.id);
+  await new AuditRepo(db).log(by, "token.created", "token", id, { scope: "pipeline", integration_id: i.id });
+  return c.json({ id, token }, 201);
 });
 
 // ---------------------------------------------------------------- proposals

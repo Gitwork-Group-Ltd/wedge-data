@@ -1,0 +1,121 @@
+/** What an integration may do, testing one, and collecting from it. */
+import type { Env } from "../env.js";
+import type { SqlDb } from "../lib/db.js";
+import { badRequest, conflict, forbidden, notFound } from "../lib/errors.js";
+import { nowIso, uuidv7 } from "../lib/ids.js";
+import { readFeed, readHtml, sameSite } from "../lib/page.js";
+import { IntegrationsRepo, type IntegrationRow } from "../repo/integrations.js";
+import { SourcesRepo, type SourceRow } from "../repo/sources.js";
+import { checkUrl, fetchFor } from "./fetcher.js";
+import { assertSourceUsable } from "./guard.js";
+
+/** What the source's terms allow this integration to do. Fails closed. */
+export function assertIntegrationAllowed(i: Pick<IntegrationRow, "purpose" | "kind">, source: SourceRow | null): SourceRow {
+  if (!source) throw notFound("Source is not in the registry");
+  // Compare-only: nothing is stored, so storage rights aren't needed. The terms must still be reviewed.
+  if (i.purpose === "compare") {
+    if (source.review_status !== "approved") throw forbidden(`Source "${source.name}" has not been approved in the registry`);
+    return source;
+  }
+  assertSourceUsable(source, "store");
+  // Everything we fetch is read by the AI agent, so the terms have to allow that too.
+  if (i.kind !== "push") assertSourceUsable(source, "ai");
+  return source;
+}
+
+export interface CheckResult {
+  ok: boolean;
+  detail: string;
+  /** A glimpse of what's there: field names for an API, titles for a feed. Nothing is stored. */
+  found: string[];
+}
+
+export async function testConnection(env: Env, db: SqlDb, i: IntegrationRow): Promise<CheckResult> {
+  if (i.kind === "push" || !i.url) throw badRequest("invalid_field", "This one sends to us, so there is nothing to test");
+  const r = await fetchFor(env, db, i, i.url);
+  if (!r.ok) {
+    if (r.wait) throw conflict("too_soon", r.detail);
+    return { ok: false, detail: r.detail, found: [] };
+  }
+  if (i.kind === "rss") {
+    const items = readFeed(r.text, r.url);
+    if (!items) return { ok: false, detail: "That address isn't an RSS or Atom feed", found: [] };
+    const usable = items.filter((x) => sameSite(x.url, i.url!));
+    const away = items.length - usable.length;
+    return { ok: true, detail: `Feed with ${items.length} ${items.length === 1 ? "entry" : "entries"}${away ? `, ${away} on other sites that will be skipped` : ""}`, found: usable.slice(0, 5).map((x) => x.title ?? x.url) };
+  }
+  if (i.kind === "page") {
+    const p = readHtml(r.text, r.url);
+    if (p.text.length < 40) return { ok: false, detail: "The page has no readable text. It may be built with JavaScript.", found: [] };
+    return { ok: true, detail: `Page read, ${p.text.length.toLocaleString("en-GB")} characters and ${p.links.length} links`, found: p.title ? [p.title] : [] };
+  }
+  if (r.cut) return { ok: true, detail: `Connected (${r.status}). The answer is too big to read whole, so narrow it with the address`, found: [] };
+  try {
+    let body: unknown = JSON.parse(r.text);
+    let where = "";
+    if (Array.isArray(body)) {
+      where = `, a list of ${body.length}`;
+      body = body[0];
+    }
+    return { ok: true, detail: `Connected (${r.status})${where}`, found: body && typeof body === "object" ? Object.keys(body).slice(0, 30).map((k) => k.slice(0, 80)) : [] };
+  } catch {
+    return { ok: false, detail: `Answered (${r.status}), but not with JSON`, found: [] };
+  }
+}
+
+/** Puts addresses in the agent's queue. One already waiting or being read is left alone. */
+export async function queueWork(db: SqlDb, integrationId: string, items: { url: string; title: string | null }[], opts: { again: boolean; parentId?: string }): Promise<number> {
+  if (!items.length) return 0;
+  const now = nowIso();
+  const rows = JSON.stringify(items.map((x) => ({ id: uuidv7(), url: x.url, title: x.title })));
+  const { changes } = await db.run(
+    `INSERT INTO work_items (id, integration_id, parent_id, url, title, created_at, updated_at)
+     SELECT json_extract(value,'$.id'), ?, ?, json_extract(value,'$.url'), json_extract(value,'$.title'), ?, ? FROM json_each(?) WHERE true
+     ON CONFLICT(integration_id, url) DO UPDATE SET state = 'queued', attempts = 0, detail = NULL, updated_at = excluded.updated_at
+       WHERE ? = 1 AND work_items.state NOT IN ('queued','reading')`,
+    [integrationId, opts.parentId ?? null, now, now, rows, opts.again ? 1 : 0],
+  );
+  return changes;
+}
+
+export interface RunResult {
+  ok: boolean;
+  queued: number;
+  detail: string;
+}
+
+/** Looks for something new. A feed queues entries not seen before; a page or API is queued to be read again. */
+export async function collect(env: Env, db: SqlDb, i: IntegrationRow): Promise<RunResult> {
+  if (!i.enabled) throw conflict("switched_off", "Switch it on first");
+  if (i.kind === "push" || i.purpose === "compare" || !i.url) throw badRequest("invalid_field", "There is nothing to collect from this one");
+  assertIntegrationAllowed(i, await new SourcesRepo(db).get(i.source_id));
+  let result: RunResult;
+  if (i.kind === "rss") {
+    const r = await fetchFor(env, db, i, i.url);
+    if (!r.ok && r.wait) return { ok: false, queued: 0, detail: r.detail };
+    const items = r.ok ? readFeed(r.text, r.url) : null;
+    if (!r.ok || !items) result = { ok: false, queued: 0, detail: r.ok ? "That address isn't an RSS or Atom feed" : r.detail };
+    else {
+      // The source's terms cover its own site, not whatever it links to.
+      const usable = items.filter((x) => { try { checkUrl(x.url); return sameSite(x.url, i.url!); } catch { return false; } });
+      const queued = await queueWork(db, i.id, usable, { again: false });
+      result = { ok: true, queued, detail: queued ? `${queued} new ${queued === 1 ? "entry" : "entries"} for the agent` : "Nothing new" };
+    }
+  } else {
+    const queued = await queueWork(db, i.id, [{ url: checkUrl(i.url), title: null }], { again: true });
+    result = { ok: true, queued, detail: queued ? "Added to the reading list" : "Already on the reading list" };
+  }
+  await new IntegrationsRepo(db).recordRun(i.id, result.ok, result.detail);
+  return result;
+}
+
+/** Called by the timer. A few at a time, to stay inside the free plan's limits. */
+export async function collectDue(env: Env, db: SqlDb): Promise<void> {
+  for (const i of await new IntegrationsRepo(db).due(4)) {
+    try {
+      await collect(env, db, i);
+    } catch (e) {
+      await new IntegrationsRepo(db).recordRun(i.id, false, e instanceof Error ? e.message.slice(0, 300) : "Failed");
+    }
+  }
+}

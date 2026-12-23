@@ -98,7 +98,7 @@ export function Review({ id, me }: { id: string; me: Me }) {
           : accepted === 0 ? "Every value is rejected. Reject the proposal instead." : null;
         return (
           <>
-            <Title sub={`${d.venue?.name ? `${d.venue.name}. ` : ""}Sent by ${d.proposal.created_via} on ${fmtDate(d.proposal.created_at)}. ${d.base_version ? `Changes version ${d.base_version}.` : "Not published before."}`}>
+            <Title sub={`${d.venue?.name ? `${d.venue.name}. ` : ""}${d.proposal.created_via === "agent" ? "Read by the AI agent" : `Sent by ${d.proposal.created_via}`} on ${fmtDate(d.proposal.created_at)}. ${d.base_version ? `Changes version ${d.base_version}.` : "Not published before."}`}>
               {d.proposal.title}
             </Title>
             {d.proposal.is_fixture === 1 && <p><Tag tone="warn">Fictional test data</Tag></p>}
@@ -169,6 +169,7 @@ function SourceLine({ c }: { c: Claim }) {
     <>
       {c.record.url && /^https?:/.test(c.record.url) ? <a href={c.record.url} target="_blank" rel="noreferrer noopener">{c.source.name}<span className="visually-hidden"> (opens in a new tab)</span></a> : c.source.name}
       <span className="muted"> {fmtDate(c.observed_at)}, {c.source.licence}</span>
+      {c.evidence && <q className="evidence">{c.evidence}</q>}
       {!c.source.publishable && <> <Tag tone="bad">Can't be published</Tag></>}
     </>
   );

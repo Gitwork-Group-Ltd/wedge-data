@@ -2,7 +2,7 @@
  * Test harness: a real D1 (Miniflare) with the real migrations, and a local signing key
  * standing in for Cloudflare Access. All golf data here is fictional.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey } from "jose";
 import { Miniflare } from "miniflare";
@@ -38,8 +38,8 @@ export function splitSql(sql: string): string[] {
 }
 
 export async function migrate(db: D1Database, which: "core" | "osm") {
-  const file = fileURLToPath(new URL(`../migrations/${which}/0001_init.sql`, import.meta.url).href);
-  await db.batch(splitSql(readFileSync(file, "utf8")).map((s) => db.prepare(s)));
+  const dir = fileURLToPath(new URL(`../migrations/${which}/`, import.meta.url).href);
+  for (const f of readdirSync(dir).filter((x) => x.endsWith(".sql")).sort()) await db.batch(splitSql(readFileSync(dir + f, "utf8")).map((s) => db.prepare(s)));
 }
 
 export interface Harness {
@@ -69,7 +69,7 @@ export async function harness(overrides: Partial<Env> = {}): Promise<Harness> {
   const jwk = { ...(await exportJWK(publicKey)), kid: "k1", alg: "RS256", use: "sig" };
   const env: Env = {
     CORE_DB, OSM_DB, ENVIRONMENT: "test", ACCESS_TEAM_DOMAIN: TEAM, ACCESS_AUD: AUD,
-    ACCESS_JWKS_OVERRIDE: JSON.stringify({ keys: [jwk] }), OSM_API_ENABLED: "false", ...overrides,
+    ACCESS_JWKS_OVERRIDE: JSON.stringify({ keys: [jwk] }), OSM_API_ENABLED: "false", SITE_GAP_MS: "0", ...overrides,
   };
   const db = new D1Adapter(CORE_DB);
   const users = new UsersRepo(db);

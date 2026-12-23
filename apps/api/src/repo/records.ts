@@ -27,6 +27,8 @@ export interface NewRecord {
   metadata_json: string | null;
   idempotency_key: string;
   created_by: string;
+  /** The connection that brought it in, when there was one. */
+  integration_id?: string | null;
   is_fixture: number;
 }
 
@@ -47,10 +49,10 @@ export class RecordsRepo {
     if (existing) return { id: existing.id, created: false };
     const id = uuidv7();
     await this.db.run(
-      `INSERT INTO source_records (id, source_id, url, title, fetched_at, content_hash, contributor_hash, metadata_json, idempotency_key, created_by, created_at, is_fixture)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      `INSERT INTO source_records (id, source_id, url, title, fetched_at, content_hash, contributor_hash, metadata_json, idempotency_key, created_by, created_at, is_fixture, integration_id)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
        ON CONFLICT(idempotency_key) DO NOTHING`,
-      [id, r.source_id, r.url, r.title, r.fetched_at, r.content_hash, r.contributor_hash, r.metadata_json, r.idempotency_key, r.created_by, nowIso(), r.is_fixture],
+      [id, r.source_id, r.url, r.title, r.fetched_at, r.content_hash, r.contributor_hash, r.metadata_json, r.idempotency_key, r.created_by, nowIso(), r.is_fixture, r.integration_id ?? null],
     );
     const row = await this.byKey(r.idempotency_key);
     return { id: row!.id, created: row!.id === id };

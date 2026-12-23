@@ -1,0 +1,237 @@
+/**
+ * Work for the AI agent. The hub fetches; the agent only reads and reports. It has no way to
+ * approve, publish, delete, run SQL, choose its own websites or say where a value came from.
+ */
+import { checkFieldValue, ENTITY_TYPES, FIELDS } from "@hub/schema";
+import type { Env } from "../env.js";
+import type { SqlDb } from "../lib/db.js";
+import { badRequest, conflict, notFound } from "../lib/errors.js";
+import { nowIso, sha256Hex } from "../lib/ids.js";
+import { normaliseName } from "../lib/normalise.js";
+import { dropEmails, readHtml, sameSite } from "../lib/page.js";
+import { AuditRepo } from "../repo/audit.js";
+import { IntegrationsRepo, type IntegrationRow } from "../repo/integrations.js";
+import { RecordsRepo } from "../repo/records.js";
+import { SourcesRepo } from "../repo/sources.js";
+import { checkEvidence, type Finding } from "./evidence.js";
+import { checkUrl, fetchFor } from "./fetcher.js";
+import { assertIntegrationAllowed, queueWork } from "./integrations.js";
+import { submitProposal, type ClaimInput, type ClaimTarget } from "./proposals.js";
+
+export interface WorkItem {
+  id: string; integration_id: string; parent_id: string | null; url: string; title: string | null; state: "queued" | "reading" | "done" | "nothing" | "failed";
+  attempts: number; claimed_by: string | null; claimed_at: string | null; fetched_at: string | null; content_hash: string | null; page_text: string | null;
+  detail: string | null; venue_id: string | null; course_id: string | null; created_at: string; updated_at: string;
+}
+
+const STALE_MS = 30 * 60_000;
+const MAX_LINKS = 5;
+const TEXT_CAP = 40_000;
+
+const finish = (db: SqlDb, id: string, state: WorkItem["state"], detail: string, hash: string | null = null) =>
+  db.run("UPDATE work_items SET state = ?, detail = ?, page_text = NULL, content_hash = COALESCE(?, content_hash), updated_at = ? WHERE id = ?", [state, detail.slice(0, 300), hash, nowIso(), id]);
+
+/** The next page to read, already fetched and stripped to text. Null when there is nothing to do right now. */
+export async function nextItem(env: Env, db: SqlDb, tokenId: string) {
+  // An agent that stopped part-way loses its item, so another run can pick it up.
+  const stale = new Date(Date.now() - STALE_MS).toISOString();
+  await db.run(
+    "UPDATE work_items SET state = CASE WHEN attempts >= 3 THEN 'failed' ELSE 'queued' END, page_text = NULL, detail = CASE WHEN attempts >= 3 THEN 'The agent gave up three times' ELSE detail END, updated_at = ? WHERE state = 'reading' AND claimed_at < ?",
+    [nowIso(), stale],
+  );
+  const candidates = await db.all<WorkItem>(
+    `SELECT w.* FROM work_items w JOIN integrations i ON i.id = w.integration_id JOIN sources s ON s.id = i.source_id
+     WHERE w.state = 'queued' AND i.enabled = 1 AND s.review_status = 'approved' AND s.can_use_with_ai = 1 ORDER BY w.updated_at LIMIT 4`,
+  );
+  const busySites = new Set<string>();
+  for (const item of candidates) {
+    const site = new URL(item.url).hostname;
+    if (busySites.has(site)) continue;
+    const integration = (await new IntegrationsRepo(db).get(item.integration_id))!;
+    const source = assertIntegrationAllowed(integration, await new SourcesRepo(db).get(integration.source_id));
+    const claimed = await db.run("UPDATE work_items SET state = 'reading', claimed_by = ?, claimed_at = ?, attempts = attempts + 1, updated_at = ? WHERE id = ? AND state = 'queued'", [tokenId, nowIso(), nowIso(), item.id]);
+    if (!claimed.changes) continue;
+
+    const r = await fetchFor(env, db, integration, item.url);
+    busySites.add(site);
+    if (!r.ok) {
+      if (r.wait) await db.run("UPDATE work_items SET state = 'queued', attempts = attempts - 1 WHERE id = ?", [item.id]);
+      else await finish(db, item.id, "failed", r.detail);
+      continue;
+    }
+    const page = integration.kind === "api"
+      ? { title: null, text: dropEmails(r.text).slice(0, TEXT_CAP), links: [] }
+      : readHtml(r.text, r.url, TEXT_CAP);
+    if (page.text.length < 20) {
+      await finish(db, item.id, "nothing", "No readable text. It may be built with JavaScript.");
+      continue;
+    }
+    if ((await sha256Hex(page.text)) === item.content_hash) {
+      await finish(db, item.id, "done", "No change since it was last read");
+      continue;
+    }
+    await db.run("UPDATE work_items SET page_text = ?, title = COALESCE(?, title), fetched_at = ?, updated_at = ? WHERE id = ?", [page.text, page.title, nowIso(), nowIso(), item.id]);
+    return {
+      id: item.id,
+      url: r.url,
+      title: page.title ?? item.title,
+      source: source.name,
+      about: await about(db, item, integration),
+      text: page.text,
+      // One step away from the page we were given, no further.
+      links: item.parent_id ? [] : page.links,
+    };
+  }
+  return null;
+}
+
+async function about(db: SqlDb, item: WorkItem, i: IntegrationRow) {
+  const id = i.course_id ?? item.course_id;
+  if (!id) return null;
+  return db.first<{ course: string | null; venue: string | null }>("SELECT c.name AS course, v.name AS venue FROM courses c JOIN venues v ON v.id = c.venue_id WHERE c.id = ?", [id]);
+}
+
+async function mine(db: SqlDb, id: string, tokenId: string): Promise<WorkItem> {
+  const item = await db.first<WorkItem>("SELECT * FROM work_items WHERE id = ?", [id]);
+  if (!item) throw notFound("No such item");
+  if (item.state !== "reading" || item.claimed_by !== tokenId || item.page_text === null) throw conflict("not_yours", "You aren't reading that item. Ask for the next one.");
+  return item;
+}
+
+/** Asks for a page linked from the one being read. Same site only. */
+export async function followLink(db: SqlDb, id: string, tokenId: string, rawUrl: string) {
+  const item = await mine(db, id, tokenId);
+  if (item.parent_id) throw conflict("too_deep", "Links can only be followed one step from the starting page");
+  const url = checkUrl(rawUrl);
+  if (!sameSite(url, item.url)) throw badRequest("other_site", "That link is on another site");
+  const n = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM work_items WHERE parent_id = ?", [id]);
+  if (n!.n >= MAX_LINKS) throw conflict("too_many", `At most ${MAX_LINKS} links can be followed from one page`);
+  const queued = await queueWork(db, item.integration_id, [{ url, title: null }], { again: false, parentId: id });
+  // The linked page is about the same club, so its values belong with this one's.
+  await db.run("UPDATE work_items SET venue_id = COALESCE(venue_id, ?), course_id = COALESCE(course_id, ?) WHERE integration_id = ? AND url = ?", [item.venue_id, item.course_id, item.integration_id, url]);
+  return { queued: queued > 0 };
+}
+
+export async function skipItem(db: SqlDb, id: string, tokenId: string, reason: string) {
+  const item = await mine(db, id, tokenId);
+  await finish(db, id, "nothing", reason || "Nothing useful on the page", await sha256Hex(item.page_text!));
+  return { ok: true };
+}
+
+const slug = (s: string) => s.normalize("NFKD").toLowerCase().replace(/\b(tees?)\b/g, " ").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+
+function parseFinding(raw: unknown): Finding | string {
+  if (!raw || typeof raw !== "object") return "Not an object";
+  const f = raw as Finding;
+  if (!(ENTITY_TYPES as readonly string[]).includes(f.type)) return `type must be one of ${ENTITY_TYPES.join(", ")}`;
+  const needsTee = f.type === "tee_set" || f.type === "hole_tee";
+  if (needsTee && (typeof f.tee !== "string" || !slug(f.tee))) return "This type needs the tee name";
+  if ((f.type === "hole" || f.type === "hole_tee") && (!Number.isInteger(f.hole) || f.hole! < 1 || f.hole! > 72)) return "This type needs a hole number";
+  const def = FIELDS[f.type][f.field];
+  let value: unknown = f.value;
+  // Models often send "4" for 4. That is safe to read as a number; anything looser is not.
+  if (def && ["int", "number", "length"].includes(def.kind) && typeof value === "string" && /^\d{1,3}(,\d{3})+$|^\d+(\.\d+)?$/.test(value.trim())) value = Number(value.replace(/,/g, ""));
+  if (typeof value === "string") value = value.trim();
+  const unit = def?.kind === "length" ? f.unit ?? null : null;
+  const check = checkFieldValue(f.type, f.field, value, unit);
+  return check.ok ? { ...f, value: value as string | number, unit } : check.error!;
+}
+
+export interface FindingsResult {
+  accepted: number;
+  refused: { index: number; field: string; reason: string }[];
+  proposals: string[];
+}
+
+export async function submitFindings(db: SqlDb, tokenId: string, id: string, raw: unknown): Promise<FindingsResult> {
+  if (!Array.isArray(raw)) throw badRequest("invalid_field", "values must be a list");
+  if (raw.length > 600) throw badRequest("too_many", "At most 600 values at a time");
+  const item = await mine(db, id, tokenId);
+  const integration = (await new IntegrationsRepo(db).get(item.integration_id))!;
+  if (!integration.enabled) throw conflict("switched_off", "This integration was switched off");
+  const source = assertIntegrationAllowed(integration, await new SourcesRepo(db).get(integration.source_id));
+  const text = item.page_text!;
+  const hash = await sha256Hex(text);
+
+  const refused: FindingsResult["refused"] = [];
+  const good: Finding[] = [];
+  raw.forEach((r, index) => {
+    const f = parseFinding(r);
+    const reason = typeof f === "string" ? f : checkEvidence(f, text);
+    if (typeof f === "string" || reason) refused.push({ index, field: `${(r as Finding)?.type ?? "?"}.${(r as Finding)?.field ?? "?"}`, reason: reason ?? (f as string) });
+    else good.push(f);
+  });
+
+  let courseId = integration.course_id ?? item.course_id;
+  let venueId = item.venue_id;
+  if (courseId) venueId = (await db.first<{ venue_id: string }>("SELECT venue_id FROM courses WHERE id = ?", [courseId]))!.venue_id;
+  const venueFindings = good.filter((f) => f.type === "venue");
+  let courseFindings = good.filter((f) => f.type !== "venue");
+  if (courseFindings.length && !courseId && !venueId && !venueFindings.some((f) => f.field === "name")) {
+    courseFindings.forEach((f) => refused.push({ index: raw.indexOf(f), field: `${f.type}.${f.field}`, reason: "Say which club this is first, with venue.name" }));
+    courseFindings = [];
+  }
+  const accepted = venueFindings.length + courseFindings.length;
+  if (accepted === 0) {
+    await finish(db, id, "nothing", raw.length ? `${raw.length} ${raw.length === 1 ? "value" : "values"} refused, none could be used` : "The agent found nothing useful", hash);
+    return { accepted: 0, refused, proposals: [] };
+  }
+
+  const at = item.fetched_at!;
+  const actor = `token:${tokenId}`;
+  const record = await new RecordsRepo(db).create({
+    source_id: source.id, url: item.url, title: item.title, fetched_at: at, content_hash: hash, contributor_hash: null, metadata_json: JSON.stringify({ read_by: "agent" }), integration_id: integration.id,
+    idempotency_key: `agent:${id}:${hash}`, created_by: actor, is_fixture: source.kind === "fixture" ? 1 : 0,
+  });
+  const keys = courseId ? (await db.all<{ key: string }>("SELECT key FROM tee_sets WHERE course_id = ?", [courseId])).map((t) => t.key) : [];
+  const teeKey = (name: string) => {
+    const s = slug(name);
+    if (keys.includes(s)) return s;
+    // "White" on a page is the existing "white-men", as long as only one tee fits.
+    const near = keys.filter((k) => k.startsWith(`${s}-`));
+    return near.length === 1 ? near[0]! : s;
+  };
+  const target = (f: Finding): ClaimTarget => {
+    switch (f.type) {
+      case "tee_set": return { type: "tee_set", tee_key: teeKey(f.tee!) };
+      case "hole": return { type: "hole", hole: f.hole! };
+      case "hole_tee": return { type: "hole_tee", hole: f.hole!, tee_key: teeKey(f.tee!) };
+      default: return { type: f.type };
+    }
+  };
+  const claims = (list: Finding[]): ClaimInput[] => list.map((f) => ({ target: target(f), field: f.field, value: f.value, unit: f.unit ?? null, source_record_id: record.id, observed_at: at, evidence: (f.header ? `Hole ${f.hole} in: ` : "") + f.quote.trim() }));
+  const named = (list: Finding[], type: string) => list.find((f) => f.type === type && f.field === "name")?.value;
+  const site = new URL(item.url).hostname.replace(/^www\./, "");
+
+  const proposals: string[] = [];
+  if (venueFindings.length) {
+    const p = await submitProposal(db, actor, "agent", { idempotency_key: `agent:${id}:${hash}:venue`, title: `${named(venueFindings, "venue") ?? "Club details"} (${site})`, root_type: "venue", root_id: venueId, claims: claims(venueFindings) });
+    venueId = p.root_id;
+    proposals.push(p.id);
+  }
+  if (courseFindings.length) {
+    const p = await submitProposal(db, actor, "agent", { idempotency_key: `agent:${id}:${hash}:course`, title: `${named(courseFindings, "course") ?? named(venueFindings, "venue") ?? "Course"}: scorecard (${site})`, root_type: "course", root_id: courseId, venue_id: courseId ? null : venueId, claims: claims(courseFindings) });
+    courseId = p.root_id;
+    proposals.push(p.id);
+  }
+  // Pages linked from this one are about the same club and course.
+  await db.run("UPDATE work_items SET venue_id = ?, course_id = ? WHERE id = ? OR (parent_id = ? AND venue_id IS NULL)", [venueId, courseId, id, id]);
+  await finish(db, id, "done", `${accepted} ${accepted === 1 ? "value" : "values"} sent for review${refused.length ? `, ${refused.length} refused` : ""}`, hash);
+  await new AuditRepo(db).log(actor, "agent.read", "integration", integration.id, { url: item.url, accepted, refused: refused.length });
+  return { accepted, refused, proposals };
+}
+
+/** Lets the agent check whether a course is already known. */
+export async function findCourses(db: SqlDb, query: string) {
+  const q = normaliseName(query);
+  if (q.length < 2) throw badRequest("invalid_field", "Search for at least 2 letters");
+  return db.all(
+    `SELECT c.id, c.name, v.name AS venue, v.country_code AS country, c.status FROM courses c JOIN venues v ON v.id = c.venue_id
+     WHERE c.normalised_name LIKE ? OR v.normalised_name LIKE ? ORDER BY c.normalised_name LIMIT 20`,
+    [`%${q}%`, `%${q}%`],
+  );
+}
+
+/** What the agent may report, in a form a model can follow. */
+export const FIELD_GUIDE = Object.fromEntries(ENTITY_TYPES.map((t) => [t, Object.fromEntries(Object.entries(FIELDS[t]).map(([k, d]) => [k, d.kind === "enum" ? d.options!.join(" | ") : d.kind === "length" ? "number, with unit yards or metres" : d.kind === "country" ? "two-letter country code" : d.kind === "int" ? "whole number" : d.kind]))]));
+

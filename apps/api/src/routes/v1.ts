@@ -27,8 +27,8 @@ async function send(c: Context<AppBindings>, body: unknown, etagSeed?: string) {
   return c.json(body as object);
 }
 
-async function attributions(db: SqlDb, s: Snapshot): Promise<Attribution[]> {
-  const ids = [...new Set(snapshotValues(s).map((v) => v.source_id))];
+async function attributions(db: SqlDb, ...snapshots: Snapshot[]): Promise<Attribution[]> {
+  const ids = [...new Set(snapshots.flatMap(snapshotValues).map((v) => v.source_id))];
   if (!ids.length) return [];
   return db.all<Attribution>(
     "SELECT id AS source_id, name, licence, attribution, terms_url FROM sources WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name",
@@ -125,6 +125,44 @@ v1.get("/courses/:id/scorecard", async (c) => {
     },
     `${row.snapshot_hash.slice(0, 28)}s${row.version}`,
   );
+});
+
+v1.get("/venues", async (c) => {
+  const db = new D1Adapter(c.env.CORE_DB);
+  const q = normaliseName(c.req.query("q") ?? "");
+  const country = (c.req.query("country") ?? "").toUpperCase();
+  const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 50) || 50, 1), 200);
+  const rows = await db.all<{ id: string }>(
+    `SELECT v.id, v.name, v.country_code, p.version, p.published_at,
+       (SELECT COUNT(*) FROM courses c WHERE c.venue_id = v.id AND c.status = 'published' ${fixtureFilter(c.env, "c")}) AS course_count
+     FROM venues v JOIN published_heads h ON h.root_type = 'venue' AND h.root_id = v.id JOIN publications p ON p.id = h.publication_id
+     WHERE v.status = 'published' ${fixtureFilter(c.env, "v")} AND v.id > ? AND (? = '' OR v.country_code = ?) AND (? = '' OR v.normalised_name LIKE ?)
+     ORDER BY v.id LIMIT ?`,
+    [c.req.query("cursor") ?? "", country, country, q, `%${q}%`, limit + 1],
+  );
+  const page = rows.slice(0, limit);
+  return send(c, { data: page, next_cursor: rows.length > limit ? page[page.length - 1]!.id : null });
+});
+
+/** Everything about each course in one go, for loading another system. Page with next_cursor, then follow /changes. */
+v1.get("/export/courses", async (c) => {
+  const db = new D1Adapter(c.env.CORE_DB);
+  const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 25) || 25, 1), 50);
+  const rows = await db.all<HeadRow>(
+    `SELECT h.root_id, p.version, p.published_at, p.snapshot_json, p.snapshot_hash FROM published_heads h JOIN publications p ON p.id = h.publication_id
+     WHERE h.root_type = 'course' ${fixtureFilter(c.env, "p")} AND h.root_id > ? ORDER BY h.root_id LIMIT ?`,
+    [c.req.query("cursor") ?? "", limit + 1],
+  );
+  const page = rows.slice(0, limit).map((r) => ({ row: r, s: JSON.parse(r.snapshot_json) as CourseSnapshot }));
+  return send(c, {
+    data: page.map(({ row, s }) => ({
+      id: s.id, venue_id: s.venue_id, version: row.version, published_at: row.published_at, values: plain(s.fields),
+      tee_sets: s.tee_sets.map((t) => ({ id: t.id, key: t.key, values: plain(t.fields) })),
+      holes: s.holes.map((h) => ({ number: h.number, values: plain(h.fields), tees: h.tees.map((t) => ({ tee_set_id: t.tee_set_id, values: plain(t.fields) })) })),
+    })),
+    next_cursor: rows.length > limit ? page[page.length - 1]!.row.root_id : null,
+    attribution: await attributions(db, ...page.map((p) => p.s)),
+  });
 });
 
 v1.get("/venues/:id", async (c) => {

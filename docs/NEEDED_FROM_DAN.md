@@ -2,13 +2,14 @@
 
 23 December 2026. Public, by Dan's decision.
 
-## Now (to start Phase 1)
+## Now
 
 | # | Item | Why | Until then |
 |---|---|---|---|
-| 1 | **Plan approval** | Gate 0 | Nothing built |
 | 3 | **Cloudflare access**: scoped API token (Workers, D1, R2, Queues edit; Access read) and which account and zone to use | Deploying anything | Local `wrangler dev` only |
 | 4 | **Access team name, plus reviewer and admin emails** | JWT verification and roles. Emails go into Access and D1, never Git. | Test signer, fictional users |
+| 15 | **Real sources to start with**: a few club pages or feeds, each with its terms checked in the registry | The agent needs something permitted to read | Fictional pages only |
+| 16 | **API keys for any provider you connect**, set as Worker secrets named `INTEGRATION_...` | The hub never stores keys | Those connections can't be tested |
 
 ## Phase 2
 
@@ -47,6 +48,7 @@
 
 ## Answered already
 
+- Plan v2 approved. **Yes.**
 - Build in the public repo, everything public for now, docs included. **Yes.**
 - GolfAPI course data is not stored. Compare only. **Yes.**
 - The hub takes over Foundry's golf data. **Yes.**
