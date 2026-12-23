@@ -16,7 +16,7 @@ export function Connect({ me }: { me: Me }) {
   const golf = "It can read approved golf data and nothing else.";
   return (
     <>
-      <Title sub="Join the hub to Foundry, the app, assistants and anything else.">Connect</Title>
+      <Title sub="Bring data in, and feed the app, Foundry, assistants and anything else.">Connect</Title>
 
       <section className="panel" aria-labelledby="in">
         <div className="section-head">
@@ -24,19 +24,20 @@ export function Connect({ me }: { me: Me }) {
           {admin && <div className="head-actions"><a className="button primary" href="#/connect/new">Connect an API or file</a></div>}
         </div>
         <p>Venues come from JSON, CSV or GeoJSON, page by page, or from an OpenAPI address. Notes and articles come from RSS or any API that lists them, WordPress included. Web pages go to the AI agent, under <a href="#/integrations">Integrations</a>.</p>
+        <Recipe title="Wedge's older notes" gives="Carry over what's still kept in Foundry">
+          <p>For now, some of Wedge's own wiki pages and meeting notes live in Foundry. This key lets them be copied here until they're written in the hub or somewhere of Wedge's. Remove it when that's done.</p>
+          <Snippet label="Notes request">{`POST ${at}/intake/notes\nAuthorization: Bearer YOUR_KEY\nContent-Type: application/json\n\n{ "notes": [{\n  "id": "foundry:wiki:PAGE_ID",\n  "title": "Page title",\n  "body": "The text",\n  "url": "https://...",\n  "date": "2026-12-23"\n}] }`}</Snippet>
+          {key("Create a key for notes", { name: "Older Wedge notes", scope: "intake", shelf: "foundry", says: "It can add Wedge's notes from Foundry. It can't read anything." })}
+        </Recipe>
       </section>
 
       <section className="panel" aria-labelledby="out">
         <div className="section-head"><div><h2 id="out">Use the hub somewhere else</h2><p className="muted">Pick where. Give each one its own key, so you can cut one off without touching the rest.</p></div></div>
-        <Recipe title="Foundry" gives="Golf Data console, with no code change">
-          <p>Foundry's console already knows how to talk to the hub. Create a key, then add these as Actions secrets in Foundry's GitHub repository. Its next deploy picks them up.</p>
+        <Recipe title="Foundry" gives="Takes its golf data from the hub">
+          <p>Foundry is Gitwork's own product. It reads golf data from here and is never a source of it. Create a key, then add these as Actions secrets in Foundry's GitHub repository. Its next deploy picks them up.</p>
           <Snippet label="Foundry settings">{`WEDGE_COURSE_API_URL=${at}/foundry\nWEDGE_COURSE_API_USER=foundry\nWEDGE_COURSE_API_PASSWORD=YOUR_KEY`}</Snippet>
           <p>The console then shows the hub's counts, countries and imports.</p>
           {key("Create Foundry's key", { name: "Foundry", scope: "read_api", says: golf })}
-          <h3>Send Foundry's notes here</h3>
-          <p>So wiki pages and meeting notes can be searched next to the golf data. Send up to 50 at a time. Sending one again updates it.</p>
-          <Snippet label="Notes request">{`POST ${at}/intake/notes\nAuthorization: Bearer YOUR_KEY\nContent-Type: application/json\n\n{ "notes": [{\n  "id": "foundry:wiki:PAGE_ID",\n  "title": "Page title",\n  "body": "The text",\n  "url": "https://...",\n  "date": "2026-12-23"\n}] }`}</Snippet>
-          {key("Create a key for notes", { name: "Foundry notes", scope: "intake", shelf: "foundry", says: "It can add notes from Foundry. It can't read anything." })}
         </Recipe>
         <Recipe title="Claude, Cursor and other assistants" gives="Ask questions of the golf data and notes">
           <ol>
