@@ -8,7 +8,8 @@
 import type { Env } from "../env.js";
 import { D1Adapter } from "../lib/db.js";
 import { normaliseName } from "../lib/normalise.js";
-import { PAGE, searchPlaces, type PlaceRow } from "./search.js";
+import { inBand, type Band } from "./richness.js";
+import { PAGE, placesById, searchPlaces, type PlaceRow } from "./search.js";
 
 export interface LicCourse { id: string; name: string | null; holes_count: number | null; par_total: number | null; has_card: 0 | 1; greens: number; problems: string | null }
 export interface Card {
@@ -61,6 +62,14 @@ export const licensedTotals = (env: Env) => totals(env, env.LICENSED_DB, "lic_to
 export const osmTotals = (env: Env) => totals(env, env.OSM_DB, "osm_totals");
 
 export interface LayeredPlace extends PlaceRow { cards: number; greens: number; licensed: boolean }
+
+/** The venues in one band of completeness. Ours only, since the band is about how far our own data has got. */
+export async function searchBand(env: Env, o: { band: Band; country: string; page: number }) {
+  const db = new D1Adapter(env.CORE_DB), page = Math.min(Math.max(Math.trunc(o.page) || 1, 1), 2000), country = /^[A-Za-z]{2}$/.test(o.country) ? o.country.toUpperCase() : "";
+  const [{ ids, total }, countries] = await Promise.all([inBand(env, { band: o.band, country, page, size: PAGE }), db.all<{ code: string; n: number }>("SELECT country_code AS code, COUNT(*) AS n FROM venues WHERE country_code IS NOT NULL GROUP BY country_code ORDER BY n DESC")]);
+  const rows = await placesById(db, ids);
+  return { places: rows.map((p) => ({ ...p, cards: 0, greens: 0, licensed: false })), total, page, countries, suggested: false };
+}
 
 /** Our own venues first, then the provider's clubs we hold nothing of our own on yet, as one list. */
 export async function searchEverything(env: Env, o: { q: string; country: string; page: number }) {

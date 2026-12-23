@@ -101,10 +101,12 @@ export interface CardDetail {
   osm: OsmCourse[];
 }
 export interface Place {
-  cards: number; greens: number; licensed: boolean;
+  cards: number; greens: number; licensed: boolean; score: number; band: "green" | "amber" | "red"; own: boolean;
   id: string; name: string | null; country_code: string | null; region: string | null; locality: string | null; status: string; version: number | null;
   courses: { id: string; name: string | null; holes_count: number | null; par_total: number | null; version: number | null }[];
 }
+export interface Richness { score: number; band: "green" | "amber" | "red"; own: boolean; with_provider: number; parts: { key: string; label: string; from: "wedge" | "provider" | null }[] }
+export interface Picture { id: string | null; kind: "photo" | "aerial"; url: string; title: string; credit: string; licence: string; licence_url: string | null; page_url: string | null }
 export interface Places { places: Place[]; total: number; page: number; countries: { code: string; n: number }[]; suggested: boolean }
 export interface ImportBatch {
   id: string; source_id: string; source_name: string; licence: string; attribution: string; title: string; state: "uploading" | "needs_review" | "publishing" | "done" | "rejected";

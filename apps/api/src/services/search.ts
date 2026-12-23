@@ -15,6 +15,12 @@ const COLS = `v.id, v.name, v.country_code, v.region, v.locality, v.status,
   (SELECT p.version FROM published_heads h JOIN publications p ON p.id = h.publication_id WHERE h.root_type = 'venue' AND h.root_id = v.id) AS version, ${COURSES}`;
 const parse = (r: Omit<PlaceRow, "courses"> & { courses: string }): PlaceRow => ({ ...r, courses: JSON.parse(r.courses) as PlaceRow["courses"] });
 
+/** These venues, in this order. */
+export async function placesById(db: SqlDb, ids: string[]): Promise<PlaceRow[]> {
+  const found = new Map((await db.all<Parameters<typeof parse>[0]>(`SELECT ${COLS} FROM venues v WHERE v.id IN (SELECT value FROM json_each(?))`, [JSON.stringify(ids)])).map((r) => [r.id, parse(r)]));
+  return ids.flatMap((id) => found.get(id) ?? []);
+}
+
 export async function searchPlaces(db: SqlDb, o: { q: string; country: string; page: number }) {
   const words = normaliseName(o.q).split(" ").filter(Boolean).slice(0, 8);
   const country = /^[A-Za-z]{2}$/.test(o.country) ? o.country.toUpperCase() : "";

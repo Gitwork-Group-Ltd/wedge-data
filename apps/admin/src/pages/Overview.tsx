@@ -1,5 +1,6 @@
 import { useFresh, useLoad, type AuditEntry, type DataMapData, type ProposalSummary, type Source } from "../api.js";
 import { Empty, fmtDate, fmtTime, Loaded, StatCard, Title } from "../ui.js";
+import { Standing, type StandingData } from "./Standing.js";
 import { actionLabel } from "./Audit.js";
 
 interface Row { n: number; state?: string; status?: string; review_status?: string }
@@ -8,6 +9,7 @@ const count = (rows: Row[], key: string) => rows.find((r) => (r.state ?? r.statu
 
 export function Overview() {
   const load = useLoad<Data>("/overview");
+  const standing = useLoad<StandingData>("/coverage");
   const map = useLoad<DataMapData>("/map");
   const queue = useLoad<{ proposals: ProposalSummary[] }>("/proposals?state=needs_review");
   const sources = useLoad<{ sources: Source[] }>("/sources");
@@ -33,6 +35,8 @@ export function Overview() {
           );
         }}
       </Loaded>
+
+      <Loaded load={standing}>{(d) => <Standing d={d} link />}</Loaded>
 
       <div className="split">
         <section className="panel" aria-labelledby="queue">

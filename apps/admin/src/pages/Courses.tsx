@@ -1,8 +1,8 @@
 import { useRef, useState } from "react";
 import { Conditions } from "./Conditions.js";
 import { fv, roleAtLeast, type CourseSnapshot, type VenueSnapshot } from "@hub/schema";
-import { api, useLoad, type ApiError, type CourseDetail, type Licensed, type Me, type OsmCourse, type Place, type Places } from "../api.js";
-import { countryName, Dialog, Empty, ErrorBox, fmtDate, fmtTime, fmtValue, Initials, Loaded, plural, Search, Tag, Title, useSettled } from "../ui.js";
+import { api, useLoad, type ApiError, type CourseDetail, type Licensed, type Me, type OsmCourse, type Place, type Picture, type Places, type Richness } from "../api.js";
+import { countryName, Dialog, Empty, ErrorBox, fmtDate, fmtTime, fmtValue, Initials, Loaded, plural, Score, Search, Tag, Title, useSettled, WedgeMark } from "../ui.js";
 import { CourseMap } from "./CourseMap.js";
 import { Scorecard } from "./Scorecard.js";
 
@@ -11,21 +11,22 @@ const where = (p: Place) => [p.locality, p.region, p.country_code && countryName
 export function Courses() {
   const [text, setText] = useState("");
   const [country, setCountry] = useState("");
+  const [band, setBand] = useState("");
   const [page, setPage] = useState(1);
   const q = useSettled(text);
-  const load = useLoad<Places>(`/places?q=${encodeURIComponent(q)}&country=${country}&page=${page}`);
+  const load = useLoad<Places>(`/places?q=${encodeURIComponent(q)}&country=${country}&band=${band}&page=${page}`);
   // Keep the last list on screen while the next one loads, so typing doesn't make the page jump.
   const last = useRef<Places | null>(null);
   if (load.data) last.current = load.data;
   const d = load.data ?? last.current;
   const pages = d ? Math.ceil(d.total / 50) : 1;
   const nothing = d && d.total === 0;
-  const found = !d ? "Loading…" : nothing ? "" : d.suggested ? `No exact match for “${q}”. Did you mean:` : q || country ? `${plural(d.total, "venue")} found` : plural(d.total, "venue");
+  const found = !d ? "Loading…" : nothing ? "" : d.suggested ? `No exact match for “${q}”. Did you mean:` : q || country || band ? `${plural(d.total, "venue")} found` : plural(d.total, "venue");
   return (
     <>
       <Title sub="Every golf venue the hub knows about, with its courses.">Courses</Title>
       <section className="panel">
-        <Search label="Find a venue or course" hint="Any part of the name, course or town, in any order. Small spelling mistakes are fine." value={text} onChange={(v) => { setText(v); setPage(1); }} found={found}>
+        <Search label="Find a venue or course" hint="Any part of the name, course or town, in any order. Small spelling mistakes are fine." value={text} onChange={(v) => { setText(v); setBand(""); setPage(1); }} found={found}>
           {d && d.countries.length > 1 && (
             <label className="finder-side">Country
               <select value={country} onChange={(e) => { setCountry(e.target.value); setPage(1); }}>
@@ -34,9 +35,15 @@ export function Courses() {
               </select>
             </label>
           )}
+          <label className="finder-side">How complete
+            <select value={band} onChange={(e) => { setBand(e.target.value); setText(""); setPage(1); }}>
+              <option value="">Any</option><option value="green">Green, 75% and over</option><option value="amber">Amber, 40% to 74%</option><option value="red">Red, under 40%</option>
+            </select>
+          </label>
         </Search>
+        <p className="muted key">The percentage is how much of each course Wedge has from free sources or its own data. <WedgeMark /> means nothing on it needs golfapi.io.</p>
         {load.error ? <ErrorBox error={load.error} retry={load.reload} /> : !d ? null : nothing
-          ? (q || country
+          ? (q || country || band
             ? <Empty title="No matches">Try fewer words, or just the town.{country && " You're only looking in one country."}</Empty>
             : <Empty title="No venues yet"><a href="#/sources">Upload a file of venues</a>, then check and publish it.</Empty>)
           : (
@@ -48,8 +55,8 @@ export function Courses() {
                       <Initials name={p.name ?? "Venue"} />
                       <span className="row-title">{p.name ?? "Unnamed venue"}</span>
                       <span className="row-meta">{[where(p), p.courses.length ? `${p.courses.slice(0, 3).map((x) => x.name ?? "Unnamed course").join(", ")}${p.courses.length > 3 ? ` and ${p.courses.length - 3} more` : ""}` : "No courses yet"].filter(Boolean).join(". ")}</span>
-                      {p.cards > 0 && <Tag tone="good">{plural(p.cards, "scorecard")}</Tag>}
-                      {p.version || p.courses.some((c) => c.version) ? <Tag tone="good">Published</Tag> : <Tag>{p.licensed ? "Provider only" : "Not published"}</Tag>}
+                      <span className="row-end">{p.own && <WedgeMark />}<Score score={p.score} band={p.band} /></span>
+                      {!p.version && !p.courses.some((c) => c.version) && <Tag>{p.licensed ? "Provider only" : "Not published"}</Tag>}
                     </>
                   );
                   const only = p.version || p.licensed ? `#/venues/${p.id}` : p.courses.find((c) => c.version) ? `#/courses/${p.courses.find((c) => c.version)!.id}` : null;
@@ -70,12 +77,43 @@ export function Courses() {
   );
 }
 
-const DETAIL = [["address", "Address"], ["locality", "Town or city"], ["region", "County or region"], ["postcode", "Postcode"], ["country_code", "Country"], ["phone", "Phone"], ["website", "Website"], ["holes_total", "Holes"], ["opened_year", "Opened"], ["designer", "Designed by"], ["driving_range", "Driving range"], ["latitude", "Latitude"], ["longitude", "Longitude"]] as const;
+/** What we have on a venue, part by part, and where each part comes from. */
+function Completeness({ r }: { r: Richness }) {
+  const provider = r.parts.some((p) => p.from === "provider");
+  return (
+    <section className="panel" aria-labelledby="complete">
+      <div className="section-head"><div><h2 id="complete">How complete it is</h2><p className="muted">{r.own ? "Everything here is free or Wedge's own." : provider ? `Counts free and Wedge's own data. With golfapi.io it's ${r.with_provider}%.` : "Counts free and Wedge's own data."}</p></div><span className="row-end">{r.own && <WedgeMark />}<Score score={r.score} band={r.band} /></span></div>
+      <ul className="parts">{r.parts.map((p) => <li key={p.key}>{p.label}{p.from === "wedge" ? <WedgeMark /> : p.from === "provider" ? <Tag>golfapi.io</Tag> : <span className="muted">Missing</span>}</li>)}</ul>
+    </section>
+  );
+}
+
+function Pictures({ list, me, reload }: { list: Picture[]; me: Me; reload: () => Promise<void> }) {
+  const [gone, setGone] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  const show = list.filter((p) => !gone.includes(p.url));
+  if (!show.length) return null;
+  return (
+    <section className="panel" aria-label="Pictures">
+      {error && <p className="field-error" role="alert">{error}</p>}
+      <div className="pictures">{show.map((p, i) => (
+        <figure key={p.url}>
+          <img src={p.url} alt={p.kind === "aerial" ? "The course from above" : p.title} width="960" height="600" loading={i ? "lazy" : "eager"} fetchPriority={i ? undefined : "high"} decoding="async" referrerPolicy="no-referrer" onError={() => setGone((g) => [...g, p.url])} />
+          <figcaption>{p.page_url ? <a href={p.page_url} target="_blank" rel="noreferrer noopener">{p.title}<span className="visually-hidden"> (opens in a new tab)</span></a> : p.title}. {p.credit}, {p.licence_url ? <a href={p.licence_url} target="_blank" rel="noreferrer noopener">{p.licence}<span className="visually-hidden"> (opens in a new tab)</span></a> : p.licence}
+            {p.id && roleAtLeast(me.role, "reviewer") && <button onClick={async () => { try { await api(`/photos/${p.id}/hide`, { body: {} }); await reload(); } catch (e) { setError((e as ApiError).message); } }}>Wrong picture<span className="visually-hidden">: {p.title}</span></button>}
+          </figcaption>
+        </figure>
+      ))}</div>
+    </section>
+  );
+}
+
+const DETAIL = [["address", "Address"], ["locality", "Town or city"], ["region", "County or region"], ["postcode", "Postcode"], ["country_code", "Country"], ["phone", "Phone"], ["website", "Website"], ["holes_total", "Holes"], ["opened_year", "Opened"], ["designer", "Designed by"], ["driving_range", "Driving range"], ["opening_hours", "Opening times"], ["latitude", "Latitude"], ["longitude", "Longitude"]] as const;
 
 const FROM_PROVIDER = { address: "address", locality: "locality", region: "region", postcode: "postcode", country_code: "country_code", phone: "phone", website: "website", latitude: "latitude", longitude: "longitude" } as Record<string, keyof Licensed["club"] | undefined>;
 
 export function Venue({ id, me }: { id: string; me: Me }) {
-  const load = useLoad<CourseDetail & { courses: Place["courses"]; ids: { system: string; value: string; method: string }[]; licensed: Licensed | null; osm: OsmCourse[] }>(`/venues/${id}`);
+  const load = useLoad<CourseDetail & { courses: Place["courses"]; ids: { system: string; value: string; method: string }[]; licensed: Licensed | null; osm: OsmCourse[]; richness: Richness; pictures: Picture[] }>(`/venues/${id}`);
   return (
     <Loaded load={load}>
       {(d) => {
@@ -94,6 +132,8 @@ export function Venue({ id, me }: { id: string; me: Me }) {
               <div><dt>Holes mapped</dt><dd>{maps.reduce((n, o) => n + o.holes, 0) || "None yet"}</dd></div>
               <div><dt>Green positions</dt><dd>{p?.courses.reduce((n, c) => n + c.greens, 0) || "None yet"}</dd></div>
             </dl>
+            <Pictures list={d.pictures} me={me} reload={load.reload} />
+            <Completeness r={d.richness} />
             <section className="panel">
               <div className="section-head"><h2>Courses here</h2></div>
               {d.courses.length === 0 && !p?.courses.length ? <Empty title="No courses yet">No source we hold has a scorecard for this venue.</Empty> : (

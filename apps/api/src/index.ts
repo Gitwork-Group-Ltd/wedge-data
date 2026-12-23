@@ -2,6 +2,8 @@ import { noteCoverage } from "./services/coverage.js";
 import { createApp } from "./app.js";
 import type { Env } from "./env.js";
 import { D1Adapter } from "./lib/db.js";
+import { autopilotTurn } from "./services/autopilot.js";
+import { findPhotos } from "./services/photos.js";
 import { deliverDue } from "./services/hooks.js";
 import { collectDue } from "./services/integrations.js";
 import { readerTurn } from "./services/reader.js";
@@ -11,11 +13,14 @@ const app = createApp();
 const HOOKS_CRON = "7,22,37,52 * * * *";
 const READER_CRON = "3-58/5 * * * *";
 
+/** One job failing mustn't stop the one beside it, but it still has to be seen. */
+const report = (done: PromiseSettledResult<unknown>[]) => { for (const d of done) if (d.status === "rejected") console.error("timer job failed", d.reason instanceof Error ? d.reason.message : "unknown"); };
+
 export default {
   fetch: app.fetch,
   /** Separate timers, so they don't share one run's limits: telling other platforms what was published, reading with AI, and collecting. */
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     const db = new D1Adapter(env.CORE_DB);
-    ctx.waitUntil(event.cron === HOOKS_CRON ? deliverDue(env, db) : event.cron === READER_CRON ? noteCoverage(env).then((done) => (done ? undefined : readerTurn(env, db))) : collectDue(env, db));
+    ctx.waitUntil(event.cron === HOOKS_CRON ? Promise.allSettled([deliverDue(env, db), autopilotTurn(env, db)]).then(report) : event.cron === READER_CRON ? noteCoverage(env).then((done) => (done ? undefined : readerTurn(env, db))) : Promise.allSettled([collectDue(env, db), findPhotos(db)]).then(report));
   },
 } satisfies ExportedHandler<Env>;

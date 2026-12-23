@@ -27,7 +27,7 @@ import "./styles.css";
 const NAV: [string, [path: string, label: string, icon: IconName][]][] = [
   ["Overview", [["", "Dashboard", "dashboard"], ["review", "Review", "check"], ["coverage", "Coverage", "globe"]]],
   ["Golf", [["courses", "Courses", "map"], ["equipment", "Equipment", "bag"], ["requests", "Requests", "golf-hole"]]],
-  ["Brain", [["ask", "Ask", "search"], ["organised", "AI sorting", "check"], ["knowledge", "Knowledge", "notes"]]],
+  ["Brain", [["ask", "Ask", "search"], ["organised", "AI layer", "check"], ["knowledge", "Knowledge", "notes"]]],
   ["Data", [["sources", "Sources", "document"], ["connect", "Connect", "groups"], ["integrations", "Integrations", "subscribe"], ["api", "Data API", "globe"]]],
   ["Records", [["audit", "Audit", "notes"]]],
 ];

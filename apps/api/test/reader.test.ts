@@ -123,3 +123,23 @@ describe("sorting requests", () => {
     expect((await list()).counts).toEqual(expect.arrayContaining([expect.objectContaining({ found: "held", n: 2 }), expect.objectContaining({ found: "none", n: 1 })]));
   });
 });
+
+describe("reading a club's own details", () => {
+  const read = async (text: string, facts: unknown, want = ["opening_hours", "phone", "designer", "opened_year", "holes_total"]) => {
+    let said = "";
+    const { readDetails } = await import("../../../agent/read.mjs");
+    return { out: await readDetails({ title: null, text }, async (p: string) => { said = p; return { facts }; }, want), said };
+  };
+  const PAGE = "Welcome to Imaginary Heath\nOur menu changes weekly\nThe restaurant has a lovely view\nThe course is open Monday to Sunday 7am to 8pm\nDesigned by Ada Fictional in 1923, when the club was founded\nCall 01234 567890";
+  it("keeps what the page says, word for word, and drops the rest", async () => {
+    const { out, said } = await read(PAGE, [
+      { fact: "opening_times", value: "Monday to Sunday 7am to 8pm", quote: "" }, { fact: "designer", value: "Ada Fictional", quote: "" }, { fact: "year_opened", value: "1923", quote: "" },
+      { fact: "phone", value: "09999 000000", quote: "" }, { fact: "number_of_holes", value: "18", quote: "" }]);
+    expect(out.map((v) => [v.field, v.value])).toEqual([["opening_hours", "Monday to Sunday 7am to 8pm"], ["designer", "Ada Fictional"], ["opened_year", 1923]]);
+    expect(said).not.toContain("Our menu changes weekly");
+  });
+  it("asks nothing when there's nothing missing, or nothing to read", async () => {
+    expect(await read(PAGE, [], [])).toEqual({ out: [], said: "" });
+    expect(await read("Welcome\nA lovely place", [])).toEqual({ out: [], said: "" });
+  });
+});

@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { useLoad } from "../api.js";
+import { Standing, type StandingData } from "./Standing.js";
 import { countryName, Empty, fmtDate, fmtTime, Loaded, StatCard, Tag, Title } from "../ui.js";
 
 interface Against { clubs: number; matched: number; cards: number; own_cards: number; green_clubs: number; mapped: number }
 interface Row extends Against { code: string; venues: number; holes: number; websites: number; history: number }
-interface Data { at: string; countries: Row[]; maps: number; days: (Against & { day: string })[] }
+interface Data extends StandingData { at: string; countries: Row[]; maps: number; days: (Against & { day: string })[] }
 
 const n = (x: number) => x.toLocaleString("en-GB");
 const FIRST = 25;
@@ -45,6 +46,7 @@ export function Coverage() {
           const start = d.days.length > 1 ? d.days[0]! : null;
           return (
             <>
+              <Standing d={d} />
               {total.clubs > 0 && behind && (
                 <section className="panel" aria-labelledby="leave">
                   <div className="section-head"><div>

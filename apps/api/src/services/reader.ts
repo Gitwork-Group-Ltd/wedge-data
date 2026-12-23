@@ -3,17 +3,26 @@
  * scorecard's columns mean. Code copies the numbers, every value is checked against the page, and it all
  * ends in Review. It uses the same functions as an outside agent, so it can do no more than one.
  */
-import { findTables, readPage, usefulLinks } from "../../../../agent/read.mjs";
+import { findTables, readDetails, readPage, usefulLinks } from "../../../../agent/read.mjs";
 import type { Env } from "../env.js";
 import type { SqlDb } from "../lib/db.js";
 import { HttpError } from "../lib/errors.js";
 import { followLink, nextItem, skipItem, submitFindings } from "./agent.js";
+import { autopilot, publishIfSafe } from "./autopilot.js";
 import { aiReady, askAi } from "./ai.js";
 import { matchRequests, sortRequests } from "./requests.js";
 import { organise } from "./organise.js";
 import { queueClubSites } from "./sites.js";
 
 const ME = "hub-reader";
+const GAPS = ["opening_hours", "phone", "designer", "opened_year", "holes_total"];
+
+/** The facts a website could add to this item's venue: ones it doesn't have, and that aren't already waiting in Review. */
+async function missing(db: SqlDb, item: string): Promise<string[]> {
+  const v = await db.first<Record<string, unknown>>(`SELECT ${GAPS.join(", ")}, (SELECT json_group_array(c.field) FROM claims c WHERE c.entity_type = 'venue' AND c.entity_id = v.id AND c.status = 'pending') AS waiting FROM venues v WHERE id = (SELECT venue_id FROM work_items WHERE id = ?)`, [item]);
+  const waiting = v ? (JSON.parse(v.waiting as string) as string[]) : [];
+  return v ? GAPS.filter((f) => v[f] === null && !waiting.includes(f)) : [];
+}
 
 /** Reads one page. Returns false when there was nothing to read. */
 export async function readOne(env: Env, db: SqlDb): Promise<boolean> {
@@ -24,17 +33,15 @@ export async function readOne(env: Env, db: SqlDb): Promise<boolean> {
   for (const l of usefulLinks(item.links)) {
     try { if ((await followLink(db, item.id, ME, l.url)).queued) links++; } catch (e) { if (!(e instanceof HttpError)) throw e; }
   }
-  // We already know where a listed club is. Only a scorecard is worth the model's time.
-  if (known && !findTables(item.text).length) {
-    await skipItem(db, item.id, ME, links ? `No scorecard on this page. ${links} linked ${links === 1 ? "page" : "pages"} to read next.` : "No scorecard here or linked from here");
-    return true;
-  }
-  const values = await readPage(item, (prompt, schema) => askAi(env, db, prompt, schema as Record<string, unknown>));
-  // The venue's own details came from the list. A website's wording of them isn't news.
-  const useful = known ? values.filter((v) => v.type !== "venue") : values;
+  const ask = (prompt: string, schema: unknown) => askAi(env, db, prompt, schema as Record<string, unknown>);
+  // We already know where a listed club is. What's worth the model's time is a scorecard, and whatever we're still missing.
+  const useful = known ? await readDetails(item, ask, await missing(db, item.id)) : [];
+  if (!known || findTables(item.text).length) useful.push(...(await readPage(item, ask)).filter((v) => !known || v.type !== "venue"));
   // A course name alone isn't worth anyone's time to review.
-  if (useful.some((v) => v.type !== "course" || v.field !== "name")) await submitFindings(db, ME, item.id, useful);
-  else await skipItem(db, item.id, ME, "No golf data found");
+  if (useful.some((v) => v.type !== "course" || v.field !== "name")) {
+    const { proposals } = await submitFindings(db, ME, item.id, useful);
+    if ((await autopilot(db)).on) for (const p of proposals) await publishIfSafe(db, p);
+  } else await skipItem(db, item.id, ME, `Nothing new on this page.${links ? ` ${links} linked ${links === 1 ? "page" : "pages"} to read next.` : ""}`);
   return true;
 }
 

@@ -17,6 +17,7 @@ const num = (n: number) => n.toLocaleString("en-GB");
 export function Organised({ me }: { me: Me }) {
   const load = useLoad<Data>("/organised");
   useFresh(load);
+  const pilot = useLoad<{ on: boolean; by: string | null; at: string | null }>("/autopilot");
   const [open, setOpen] = useState<Kind | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "good" | "bad"; text: string } | null>(null);
@@ -27,10 +28,21 @@ export function Organised({ me }: { me: Me }) {
   };
   return (
     <>
-      <Title sub="The AI works through new venues, notes, requests and club websites every few minutes. Nothing it says about a venue reaches the Data API until someone accepts it.">AI sorting</Title>
+      <Title sub="The AI works through new venues, notes, requests and club websites every few minutes. Nothing it says about a venue reaches the Data API until it's accepted, by a person or by autopilot.">AI layer</Title>
       <div aria-live="polite">{message && <p className={`notice notice-${message.tone}`}>{message.text}</p>}</div>
       <Loaded load={load}>{(d) => (
         <>
+          {pilot.data && <section className="panel" aria-labelledby="pilot">
+            <div className="section-head"><div>
+              <h2 id="pilot">Autopilot is {pilot.data.on ? "on" : "off"}</h2>
+              <p>{pilot.data.on ? "The hub publishes by itself:" : "Turn it on and the hub publishes by itself, instead of waiting for you to press each button:"} waiting venue lists, up to 3,500 new venues a day, facts from club websites that fill a gap, what each venue is, and matched requests.</p>
+              <p className="muted">It never approves a source's terms, chooses between two answers, changes something already published or takes a doubtful match. Those still come to a person.{pilot.data.on && pilot.data.by && ` Turned on by ${pilot.data.by}.`}</p>
+            </div>{roleAtLeast(me.role, "admin") && <button className={pilot.data.on ? "" : "primary"} disabled={busy} onClick={async () => {
+              setBusy(true); setMessage(null);
+              try { await api("/autopilot", { body: { on: !pilot.data!.on } }); await pilot.reload(); setMessage({ tone: "good", text: pilot.data!.on ? "Autopilot is off." : "Autopilot is on. It starts within 15 minutes." }); } catch (e) { setMessage({ tone: "bad", text: (e as ApiError).message }); }
+              setBusy(false);
+            }}>{pilot.data.on ? "Turn off autopilot" : "Turn on autopilot"}</button>}</div>
+          </section>}
           {!d.connected && <p className="notice notice-warn">No AI model is connected, so nothing is being sorted.</p>}
           <dl className="facts">
             <div><dt>Venues sorted</dt><dd>{num(d.venues.sorted)} of {num(d.venues.total)}</dd></div>

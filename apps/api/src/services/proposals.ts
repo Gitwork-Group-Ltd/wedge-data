@@ -386,7 +386,7 @@ export function validateSnapshot(s: Snapshot): Issue[] {
   return s.kind === "course" ? validateCourse(courseCard(s)) : [];
 }
 
-function currentValue(s: Snapshot | null, c: ClaimRow): PublishedValue | null {
+export function currentValue(s: Snapshot | null, c: ClaimRow): PublishedValue | null {
   if (!s) return null;
   if (s.kind === "venue") return c.entity_type === "venue" ? s.fields[c.field] ?? null : null;
   if (s.kind === "equipment") {

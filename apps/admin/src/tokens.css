@@ -22,6 +22,9 @@
   --red-700: #8B2E24;
   --red-800: #6C241C;
 
+  /* Amber, for the red, amber and green completeness scores only. Not in DESIGN.md yet. */
+  --amber-300: #F5B841;
+
   /* Neutrals */
   --white: #FFFFFF;
   --grey-50: #F6F6F6;

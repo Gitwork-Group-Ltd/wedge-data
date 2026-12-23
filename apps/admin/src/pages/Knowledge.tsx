@@ -59,7 +59,7 @@ export function Topic({ topic }: { topic: string }) {
   return (
     <>
       <Title sub="Filed here by the AI, newest first.">{topic[0]!.toUpperCase() + topic.slice(1)}</Title>
-      <p><a href="#/organised">Back to AI sorting</a></p>
+      <p><a href="#/organised">Back to the AI layer</a></p>
       <Loaded load={load}>{({ hits }) => <section className="panel" aria-label="Notes">{!hits.length ? <Empty title="No notes on this" /> : <ul className="rows">{hits.map((n) => <li key={n.id}><a href={link(n.id)}><span className="row-title">{n.title}</span><span className="row-meta">{n.summary && <>{n.summary}<br /></>}{n.date ? `${fmtDate(n.date)}, ` : ""}{n.shelf_name}</span><Tag>{kind(n.kind)}</Tag></a></li>)}</ul>}</section>}</Loaded>
     </>
   );

@@ -1,0 +1,129 @@
+/** Completeness, the W, photos and autopilot. Every place here is made up. */
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { D1Adapter } from "../src/lib/db.js";
+import { autopilotTurn, publishIfSafe } from "../src/services/autopilot.js";
+import { aerial, choosePhotos, findPhotos } from "../src/services/photos.js";
+import { PARTS, richnessOf, standing } from "../src/services/richness.js";
+import { ADMIN, fixtureSource, harness, post, REVIEWER, VIEWER, type Harness } from "./helpers.js";
+
+describe("how complete each venue is", () => {
+  let h: Harness, db: D1Adapter;
+  const approve = async (name: string, kind: string) => {
+    const { body } = await h.json("/admin/api/sources", { ...post({ ...fixtureSource, name, kind }), as: ADMIN });
+    await h.json(`/admin/api/sources/${body.id}/review`, { ...post({ status: "approved" }), as: ADMIN });
+    return body.id as string;
+  };
+  const venue = async (id: string, over: Record<string, unknown> = {}) => {
+    const v = { name: `Fictional ${id}`, country_code: "US", latitude: 40, longitude: -100, address: null, website: null, phone: null, ...over };
+    await h.db.run("INSERT INTO venues (id, status, name, normalised_name, country_code, latitude, longitude, address, website, phone, is_fixture, created_at, updated_at) VALUES (?, 'published', ?, lower(?), ?, ?, ?, ?, ?, ?, 1, '2026-01-01', '2026-01-01')", [id, v.name, v.name, v.country_code, v.latitude, v.longitude, v.address, v.website, v.phone] as string[]);
+    await h.db.run("INSERT INTO publications (id, root_type, root_id, version, snapshot_json, snapshot_hash, published_by, published_at, is_fixture) VALUES (?1, 'venue', ?2, 1, ?3, ?1, 'x', '2026-01-01', 1)", [`p${id}`, id, JSON.stringify({ kind: "venue", id, fields: {} })]);
+    await h.db.run("INSERT INTO published_heads (root_type, root_id, publication_id, updated_at) VALUES ('venue', ?, ?, '2026-01-01')", [id, `p${id}`]);
+  };
+  const club = async (wedge: string, linked: number, detail: object, card: number, greens: number) => {
+    await h.env.LICENSED_DB!.batch([
+      h.env.LICENSED_DB!.prepare("INSERT INTO lic_clubs (id, wedge_id, linked, name, norm, country_code, latitude, longitude, detail_json, updated_at) VALUES (?, ?, ?, 'Provider name', 'provider name', 'US', 40, -100, ?, '2026-01-01')").bind(`c-${wedge}`, wedge, linked, JSON.stringify(detail)),
+      h.env.LICENSED_DB!.prepare("INSERT INTO lic_courses (id, club_id, holes_count, has_card, greens, card_json, updated_at) VALUES (?, ?, 18, ?, ?, '{}', '2026-01-01')").bind(`k-${wedge}`, `c-${wedge}`, card, greens),
+    ]);
+  };
+  beforeAll(async () => {
+    h = await harness(); db = new D1Adapter(h.env.CORE_DB);
+    await venue("a", { address: "1 Made Up Road", website: "https://a.example.test/", phone: "1" });
+    await venue("b", { address: "2 Made Up Road" });
+    await approve("Provider", "provider_reference");
+    await approve("Maps", "osm").catch(() => null);
+    await club("a", 1, { address: "x", website: "y", phone: null }, 0, 0);
+    await club("b", 1, { address: "x", website: "y", phone: "z" }, 1, 18);
+    await club("only", 0, { address: "x" }, 1, 0);
+  });
+  afterAll(async () => { vi.unstubAllGlobals(); await h.stop(); });
+
+  it("weighs every part, and they add up to 100", () => expect(PARTS.reduce((n, p) => n + p.weight, 0)).toBe(100));
+
+  it("counts only what's ours, and gives the W when the provider adds nothing", async () => {
+    const r = await richnessOf(h.env, ["a", "b", "only"]);
+    // The provider knows how many holes "a" has and we don't, so it isn't ours alone yet.
+    expect(r.get("a")).toMatchObject({ score: 35, band: "red", own: false, with_provider: 45 });
+    expect(r.get("b")).toMatchObject({ score: 20, band: "red", own: false, with_provider: 75 });
+    expect(r.get("only")).toMatchObject({ score: 0, own: false });
+    await h.db.run("UPDATE venues SET holes_total = 18 WHERE id = 'a'", []);
+    expect((await richnessOf(h.env, ["a"])).get("a")).toMatchObject({ score: 45, band: "amber", own: true, with_provider: 45 });
+  });
+
+  it("adds up both sides the same way", async () => {
+    const s = await standing(h.env);
+    expect(s.ours).toMatchObject({ venues: 2, own: 1, amber: 1, red: 1, green: 0, average: 33, parts: { address: 2, website: 1, holes: 1, card: 0 } });
+    expect(s.paid).toMatchObject({ venues: 3, parts: { address: 3, website: 2, phone: 1, holes: 3, card: 2, map: 1, hours: 0 } });
+    expect((await h.json("/admin/api/coverage", { as: VIEWER })).body).toMatchObject({ standing: s, progress: [{ ours: 2, paid: 3, own: 1 }] });
+  });
+
+  it("shows it in the list, and finds venues by colour", async () => {
+    const list = async (q: string) => (await h.json(`/admin/api/places?${q}`, { as: VIEWER })).body;
+    expect((await list("")).places).toEqual(expect.arrayContaining([expect.objectContaining({ id: "a", score: 45, band: "amber", own: true }), expect.objectContaining({ id: "only", score: 0, own: false, licensed: true })]));
+    expect(await list("band=amber")).toMatchObject({ total: 1, places: [{ id: "a" }] });
+    expect(await list("band=green")).toMatchObject({ total: 0, places: [] });
+  });
+
+  it("tells the Data API nothing about the provider", async () => {
+    const res = await h.json("/v1/venues/b", { token: h.tokens.read_api });
+    expect(res.body.completeness).toMatchObject({ percent: 20, missing: expect.arrayContaining(["website", "card"]) });
+    expect(JSON.stringify(res.body)).not.toMatch(/provider/i);
+  });
+
+  it("shows a view from above only where the photos cover, and once the source is approved", async () => {
+    expect(aerial({ country_code: "GB", latitude: 51, longitude: 0 }, ["US"])).toBeNull();
+    expect(aerial({ country_code: "US", latitude: 21, longitude: -157 }, ["US"])).toBeNull();
+    expect((await h.json("/v1/venues/a", { token: h.tokens.read_api })).body.images).toEqual([]);
+    await approve("USGS aerial photos", "open_data");
+    expect((await h.json("/v1/venues/a", { token: h.tokens.read_api })).body).toMatchObject({ completeness: { percent: 55 }, images: [{ kind: "aerial", credit: "USGS, USDA, The National Map", licence: "Public domain" }] });
+  });
+
+  const file = (title: string, licence: string, over: object = {}) => ({ title: `File:${title}.jpg`, categories: [], imageinfo: [{ mime: "image/jpeg", width: 2000, height: 1200, thumburl: `https://upload.wikimedia.org/${encodeURIComponent(title)}.jpg`, descriptionurl: `https://commons.wikimedia.org/wiki/${encodeURIComponent(title)}`, extmetadata: { LicenseShortName: { value: licence }, Artist: { value: "<a href='x'>A. Person</a>" }, LicenseUrl: { value: "javascript:alert(1)" } }, ...over }] });
+  it("takes only golf photos that anyone may use", () => {
+    const got = choosePhotos([file("Fictional church", "CC BY-SA 4.0"), file("Golf course at Madeup", "CC BY-SA 2.0"), file("Golf course for charity", "CC BY-NC 2.0"), file("Golf course map", "CC0"), file("Golf club tiny", "CC0", { width: 200 })], "Madeup Golf Club");
+    expect(got).toMatchObject([{ title: "Golf course at Madeup", author: "A. Person", licence: "CC BY-SA 2.0", licence_url: null }]);
+  });
+
+  it("looks once at each venue, and backs off when asked to slow down", async () => {
+    let calls = 0, status = 429;
+    vi.stubGlobal("fetch", async () => { calls++; return status === 200 ? Response.json({ query: { pages: [file("The golf links", "CC BY 4.0")] } }) : new Response("slow down", { status }); });
+    expect(await findPhotos(db)).toBe(0); expect(calls).toBe(0);
+    await approve(COMMONS, "open_data");
+    expect(await findPhotos(db)).toBe(0); expect(calls).toBe(1);
+    expect(await findPhotos(db)).toBe(0); expect(calls).toBe(1);
+    status = 200; await h.db.run("DELETE FROM kept_answers WHERE k = 'photos:venues'", []);
+    expect(await findPhotos(db)).toBe(2); expect(await findPhotos(db)).toBe(0); expect(calls).toBe(3);
+    const p = (await h.json("/admin/api/venues/a", { as: VIEWER })).body.pictures[0];
+    expect(p).toMatchObject({ kind: "photo", title: "The golf links" });
+    expect((await h.json(`/admin/api/photos/${p.id}/hide`, { ...post({}), as: VIEWER })).status).toBe(403);
+    await h.json(`/admin/api/photos/${p.id}/hide`, { ...post({}), as: REVIEWER });
+    expect((await h.json("/admin/api/venues/a", { as: VIEWER })).body.pictures.map((x: { kind: string }) => x.kind)).toEqual(["aerial"]);
+  });
+  const COMMONS = "Wikimedia Commons";
+
+  it("publishes by itself only when an admin says so, and only what's safe", async () => {
+    const src = await approve("Fictional list", "fixture");
+    const start = (await h.json("/admin/api/imports", { ...post({ source_id: src, title: "List", fetched_at: "2026-01-01T00:00:00Z", file_hash: "f".repeat(64), parts: 1 }), as: REVIEWER })).body;
+    const sent = await h.json(`/admin/api/imports/${start.id}/parts/1`, { method: "PUT", headers: { "content-type": "application/json" }, body: JSON.stringify({ rows: [{ id: { system: "fict", value: "1" }, values: { name: "Invented Valley Golf Club", country_code: "GB", latitude: 52, longitude: -1.5 } }] }), as: REVIEWER });
+    if (sent.status !== 200) throw new Error(JSON.stringify([start, sent.body]));
+    expect(sent.body.state).toBe("needs_review");
+    const state = async () => (await h.db.first<{ state: string }>("SELECT state FROM import_batches WHERE id = ?", [start.id]))!.state;
+    await autopilotTurn(h.env, db); expect(await state()).toBe("needs_review");
+    expect((await h.json("/admin/api/autopilot", { ...post({ on: true }), as: REVIEWER })).status).toBe(403);
+    expect((await h.json("/admin/api/autopilot", { ...post({ on: true }), as: ADMIN })).body).toMatchObject({ on: true, by: ADMIN });
+    await h.db.run("INSERT INTO venue_sorts (venue_id, kind, sorted_at) VALUES ('a','course','2026'), ('b','unsure','2026')", []);
+    await h.db.run("UPDATE sources SET review_status = 'unreviewed' WHERE id = ?", [src]);
+    await autopilotTurn(h.env, db); expect(await state()).toBe("needs_review");
+    await h.db.run("UPDATE sources SET review_status = 'approved' WHERE id = ?", [src]);
+    await autopilotTurn(h.env, db); expect(await state()).toBe("done");
+    expect(await h.db.all("SELECT venue_id FROM venue_sorts WHERE accepted_by = 'autopilot'", [])).toEqual([{ venue_id: "a" }]);
+  });
+  it("fills a gap by itself, but leaves a different answer for a person", async () => {
+    const src = (await h.db.first<{ id: string }>("SELECT id FROM sources WHERE name = 'Fictional list'", []))!.id;
+    const id = (await h.db.first<{ id: string }>("SELECT id FROM venues WHERE name = 'Invented Valley Golf Club'", []))!.id;
+    await h.db.run("INSERT INTO source_records (id, source_id, fetched_at, idempotency_key, created_by, created_at, is_fixture) VALUES ('rec', ?, '2026-01-01', 'rec', 'x', '2026-01-01', 1)", [src]);
+    const send = async (key: string, field: string, value: unknown) => (await h.json("/pipeline/proposals", { ...post({ idempotency_key: key, title: key, root_type: "venue", root_id: id, claims: [{ target: { type: "venue" }, field, value, source_record_id: "rec", observed_at: "2026-01-01T00:00:00Z" }] }), token: h.tokens.pipeline })).body;
+    expect(await publishIfSafe(db, (await send("fill", "opening_hours", "Daily 8am to 6pm")).id)).toBe(true);
+    expect(await publishIfSafe(db, (await send("clash", "name", "Another Name Golf Club")).id)).toBe(false);
+    expect((await h.json(`/v1/venues/${id}`, { token: h.tokens.read_api })).body.values).toMatchObject({ name: "Invented Valley Golf Club", opening_hours: "Daily 8am to 6pm" });
+  });
+});

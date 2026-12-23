@@ -30,11 +30,14 @@ import { answer, ASKED, checkRequest } from "../services/signin.js";
 import { originOf } from "./signin.js";
 import { agentState, dataMap, integrationStatus } from "../services/layers.js";
 import { acceptKind, progress, setKind, sorted } from "../services/organise.js";
+import { autopilot, setAutopilot } from "../services/autopilot.js";
+import { hidePhoto, picturesOf } from "../services/photos.js";
+import { richnessOf } from "../services/richness.js";
 import { ask } from "../services/ask.js";
 import { conditionsAt } from "../services/conditions.js";
 import { decideClaim, headSnapshot, proposalDetail, rejectProposal, submitProposal, type ClaimInput } from "../services/proposals.js";
 import { publishProposal, rollback, type WarningAck } from "../services/publish.js";
-import { licensedCourse, licensedTotals, licensedVenue, osmTotals, osmVenue, searchEverything } from "../services/layered.js";
+import { licensedCourse, licensedTotals, licensedVenue, osmTotals, osmVenue, searchBand, searchEverything } from "../services/layered.js";
 
 export const admin = new Hono<AppBindings>();
 
@@ -391,6 +394,11 @@ admin.post("/ask", requireUser("viewer"), async (c) => {
   return c.json(await ask(c.env, str(b, "question", { required: true, max: 500 })!, { before: b.before, notes: true }));
 });
 
+/** The switch that lets the hub press its own safe buttons. */
+admin.get("/autopilot", requireUser("viewer"), async (c) => c.json(await autopilot(new D1Adapter(c.env.CORE_DB))));
+admin.post("/autopilot", requireUser("admin"), async (c) => c.json(await setAutopilot(new D1Adapter(c.env.CORE_DB), actorId(c.var.actor), bool01(await jsonBody(c), "on") === 1)));
+admin.post("/photos/:id/hide", requireUser("reviewer"), async (c) => { await hidePhoto(new D1Adapter(c.env.CORE_DB), actorId(c.var.actor), c.req.param("id")); return c.json({ ok: true }); });
+
 /** The AI layer: what it has sorted, and a person's yes or no. */
 admin.get("/organised", requireUser("viewer"), async (c) => c.json(await progress(c.env, new D1Adapter(c.env.CORE_DB))));
 admin.get("/organised/:kind", requireUser("viewer"), async (c) => c.json({ venues: await sorted(new D1Adapter(c.env.CORE_DB), c.req.param("kind")) }));
@@ -472,7 +480,10 @@ admin.post("/proposals/:id/reject", requireUser("reviewer"), async (c) => {
 // ---------------------------------------------------------------- courses and venues
 /** Venues and their courses in one list. Every word has to match somewhere; if nothing does, near misses are offered. */
 admin.get("/places", requireUser("viewer"), async (c) => {
-  return c.json(await searchEverything(c.env, { q: c.req.query("q") ?? "", country: c.req.query("country") ?? "", page: Number(c.req.query("page") ?? 1) || 1 }));
+  const o = { country: c.req.query("country") ?? "", page: Number(c.req.query("page") ?? 1) || 1 }, band = c.req.query("band") ?? "";
+  const found = band === "green" || band === "amber" || band === "red" ? await searchBand(c.env, { ...o, band }) : await searchEverything(c.env, { q: c.req.query("q") ?? "", ...o });
+  const rich = await richnessOf(c.env, found.places.map((p) => p.id));
+  return c.json({ ...found, places: found.places.map((p) => { const r = rich.get(p.id)!; return { ...p, score: r.score, band: r.band, own: r.own }; }) });
 });
 
 /** One card from the paid provider. Behind sign-in only: its terms rule out serving it as an API. */
@@ -530,7 +541,7 @@ admin.get("/:root{courses|venues|equipment}/:id", requireUser("viewer"), async (
   const more = rootType === "venue" ? {
     courses: await db.all(`SELECT c.id, c.name, c.holes_count, c.par_total, (SELECT p.version FROM published_heads h JOIN publications p ON p.id = h.publication_id WHERE h.root_type = 'course' AND h.root_id = c.id) AS version FROM courses c WHERE c.venue_id = ? ORDER BY c.normalised_name`, [id]),
     ids: await db.all("SELECT system, value, method FROM external_ids WHERE entity_type = 'venue' AND entity_id = ? AND status = 'linked' ORDER BY system", [id]),
-    licensed, osm,
+    licensed, osm, richness: (await richnessOf(c.env, [id])).get(id), pictures: await picturesOf(db, id),
   } : {};
   return c.json({ ...more, current: head, history, audit: await new AuditRepo(db).list({ entityType: rootType, entityId: id, limit: 50 }) });
 });

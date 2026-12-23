@@ -21,7 +21,7 @@ describe("our data taking over from the provider's", () => {
   };
   const row = (value: string, name: string, latitude: number, more: object = {}) => ({ id: { system: "madeup", value }, values: { name, country_code: "GB", latitude, longitude: 0.5, ...more } });
   const club = (id: string) => lic.first<{ wedge_id: string; linked: number; maybe_id: string | null }>("SELECT wedge_id, linked, maybe_id FROM lic_clubs WHERE id = ?", [id]);
-  const seen = async () => { await h.db.run("DELETE FROM kept_answers WHERE k LIKE 'coverage:%'", []); return (await h.json("/admin/api/coverage", { as: VIEWER })).body; };
+  const seen = async () => { await h.db.run("DELETE FROM kept_answers WHERE k LIKE 'coverage2:%'", []); return (await h.json("/admin/api/coverage", { as: VIEWER })).body; };
   let ours: string;
 
   beforeAll(async () => {

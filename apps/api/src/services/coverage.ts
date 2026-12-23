@@ -6,6 +6,7 @@ import type { Env } from "../env.js";
 import { D1Adapter } from "../lib/db.js";
 import { nowIso } from "../lib/ids.js";
 import { allowed, osmTotals } from "./layered.js";
+import { PARTS, standing, type Standing } from "./richness.js";
 
 /** The provider's side, and how much of it we could already do without. */
 export interface Against {
@@ -15,17 +16,18 @@ export interface Against {
   green_clubs: number; mapped: number;
 }
 export interface CountryCoverage extends Against { code: string; venues: number; holes: number; websites: number; history: number }
-export interface Coverage { at: string; countries: CountryCoverage[]; maps: number; days: (Against & { day: string })[] }
+export interface Coverage { at: string; countries: CountryCoverage[]; maps: number; days: (Against & { day: string })[]; standing: Standing; parts: typeof PARTS; progress: { day: string; ours: number; paid: number | null; own: number; average: number }[] }
 
 const FRESH_MS = 3_600_000;
 const NONE: Against = { clubs: 0, matched: 0, cards: 0, own_cards: 0, green_clubs: 0, mapped: 0 };
 const DAY = "coverage-day:";
+const RICH = "standing-day:";
 
 export async function coverage(env: Env): Promise<Coverage> {
   const db = new D1Adapter(env.CORE_DB);
   const provider = !!env.LICENSED_DB && (await allowed(env, "provider_reference"));
   // Blocking the provider has to take effect at once, so the kept answer is only for the state it was worked out in.
-  const key = `coverage:${provider ? "with" : "without"}`;
+  const key = `coverage2:${provider ? "with" : "without"}`;
   const kept = await db.first<{ json: string; at: string }>("SELECT json, at FROM kept_answers WHERE k = ?", [key]);
   if (kept && Date.now() - Date.parse(kept.at) < FRESH_MS) return JSON.parse(kept.json) as Coverage;
 
@@ -55,7 +57,10 @@ export async function coverage(env: Env): Promise<Coverage> {
     await keep(db, `${DAY}${now.slice(0, 10)}`, JSON.stringify(sum), now);
     days = (await db.all<{ k: string; json: string }>("SELECT k, json FROM (SELECT k, json FROM kept_answers WHERE k >= ? AND k < ? ORDER BY k DESC LIMIT 180) ORDER BY k", [DAY, `${DAY}~`])).map((r) => ({ day: r.k.slice(DAY.length), ...(JSON.parse(r.json) as Against) }));
   }
-  const out: Coverage = { at: now, countries, maps: osm.courses ?? 0, days };
+  const today = await standing(env);
+  await keep(db, `${RICH}${now.slice(0, 10)}`, JSON.stringify({ ours: today.ours.venues, paid: today.paid?.venues ?? null, own: today.ours.own, average: today.ours.average }), now);
+  const progress = (await db.all<{ k: string; json: string }>("SELECT k, json FROM (SELECT k, json FROM kept_answers WHERE k >= ? AND k < ? ORDER BY k DESC LIMIT 180) ORDER BY k", [RICH, `${RICH}~`])).map((r) => ({ day: r.k.slice(RICH.length), ...(JSON.parse(r.json) as Omit<Coverage["progress"][number], "day">) }));
+  const out: Coverage = { at: now, countries, maps: osm.courses ?? 0, days, standing: today, parts: PARTS, progress };
   await keep(db, key, JSON.stringify(out), now);
   return out;
 }

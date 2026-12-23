@@ -12,6 +12,8 @@ import { normaliseName } from "../lib/normalise.js";
 import { openapi } from "../openapi.js";
 import { ask } from "../services/ask.js";
 import { conditionsAt } from "../services/conditions.js";
+import { picturesOf } from "../services/photos.js";
+import { richnessOf } from "../services/richness.js";
 import { KINDS } from "../services/organise.js";
 import { csv, matchVenues, parsePoint, parseWanted, venuesNear } from "../services/lookup.js";
 
@@ -183,7 +185,7 @@ v1.get("/export/courses", async (c) => {
   });
 });
 
-const VENUE_CSV = ["id", "name", "country_code", "region", "locality", "address", "postcode", "latitude", "longitude", "website", "phone", "holes_total", "opened_year", "designer", "driving_range", "version", "published_at"];
+const VENUE_CSV = ["id", "name", "country_code", "region", "locality", "address", "postcode", "latitude", "longitude", "website", "phone", "holes_total", "opened_year", "designer", "driving_range", "opening_hours", "version", "published_at"];
 
 /** Every venue with everything held on it, and its id in each source it came from. JSON, or CSV for a spreadsheet. */
 v1.get("/export/venues", async (c) => {
@@ -242,7 +244,10 @@ v1.get("/venues/:id", async (c) => {
     `SELECT id, name, holes_count FROM courses c WHERE venue_id = ? AND status = 'published' ${fixtureFilter(c.env, "c")} ORDER BY normalised_name`,
     [s.id],
   );
-  return send(c, { id: s.id, version: row.version, published_at: row.published_at, values: plain(s.fields), provenance: provenance(s.fields), courses, attribution: await attributions(db, s) });
+  // Counts what this database can serve. Nothing about the provider or OpenStreetMap leaves with it.
+  const [images, rich] = await Promise.all([picturesOf(db, s.id), richnessOf(c.env, [s.id], false)]);
+  const r = rich.get(s.id)!;
+  return send(c, { id: s.id, version: row.version, published_at: row.published_at, values: plain(s.fields), provenance: provenance(s.fields), courses, images: images.map(({ id: _, ...i }) => i), completeness: { percent: r.score, missing: r.parts.filter((p) => p.from !== "wedge").map((p) => p.key) }, attribution: await attributions(db, s) });
 });
 
 v1.get("/equipment", async (c) => {
