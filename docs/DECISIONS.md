@@ -23,4 +23,12 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - Rejecting a source stops new imports, publishing and rollback. It does not take down values already live.
 - The agent can't read PDFs, images or JavaScript-only pages.
 - Compare-only connections can be tested, but comparing isn't built.
-- The API serves equipment only once equipment is imported (Phase 2).
+- Equipment goes through the same claims, review, publish and rollback as courses. A model is the thing published; its clubs, lofts and lengths are variants of it.
+- Equipment specs keep one unit per field, named in the field (`loft_deg`, `length_in`, `offset_mm`), because makers publish them that way. 0 is a real value for loft, bounce and offset.
+- A model's identity is brand, category, year (if known) and name. Importing it again finds the same model.
+- Migration `0001` was edited to add equipment, because nothing had been deployed. From the first deploy, migrations only move forward.
+- The agent can't submit equipment yet. It comes in by file (`apps/api/scripts/import-equipment.mjs`), which is a dry run unless told to send.
+- Real equipment files stay in `data/`, which Git ignores.
+- R2 is not bound until something stores files. Nothing does yet, and it would need switching on in Cloudflare first.
+- Preview URLs are off, so the hub has one address and one sign-in rule.
+- API tests allow 20 seconds each. They run against real local databases, and one timed out at 5 seconds on a busy machine.
