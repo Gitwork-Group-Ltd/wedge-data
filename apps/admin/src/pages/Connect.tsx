@@ -58,6 +58,7 @@ export function Connect({ me }: { me: Me }) {
           <Snippet label="API requests">{`curl -H "Authorization: Bearer YOUR_KEY" "${at}/v1/venues?country=GB"\ncurl -H "Authorization: Bearer YOUR_KEY" "${at}/v1/changes?since=2026-12-01"`}</Snippet>
           <p>To send in courses golfers have asked for, use a key for sending and give running totals. Only the name, country and total are kept.</p>
           <Snippet label="Course requests">{`POST ${at}/intake/course-requests\n\n{ "requests": [{ "name": "Course name", "country": "GB", "count": 12 }] }`}</Snippet>
+          <p>Whoever is wiring up a platform, or an AI doing it for them, can work from two files: <a href="/v1/openapi.json">reading data</a> and <a href="/intake/openapi.json">sending it in</a>.</p>
           <div className="actions-inline">{key("Create an app key", { name: "Wedge app", scope: "read_api", says: golf })}{admin && key("Create a key for sending", { name: "Wedge app requests", scope: "intake", says: "It can send course requests. It can't read anything." })}</div>
         </Recipe>
         <Recipe title="Zapier, Make and n8n" gives="Start a workflow when something is published">

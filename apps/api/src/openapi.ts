@@ -53,3 +53,43 @@ export const openapi = {
     },
   },
 } as const;
+
+const sendTo = (summary: string, list: string, max: number, item: object, extra: object, reply: object) => ({
+  post: {
+    summary,
+    requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: [list], properties: { ...extra, [list]: { type: "array", minItems: 1, maxItems: max, items: item } } } } } },
+    responses: {
+      "200": { description: "Taken in", content: { "application/json": { schema: { type: "object", properties: reply } } } },
+      "400": { description: "Something in it isn't right. The message says what." }, "401": { description: "API key missing or invalid" }, "403": { description: "This key can't send that" },
+    },
+  },
+});
+const int = { type: "integer" };
+
+/** What other platforms can send here, and the messages they can be sent. Open to anyone, because it holds no data. */
+export const intakeSpec = {
+  openapi: "3.1.0",
+  info: {
+    title: "Golf Data Hub: sending data in",
+    version: "1.0.0",
+    description: "For platforms that send things to the hub. Create the key under Connect. It can send and never read. To read golf data, use /v1/openapi.json with a key for reading.",
+  },
+  servers: [{ url: "/intake" }],
+  security: [{ bearer: [] }],
+  paths: {
+    "/notes": sendTo("Add or update notes. Sending one again updates it, and an unchanged one is left alone.", "notes", 50, {
+      type: "object", required: ["id", "title", "body"],
+      properties: { id: { type: "string", description: "source:kind:your-id, starting with the source this key was made for, such as foundry:wiki:123" }, title: { type: "string", maxLength: 300 }, body: { type: "string", maxLength: 200000 }, url: { type: ["string", "null"], pattern: "^https://" }, date: { type: ["string", "null"], description: "ISO date" } },
+    }, { name: { type: "string", maxLength: 60, description: "What to call the source" }, about: { type: "string", maxLength: 200 } }, { received: int, saved: { type: "string", enum: ["changed", "unchanged"] }, removed_secrets: { ...int, description: "Passwords and keys taken out" } }),
+    "/course-requests": sendTo("Courses people have asked for. Only the name, country and total are kept.", "requests", 200, {
+      type: "object", required: ["name"], properties: { name: { type: "string", maxLength: 100 }, country: { type: ["string", "null"], description: "Two-letter code or English name" }, count: { type: "integer", minimum: 1, default: 1, description: "Times asked so far, as a running total" } },
+    }, {}, { received: int, kept: int, left_out: { ...int, description: "Not a course name, so not kept" } }),
+  },
+  webhooks: {
+    published: { post: { summary: "Sent when something is published. Add your address under Connect. Signed as standardwebhooks.com describes.", requestBody: { content: { "application/json": { schema: { type: "object", properties: {
+      type: { type: "string", enum: ["published", "test"] }, timestamp: { type: "string" },
+      data: { type: "array", items: { type: "object", properties: { id: { type: "string" }, change: { type: "string", enum: ["published", "rolled_back"] }, type: { type: "string", enum: ["venue", "course", "equipment"] }, wedge_id: { type: "string" }, name: { type: ["string", "null"] }, version: int, published_at: { type: "string" }, url: { type: "string", description: "Read it here with a key for reading" } } } },
+    } } } } }, responses: { "200": { description: "Any 2xx answer means received. Anything else is tried again." } } } },
+  },
+  components: { securitySchemes: { bearer: { type: "http", scheme: "bearer" } } },
+} as const;

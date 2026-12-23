@@ -6,10 +6,12 @@ import { jsonBody, str } from "../lib/body.js";
 import { D1Adapter } from "../lib/db.js";
 import { badRequest, forbidden } from "../lib/errors.js";
 import { nowIso, uuidv7 } from "../lib/ids.js";
+import { intakeSpec } from "../openapi.js";
 import { addNotes, brainDb } from "../services/brain.js";
 import { cleanRequest } from "../services/requests.js";
 
 export const intake = new Hono<AppBindings>();
+intake.get("/openapi.json", (c) => c.json(intakeSpec));
 intake.use("*", requireToken(["intake"]));
 
 intake.post("/notes", async (c) => {
