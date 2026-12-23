@@ -6,7 +6,6 @@
 
 | # | Item | Why | Until then |
 |---|---|---|---|
-| 3 | **Your OK to deploy.** The Cloudflare token and Zero Trust are both set up. | I don't deploy without it | Local `wrangler dev` only |
 | 4 | **Emails of anyone else who should review or approve** | Emails go into Access and D1, never Git. The first admin is known. | One admin |
 | 17 | **Approve each equipment maker as a source.** Terms findings are in the notes sent with the file. | The hub refuses equipment from an unapproved source | The import file waits |
 | 15 | **Real sources to start with**: a few club pages or feeds, each with its terms checked in the registry | The agent needs something permitted to read | Fictional pages only |
@@ -49,7 +48,7 @@
 
 ## Answered already
 
-- Cloudflare account, API token, Zero Trust and first admin. **Done.**
+- Cloudflare account, API token, Zero Trust, first admin and first deploy (23 December 2026). **Done.**
 - Plan v2 approved. **Yes.**
 - Build in the public repo, everything public for now, docs included. **Yes.**
 - GolfAPI course data is not stored. Compare only. **Yes.**

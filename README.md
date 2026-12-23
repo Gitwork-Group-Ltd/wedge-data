@@ -2,7 +2,7 @@
 
 Collects golf course, venue and equipment data from permitted sources, records where every value came from, has a person approve it, and serves it through an API.
 
-In development. Nothing is deployed. All golf data in this repo is fictional.
+In development. The first version is deployed on Cloudflare. All golf data in this repo is fictional.
 
 | Folder | What it is |
 |---|---|
@@ -39,6 +39,27 @@ pnpm typecheck && pnpm test && pnpm build
 ```
 
 Set `OLLAMA_URL` to also test the agent against a real model.
+
+## Deploying
+
+Ask Dan first. Every deploy goes to the live hub.
+
+1. Copy `apps/api/wrangler.toml` to `wrangler.local.toml`, which Git ignores. Then change these:
+   - `main` to `dist/worker.ts`, and remove the `[assets]` block
+   - the two database ids, `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`, all from the Cloudflare dashboard
+   - `ENVIRONMENT` to `production`
+   - add `BOOTSTRAP_ADMIN_EMAIL`, only needed while there are no users
+2. Apply any new migrations, then deploy:
+
+   ```bash
+   cd apps/api && npx wrangler d1 migrations apply CORE_DB --remote -c wrangler.local.toml && npx wrangler d1 migrations apply OSM_DB --remote -c wrangler.local.toml
+   ```
+
+   ```bash
+   pnpm --filter @hub/admin build && cd apps/api && node scripts/embed-admin.mjs && npx wrangler deploy -c wrangler.local.toml
+   ```
+
+3. Check that `/admin/` sends a signed-out browser to the Cloudflare sign-in page, and that `/v1/courses` answers 401 without a key.
 
 ## Importing equipment
 

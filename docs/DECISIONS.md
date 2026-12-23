@@ -32,3 +32,6 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - R2 is not bound until something stores files. Nothing does yet, and it would need switching on in Cloudflare first.
 - Preview URLs are off, so the hub has one address and one sign-in rule.
 - API tests allow 20 seconds each. They run against real local databases, and one timed out at 5 seconds on a busy machine.
+- The live hub packs the admin app into the Worker (`scripts/embed-admin.mjs`) instead of uploading static files separately. It's one upload, and the admin files get strict security headers. Local `pnpm dev` still serves them as static files.
+- Access guards `/admin` only. `/v1`, `/pipeline`, `/agent` and `/mcp` need a hub token. `/health` and `/v1/openapi.json` are open.
+- Migrations `0001` and `0002` are now live, so they can't be edited. Changes need a new migration.
