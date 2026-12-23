@@ -187,11 +187,14 @@ export function Review({ id, me }: { id: string; me: Me }) {
 /** The paid provider's card for the same club, as a check. The club's own card is often the newer one. */
 function Second({ id }: { id: string }) {
   const { data: o } = useLoad<SecondOpinion>(`/proposals/${id}/check`);
-  if (!o || o.verdict === "none") return null;
+  if (!o) return null;
+  const sent = o.golfers > 0 && <p>{o.golfers === 1 ? "One golfer has" : `${o.golfers.toLocaleString("en-GB")} different golfers have`} sent this same card.</p>;
+  if (o.verdict === "none") return sent ? <section className="panel" aria-labelledby="second"><h2 id="second">Who sent it</h2>{sent}</section> : null;
   const parts = ([["Pars", o.pars], ["Stroke indexes", o.stroke_indexes], ["Lengths", o.lengths]] as const).filter(([, t]) => t.of > 0);
   return (
     <section className="panel" aria-labelledby="second">
       <div className="section-head"><h2 id="second">Checked against golfapi.io</h2><Tag tone={o.verdict === "agrees" ? "good" : "warn"}>{o.verdict === "agrees" ? "Agrees" : "Differs"}</Tag></div>
+      {sent}
       <dl className="facts">{parts.map(([label, t]) => <div key={label}><dt>{label}</dt><dd>{t.same} of {t.of} the same</dd></div>)}</dl>
       {o.differences.length > 0 && <details><summary>Show {o.differences.length === 1 ? "the difference" : `${o.differences.length} differences`}</summary><ul>{o.differences.map((x) => <li key={x}>{x}</li>)}</ul></details>}
       <p className="muted">{o.course ? `Their course: ${o.course}. ` : ""}A difference isn't always a mistake here: clubs change their cards, and theirs may be old.</p>

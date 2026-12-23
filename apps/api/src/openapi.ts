@@ -87,6 +87,21 @@ export const intakeSpec = {
     "/course-requests": sendTo("Courses people have asked for. Only the name, country and total are kept.", "requests", 200, {
       type: "object", required: ["name"], properties: { name: { type: "string", maxLength: 100 }, country: { type: ["string", "null"], description: "Two-letter code or English name" }, count: { type: "integer", minimum: 1, default: 1, description: "Times asked so far, as a running total" } },
     }, {}, { received: int, kept: int, left_out: { ...int, description: "Not a course name, so not kept" } }),
+    "/scorecards": { post: {
+      summary: "Send one scorecard: the club, the course and the numbers printed on the card. It waits for someone to check it. Leave out scores, names and round ids. The key comes from Integrations, not Connect.",
+      requestBody: { required: true, content: { "application/json": { schema: { type: "object", required: ["unit", "tees"], properties: {
+        venue_id: { type: "string", description: "The Wedge ID, if you have it. /v1/match turns your clubs into Wedge IDs" },
+        club: { type: "object", description: "Instead of venue_id", required: ["name", "latitude", "longitude"], properties: { name: { type: "string" }, latitude: { type: "number" }, longitude: { type: "number" } } },
+        course: { type: "string", description: "The course's name. Needed when the club has more than one" }, course_id: { type: "string" }, holes: { ...int, description: "How many holes the course has. Only needed when it isn't 18" },
+        unit: { type: "string", enum: ["yards", "metres"] }, played_on: { type: "string", description: "Date the card was used, such as 2026-12-23" },
+        contributor: { type: "string", description: "Anything that stays the same for one golfer. Only used to count how many people sent this card, and never stored as sent" },
+        tees: { type: "array", minItems: 1, maxItems: 6, items: { type: "object", required: ["name", "holes"], properties: {
+          name: { type: "string" }, colour: { type: "string" }, gender: { type: "string", enum: ["men", "women", "mixed", "unknown"] }, course_rating: { type: "number" }, slope_rating: { type: "integer" },
+          holes: { type: "array", minItems: 9, maxItems: 36, items: { type: "object", required: ["hole"], properties: { hole: int, par: int, stroke_index: int, length: { type: "number" } } } },
+        } } },
+      } } } } },
+      responses: { "201": { description: "New to us, and waiting to be checked" }, "200": { description: "We already had this card, so it was counted" }, "400": { description: "Something in it isn't right. The message says what." }, "401": { description: "API key missing or invalid" }, "403": { description: "This key can't send that, or its source isn't approved" }, "422": { description: "Couldn't tell which club or course. Likely clubs are listed" } },
+    } },
   },
   webhooks: {
     published: { post: { summary: "Sent when something is published. Add your address under Connect. Signed as standardwebhooks.com describes.", requestBody: { content: { "application/json": { schema: { type: "object", properties: {

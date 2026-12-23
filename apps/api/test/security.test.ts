@@ -214,7 +214,7 @@ describe("OpenAPI", () => {
     // The same for what other platforms send in.
     const sending = (await h.json("/intake/openapi.json")).body;
     const { intake } = await import("../src/routes/intake.js");
-    expect(Object.keys(sending.paths).sort()).toEqual(intake.routes.filter((r) => r.method === "POST").map((r) => r.path).sort());
+    expect(Object.keys(sending.paths).sort()).toEqual([...new Set(intake.routes.filter((r) => r.method === "POST").map((r) => r.path))].sort());
     for (const p of Object.keys(sending.paths)) expect((await h.json(`/intake${p}`, { method: "POST", headers: { "content-type": "application/json" }, body: "{}" })).status).toBe(401);
   });
 });

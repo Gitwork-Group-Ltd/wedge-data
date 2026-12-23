@@ -1,17 +1,27 @@
-/** Where other platforms send notes and course requests. An intake key writes to one shelf and can't read anything. */
+/** Where other platforms send notes, course requests and scorecards. An intake key writes to one shelf and can't read anything. */
 import { Hono } from "hono";
 import { requireToken } from "../auth/middleware.js";
-import { type AppBindings } from "../env.js";
+import { actorId, fixtureFilter, type AppBindings } from "../env.js";
 import { jsonBody, str } from "../lib/body.js";
 import { D1Adapter } from "../lib/db.js";
 import { badRequest, forbidden } from "../lib/errors.js";
 import { nowIso, uuidv7 } from "../lib/ids.js";
 import { intakeSpec } from "../openapi.js";
 import { addNotes, brainDb } from "../services/brain.js";
+import { addScorecard } from "../services/cards.js";
 import { cleanRequest } from "../services/requests.js";
 
 export const intake = new Hono<AppBindings>();
 intake.get("/openapi.json", (c) => c.json(intakeSpec));
+
+/** A scorecard, one at a time. Its key comes from a connection under Integrations, so it's tied to a source someone approved. */
+intake.post("/scorecards", requireToken(["pipeline"]), async (c) => {
+  const me = c.var.actor;
+  if (me.kind !== "token" || !me.sourceId || !me.integrationId) throw forbidden("This key isn't tied to a source. Create one under Integrations, for something that sends data to us.");
+  const r = await addScorecard(c.env, new D1Adapter(c.env.CORE_DB), { actor: actorId(me), sourceId: me.sourceId, integrationId: me.integrationId }, await jsonBody(c, 100_000), fixtureFilter(c.env, "v"));
+  return c.json(r, r.status === "new" ? 201 : 200);
+});
+
 intake.use("*", requireToken(["intake"]));
 
 intake.post("/notes", async (c) => {

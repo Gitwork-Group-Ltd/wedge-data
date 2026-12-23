@@ -42,3 +42,6 @@ export type AppBindings = { Bindings: Env; Variables: { actor: Actor } };
 export function isProduction(env: Env): boolean {
   return env.ENVIRONMENT === "production";
 }
+
+/** SQL that keeps fictional rows out of a production answer. */
+export const fixtureFilter = (env: Env, alias: string) => (isProduction(env) ? `AND ${alias}.is_fixture = 0` : "");

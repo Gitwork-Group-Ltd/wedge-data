@@ -6,6 +6,7 @@
 import { toYards, type CourseCard, type CourseSnapshot } from "@hub/schema";
 import type { Env } from "../env.js";
 import { D1Adapter } from "../lib/db.js";
+import { golfersBehind } from "./cards.js";
 import { allowed, type Card } from "./layered.js";
 import { buildCandidate, claimsFor, getProposal, internalConflicts, validateSnapshot } from "./proposals.js";
 import { courseCard } from "./snapshots.js";
@@ -16,7 +17,7 @@ export interface Opinion {
   verdict: "agrees" | "differs" | "none";
   course: string | null; pars: Tally; stroke_indexes: Tally; lengths: Tally; differences: string[];
 }
-export interface Check extends Opinion { /** Nothing left for a person to decide value by value. */ ready: boolean }
+export interface Check extends Opinion { /** Nothing left for a person to decide value by value. */ ready: boolean; /** How many golfers sent this same card. */ golfers: number }
 
 const CLOSE_YARDS = 5;
 const NEARLY = 0.9;
@@ -63,12 +64,12 @@ export async function secondOpinion(env: Env, venueId: string, ours: CourseCard)
 export async function checkProposal(env: Env, id: string): Promise<Check> {
   const db = new D1Adapter(env.CORE_DB);
   const p = await getProposal(db, id);
-  if (p.root_type !== "course") return { ...none(), ready: false };
+  if (p.root_type !== "course") return { ...none(), ready: false, golfers: 0 };
   const claims = (await claimsFor(db, id)).filter((c) => c.status === "pending" || c.status === "approved");
   const clashes = internalConflicts(claims);
   const { snapshot } = await buildCandidate(db, p, claims.filter((c) => !clashes.has(`${c.entity_type}|${c.entity_id}|${c.field}`)), "preview");
   const course = snapshot as CourseSnapshot;
   const opinion = await secondOpinion(env, course.venue_id, courseCard(course));
   const clear = p.state === "needs_review" && claims.length > 0 && clashes.size === 0 && validateSnapshot(snapshot).length === 0 && claims.every((c) => c.can_redistribute === 1 && c.origin === "known");
-  return { ...opinion, ready: clear && opinion.verdict === "agrees" };
+  return { ...opinion, ready: clear && opinion.verdict === "agrees", golfers: await golfersBehind(db, id) };
 }

@@ -145,4 +145,4 @@ export interface NoteShelf { id: string; name: string; about: string; synced_at:
 export interface NoteHit { id: string; shelf: string; shelf_name: string; kind: string; title: string; url: string | null; date: string | null; passage: string }
 export interface Tally { same: number; of: number }
 /** One of our scorecards held against the provider's card for the same club. */
-export interface SecondOpinion { verdict: "agrees" | "differs" | "none"; course: string | null; pars: Tally; stroke_indexes: Tally; lengths: Tally; differences: string[]; ready: boolean }
+export interface SecondOpinion { verdict: "agrees" | "differs" | "none"; course: string | null; pars: Tally; stroke_indexes: Tally; lengths: Tally; differences: string[]; ready: boolean; golfers: number }

@@ -3,7 +3,7 @@ import { Hono, type Context } from "hono";
 import { EQUIPMENT_CATEGORIES, fv, snapshotValues, type Attribution, type CourseSnapshot, type EquipmentSnapshot, type FieldMap, type RootType, type Snapshot, type VenueSnapshot } from "@hub/schema";
 import { courseHandicap, playingHandicap, scoreRound } from "@hub/scoring";
 import { requireToken } from "../auth/middleware.js";
-import { isProduction, type AppBindings, type Env } from "../env.js";
+import { fixtureFilter, type AppBindings, type Env } from "../env.js";
 import { jsonBody } from "../lib/body.js";
 import { D1Adapter, type SqlDb } from "../lib/db.js";
 import { badRequest, errorResponse, forbidden, notFound } from "../lib/errors.js";
@@ -21,7 +21,6 @@ v1.get("/openapi.json", (c) => c.json(openapi));
 v1.use("*", requireToken(["read_api"]));
 
 /** Fictional fixtures never leave a production API. */
-const fixtureFilter = (env: Env, alias: string) => (isProduction(env) ? `AND ${alias}.is_fixture = 0` : "");
 
 async function send(c: Context<AppBindings>, body: unknown, etagSeed?: string) {
   const etag = `"${(etagSeed ?? (await sha256Hex(stableStringify(body)))).slice(0, 32)}"`;

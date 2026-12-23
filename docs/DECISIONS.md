@@ -85,3 +85,5 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - `POST /v1/match` turns another platform's list of clubs into Wedge IDs. A name without a location is never better than "maybe", and two clubs that both fit are left for a person.
 - `/v1` never gives out provider ids or data, in exports included.
 - Bulk loads into the live hub wait as lists. The database itself refuses data from a source nobody has approved, and that check is never worked around.
+- `POST /intake/scorecards` takes one card at a time from an app. The key belongs to a connection, so it only works for an approved source and stops when the connection is switched off. Scores, names and round ids aren't read. A golfer is only counted, with a keyed hash that also covers the card, so it can't link one person's rounds.
+- The same card from many golfers is one review with a count. Nine holes sent might be half a course, so the course's hole count is only taken from a full 18 or when the sender says.

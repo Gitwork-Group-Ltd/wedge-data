@@ -17,7 +17,7 @@ const BATCH = 100;
 /** A platform that's down is tried again after 15 minutes, then half an hour, up to a day. */
 const backoff = (failures: number) => new Date(Date.now() + Math.min(15 * 2 ** (failures - 1), 1440) * 60_000 - 60_000).toISOString();
 const b64 = (b: ArrayBuffer) => btoa(String.fromCharCode(...new Uint8Array(b)));
-const hmac = async (key: Uint8Array | string, text: string) => crypto.subtle.sign("HMAC", await crypto.subtle.importKey("raw", (typeof key === "string" ? new TextEncoder().encode(key) : key) as BufferSource, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]), new TextEncoder().encode(text));
+export const hmac = async (key: Uint8Array | string, text: string) => crypto.subtle.sign("HMAC", await crypto.subtle.importKey("raw", (typeof key === "string" ? new TextEncoder().encode(key) : key) as BufferSource, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]), new TextEncoder().encode(text));
 
 /** Worked out from the Worker's own secret, so no signing key is ever stored. */
 export async function signingKey(env: Env, hook: Pick<HookRow, "id" | "key_version">): Promise<string> {

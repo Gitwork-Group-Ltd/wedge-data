@@ -58,6 +58,14 @@ export function Connect({ me }: { me: Me }) {
           <Snippet label="API requests">{`curl -H "Authorization: Bearer YOUR_KEY" "${at}/v1/venues?country=GB"\ncurl -H "Authorization: Bearer YOUR_KEY" "${at}/v1/changes?since=2026-12-01"`}</Snippet>
           <p>To send in courses golfers have asked for, use a key for sending and give running totals. Only the name, country and total are kept.</p>
           <Snippet label="Course requests">{`POST ${at}/intake/course-requests\n\n{ "requests": [{ "name": "Course name", "country": "GB", "count": 12 }] }`}</Snippet>
+          <h3>Match your clubs to ours</h3>
+          <p>Send your own list, up to 50 at a time, and get Wedge IDs back. Where it isn't sure, it says so and lists the likely ones. Nothing you send is kept.</p>
+          <Snippet label="Matching request">{`POST ${at}/v1/match\nAuthorization: Bearer YOUR_KEY\nContent-Type: application/json\n\n{ "places": [{ "ref": "YOUR_ID", "name": "Club name", "latitude": 56.34, "longitude": -2.8 }] }`}</Snippet>
+          <h3>Send scorecards from the app</h3>
+          <p>One card at a time: the club, the course and the numbers printed on it. Scores and names are never read. If 40 golfers send the same card, you check it once and see the count.</p>
+          <Snippet label="Scorecard">{`POST ${at}/intake/scorecards\nAuthorization: Bearer YOUR_KEY\nContent-Type: application/json\n\n{ "venue_id": "WEDGE_ID", "course": "Course name", "unit": "yards",\n  "contributor": "ANYTHING_THAT_STAYS_THE_SAME_FOR_ONE_GOLFER",\n  "tees": [{ "name": "White", "holes": [\n    { "hole": 1, "par": 4, "stroke_index": 7, "length": 385 }\n  ] }] }`}</Snippet>
+          <p>Send every hole. The key comes from <a href="#/integrations">Integrations</a>: add one that sends data to us, then create its key. It works once the source behind it is approved, which needs app terms that let Wedge use golfers' scorecards.</p>
+          <h3>For developers</h3>
           <p>Whoever is wiring up a platform, or an AI doing it for them, can work from two files: <a href="/v1/openapi.json">reading data</a> and <a href="/intake/openapi.json">sending it in</a>.</p>
           <div className="actions-inline">{key("Create an app key", { name: "Wedge app", scope: "read_api", says: golf })}{admin && key("Create a key for sending", { name: "Wedge app requests", scope: "intake", says: "It can send course requests. It can't read anything." })}</div>
         </Recipe>
@@ -76,7 +84,7 @@ export function Connect({ me }: { me: Me }) {
         </Recipe>
         <Recipe title="Google Sheets" gives="A sheet that fills itself">
           <p>In the sheet, open Extensions, then Apps Script. Paste this, save it, then put <code>=WEDGE("GB")</code> in a cell.</p>
-          <Snippet label="Apps Script">{`function WEDGE(country) {\n  const key = PropertiesService.getScriptProperties().getProperty('WEDGE_KEY');\n  let rows = [['Name', 'Country', 'Wedge ID']], next = '';\n  do {\n    const r = UrlFetchApp.fetch('${at}/v1/venues?limit=200&country=' + country + '&cursor=' + next, { headers: { Authorization: 'Bearer ' + key } });\n    const page = JSON.parse(r.getContentText());\n    rows = rows.concat(page.data.map(v => [v.name, v.country_code, v.id]));\n    next = page.next_cursor;\n  } while (next);\n  return rows;\n}`}</Snippet>
+          <Snippet label="Apps Script">{`function WEDGE(country) {\n  const key = PropertiesService.getScriptProperties().getProperty('WEDGE_KEY');\n  let rows = [['Name', 'Town', 'Country', 'Latitude', 'Longitude', 'Wedge ID']], next = '';\n  do {\n    const r = UrlFetchApp.fetch('${at}/v1/venues?limit=200&country=' + country + '&cursor=' + next, { headers: { Authorization: 'Bearer ' + key } });\n    const page = JSON.parse(r.getContentText());\n    rows = rows.concat(page.data.map(v => [v.name, v.locality, v.country_code, v.latitude, v.longitude, v.id]));\n    next = page.next_cursor;\n  } while (next);\n  return rows;\n}`}</Snippet>
           <p>Keep the key out of the sheet: add it under Project Settings, Script Properties, as WEDGE_KEY.</p>
           {key("Create a key for Sheets", { name: "Google Sheets", scope: "read_api", says: golf })}
         </Recipe>

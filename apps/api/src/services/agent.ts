@@ -133,7 +133,7 @@ export async function skipItem(db: SqlDb, id: string, tokenId: string, reason: s
   return { ok: true };
 }
 
-const slug = (s: string) => s.normalize("NFKD").toLowerCase().replace(/\b(tees?)\b/g, " ").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+export const slug = (s: string) => s.normalize("NFKD").toLowerCase().replace(/\b(tees?)\b/g, " ").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
 
 function parseFinding(raw: unknown): Finding | string {
   if (!raw || typeof raw !== "object") return "Not an object";
@@ -153,7 +153,7 @@ function parseFinding(raw: unknown): Finding | string {
 }
 
 /** The course at this club that a page means. Null for one we don't have. Two pages about one course mustn't make two. */
-async function courseAt(db: SqlDb, venueId: string, name: string | undefined): Promise<string | null | "unclear"> {
+export async function courseAt(db: SqlDb, venueId: string, name: string | undefined): Promise<string | null | "unclear"> {
   const had = await db.all<{ id: string; name: string | null }>(
     `SELECT c.id, COALESCE(c.name, (SELECT json_extract(k.value_json, '$') FROM claims k WHERE k.entity_type = 'course' AND k.entity_id = c.id AND k.field = 'name' ORDER BY k.created_at DESC LIMIT 1)) AS name
      FROM courses c WHERE c.venue_id = ? AND c.status <> 'retired' LIMIT 20`, [venueId]);
