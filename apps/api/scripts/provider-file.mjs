@@ -139,7 +139,8 @@ INSERT INTO lic_totals SELECT 'courses', COUNT(*) FROM lic_courses UNION ALL SEL
 INSERT INTO lic_totals SELECT 'country:' || country_code, COUNT(*) FROM lic_clubs WHERE linked = 0 AND country_code IS NOT NULL GROUP BY country_code;
 `;
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+// The name is checked too, because a bundled script that borrows wedgeId would otherwise run this.
+if (process.argv[1]?.endsWith("provider-file.mjs") && import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const [dir, venuesFile, out, countries] = process.argv.slice(2);
   const { rows, courses, stats } = await build(dir, JSON.parse(readFileSync(venuesFile, "utf8")), countries ? new Set(countries.split(",")) : null);
   mkdirSync(out, { recursive: true });

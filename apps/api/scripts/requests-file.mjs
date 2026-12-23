@@ -13,12 +13,14 @@ import { wedgeId } from "./provider-file.mjs";
 
 const [, , file, venuesFile, dir, loaded, out] = process.argv;
 const have = new Set(loaded.split(","));
-const all = JSON.parse(readFileSync(venuesFile, "utf8")).map((v) => ({ id: v.id, name: v.name, locality: v.locality ?? null, country: v.country ?? v.country_code ?? null, held: true }));
-const linked = new Set(all.map((v) => v.id));
+const all = JSON.parse(readFileSync(venuesFile, "utf8")).map((v) => ({ id: v.id, name: v.name, locality: v.locality ?? null, country: v.country_code ?? v.cc ?? null, held: true }));
+const byId = new Map(all.map((v) => [v.id, v]));
 if (dir !== "-") for (const sub of ["clubs", "ukie"]) if (existsSync(join(dir, sub))) for (const f of readdirSync(join(dir, sub)).filter((x) => x.endsWith(".json"))) for (const c of JSON.parse(readFileSync(join(dir, sub, f), "utf8")).clubs) {
   const country = countryCode(c.country, c.country2), id = wedgeId(c.clubID);
+  const mine = byId.get(id);
+  if (mine) Object.assign(mine, { country, locality: c.city || null });
   // Countries already loaded came in with the venues, some under our own ids.
-  if (!linked.has(id) && !have.has(country)) { linked.add(id); all.push({ id, name: c.clubName, locality: c.city || null, country, held: false }); }
+  else if (!have.has(country)) { const v = { id, name: c.clubName, locality: c.city || null, country, held: false }; byId.set(id, v); all.push(v); }
 }
 const bits = (n) => keyWords(n).flatMap((w) => (w.length < 4 ? [w] : Array.from({ length: w.length - 2 }, (_, i) => w.slice(i, i + 3))));
 const index = new Map();
