@@ -45,12 +45,13 @@ export async function readOne(env: Env, db: SqlDb): Promise<boolean> {
   return true;
 }
 
-/** Called by its own timer. One job a run, to stay inside the free plan's limits. */
+/** Called by its own timer. One page or one round of sorting a run, to stay inside the free plan's limits. */
 export async function readerTurn(env: Env, db: SqlDb): Promise<void> {
   if (!(await aiReady(env, db))) return void (await matchRequests(env, db));
   if (await readOne(env, db)) return;
   if (await queueClubSites(db)) return;
   if (await matchRequests(env, db)) return;
-  if (await sortRequests(env, db)) return;
+  // Side by side, so a long list of requests doesn't hold up the sorting, or the other way round.
+  try { await sortRequests(env, db); } catch (e) { console.error("requests not sorted", e instanceof Error ? e.message : "unknown"); }
   await organise(env, db);
 }

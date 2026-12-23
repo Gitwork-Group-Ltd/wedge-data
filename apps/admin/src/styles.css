@@ -256,6 +256,10 @@ table.figures :is(td, thead th:not(:first-child)) { text-align: end; }
 table.figures tbody th { position: sticky; inset-inline-start: 0; background: var(--white); }
 table.weather :is(th, td) { white-space: nowrap; }
 
+.ticks { list-style: none; margin: 0; padding: 0; max-block-size: 50vh; overflow-y: auto; }
+.ticks li { padding-block: var(--space-3); border-block-start: 1px solid var(--grey-100); }
+.ticks p { margin: var(--space-1) 0 0; padding-inline-start: var(--space-8, 32px); }
+
 /* Completeness */
 .score { display: inline-grid; place-items: center; min-inline-size: 3.25rem; padding: var(--space-1) var(--space-2); border-radius: var(--radius-full); font: var(--weight-display) var(--text-h5)/1.4 var(--font-display); font-variant-numeric: tabular-nums; }
 .score-green { background: var(--green-500); color: var(--white); }

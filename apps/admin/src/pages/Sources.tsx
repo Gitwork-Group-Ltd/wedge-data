@@ -14,6 +14,8 @@ export function Sources({ me }: { me: Me }) {
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const admin = roleAtLeast(me.role, "admin");
+  const [many, setMany] = useState(false);
+  const waiting = load.data?.sources.filter((s) => s.review_status === "unreviewed") ?? [];
   async function review(s: Source, status: "approved" | "rejected") {
     setError(""); setMessage("");
     try { await api(`/sources/${s.id}/review`, { body: { status } }); await load.reload(); setMessage(`${s.name} ${status}.`); }
@@ -38,7 +40,7 @@ export function Sources({ me }: { me: Me }) {
           </ul>
         </section>
       )}
-      <div className="section-head list-head"><h2>Where data comes from</h2>{admin && <button onClick={() => setEditing("new")}>Add source</button>}</div>
+      <div className="section-head list-head"><h2>Where data comes from</h2>{admin && <span className="actions-inline">{!!waiting.length && <button className="primary" onClick={() => setMany(true)}>Approve several</button>}<button onClick={() => setEditing("new")}>Add source</button></span>}</div>
       <Loaded load={load}>
         {({ sources }) => sources.length === 0 ? <div className="panel"><Empty title="No sources yet">Add one with its licence and terms before importing anything.</Empty></div> : (
           <ul className="sources">
@@ -67,8 +69,37 @@ export function Sources({ me }: { me: Me }) {
           </ul>
         )}
       </Loaded>
+      {many && <ApproveMany sources={waiting} onClose={() => setMany(false)} onDone={async (text) => { setMany(false); await load.reload(); setMessage(text); }} />}
       {editing && <Edit source={editing === "new" ? null : editing} onClose={() => setEditing(null)} onDone={async (name) => { setEditing(null); await load.reload(); setMessage(`${name} saved. It needs review before use.`); }} />}
     </>
+  );
+}
+
+/** Everything waiting, with what each one's terms say, so an admin can approve several in one go. Nothing is ticked for them. */
+function ApproveMany({ sources, onClose, onDone }: { sources: Source[]; onClose: () => void; onDone: (message: string) => void }) {
+  const [on, setOn] = useState<string[]>([]);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const all = on.length === sources.length;
+  return (
+    <Dialog title="Approve several sources" onClose={onClose}>
+      <form onSubmit={async (e) => {
+        e.preventDefault(); setBusy(true); setError("");
+        try { for (const id of on) await api(`/sources/${id}/review`, { body: { status: "approved" } }); onDone(`${plural(on.length, "source")} approved.`); }
+        catch (x) { setError(`${(x as ApiError).message} Close this to see which ones went through.`); setBusy(false); }
+      }}>
+        <p>Approving says you're happy with a source's terms. Its data can then come in.</p>
+        <label className="check"><input type="checkbox" checked={all} onChange={() => setOn(all ? [] : sources.map((s) => s.id))} />Tick all {sources.length}</label>
+        <ul className="ticks">{sources.map((s) => (
+          <li key={s.id}>
+            <label className="check"><input type="checkbox" checked={on.includes(s.id)} onChange={() => setOn(on.includes(s.id) ? on.filter((x) => x !== s.id) : [...on, s.id])} />{s.name}</label>
+            <p className="muted">{s.licence}. {s.notes && `${s.notes} `}<a href={s.terms_url} target="_blank" rel="noreferrer noopener">Read terms<span className="visually-hidden"> for {s.name} (opens in a new tab)</span></a></p>
+          </li>
+        ))}</ul>
+        {error && <p className="field-error" role="alert">{error}</p>}
+        <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary" disabled={busy || !on.length}>{busy ? "Approving…" : on.length ? `Approve ${on.length}` : "Approve"}</button></div>
+      </form>
+    </Dialog>
   );
 }
 

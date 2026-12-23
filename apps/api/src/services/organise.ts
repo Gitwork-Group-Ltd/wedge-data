@@ -117,7 +117,7 @@ ${n.body}
 export async function organise(env: Env, db: SqlDb): Promise<void> {
   const room = async () => (await aiReady(env, db)) && (await aiUsed(db)) < aiLimit(env) * SHARE;
   if (await room()) await sumUpNote(env, db);
-  if (await room()) await sortVenues(env, db);
+  for (let n = 0; n < 2; n++) if (!(await room()) || !(await sortVenues(env, db))) return;
 }
 
 /** Everything the AI has done and has left to do. */

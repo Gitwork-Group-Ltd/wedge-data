@@ -108,7 +108,7 @@ describe("sorting requests", () => {
     await add("r3", "Imaginary Heath", "v2", 3);
     answer = () => ({ answers: [{ request: 1, venue: 2, sure: true }, { request: 3, venue: 1, sure: false }, { request: 9, venue: 1, sure: true }, { request: 2, venue: 1, sure: true }] });
     await readerTurn(h.env, db);
-    expect(asked).toHaveLength(1);
+    expect(asked.filter((a) => a.startsWith("Golfers typed"))).toHaveLength(1);
     expect(asked[0]).not.toContain("Provider Only");
     const list = async (f = "") => (await h.json(`/admin/api/requests?found=${f}`, { as: VIEWER })).body;
     expect(await list("ai")).toMatchObject({ total: 1, suggestions: 1, requests: [{ id: "r1", found: "maybe", ai_venue_name: expect.stringContaining("Imaginary Heath") }] });
