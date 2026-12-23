@@ -6,7 +6,7 @@ In development. The first version is deployed on Cloudflare. All golf data in th
 
 | Folder | What it is |
 |---|---|
-| `apps/api` | Cloudflare Worker: admin API, `/v1` data API, `/pipeline` for systems that send data, `/agent` and `/mcp` for the AI agent |
+| `apps/api` | Cloudflare Worker: admin API, `/v1` data API, `/pipeline` for systems that send data, `/agent` for the AI agent, `/mcp` for the agent and for assistants that look things up, `/intake` for notes and course requests, `/foundry` for Foundry's console |
 | `apps/admin` | Admin app |
 | `packages/schema` | Shared fields, checks and types |
 | `packages/matching` | Decides whether two records are the same venue, from name, place and scorecard |
@@ -49,13 +49,15 @@ Ask Dan first. Every deploy goes to the live hub.
 
 1. Copy `apps/api/wrangler.toml` to `wrangler.local.toml`, which Git ignores. Then change these:
    - `main` to `dist/worker.ts`, and remove the `[assets]` block
-   - the two database ids, `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`, all from the Cloudflare dashboard
+   - the four database ids, `ACCESS_TEAM_DOMAIN` and `ACCESS_AUD`, all from the Cloudflare dashboard
    - `ENVIRONMENT` to `production`
+   - `PUBLIC_ORIGIN` to the hub's address
    - add `BOOTSTRAP_ADMIN_EMAIL`, only needed while there are no users
+   Set `WEBHOOK_KEY` once with `wrangler secret put`: any random text of 32 characters or more.
 2. Apply any new migrations, then deploy:
 
    ```bash
-   cd apps/api && npx wrangler d1 migrations apply CORE_DB --remote -c wrangler.local.toml && npx wrangler d1 migrations apply OSM_DB --remote -c wrangler.local.toml
+   cd apps/api && npx wrangler d1 migrations apply CORE_DB --remote -c wrangler.local.toml && npx wrangler d1 migrations apply OSM_DB --remote -c wrangler.local.toml && npx wrangler d1 migrations apply LICENSED_DB --remote -c wrangler.local.toml && npx wrangler d1 migrations apply BRAIN_DB --remote -c wrangler.local.toml
    ```
 
    ```bash
@@ -73,6 +75,10 @@ Clash Display isn't in this repo. Fetch it once, or headings fall back to the sy
 ```bash
 pnpm --filter @hub/admin font
 ```
+
+## Connecting other platforms
+
+Open **Connect** in the hub. It has the lines to copy for Foundry, Claude and other assistants, the Wedge app, Zapier, Slack and Google Sheets, and it makes the key for each.
 
 ## Loading data
 

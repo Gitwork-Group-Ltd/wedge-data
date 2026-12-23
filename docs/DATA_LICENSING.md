@@ -11,10 +11,23 @@ Nothing is imported unless its source is in the registry, a person has approved 
 | Open data | If its licence allows | If its licence allows | Attribution is served with the data |
 | Club websites | Individual facts, with link and date | If the registry entry allows | No descriptions, photos, logos or maps |
 | OpenStreetMap | In its own database only | Off until confirmed | See below |
-| GolfAPI and other providers | No | No | Compare only |
+| golfapi.io | Yes, in its own database only | No. Shown to people who sign in | Its terms allow storing and combining, and forbid passing it on as a dataset or API. See below |
+| Other paid providers | No | No | Compare only |
+| Wedge's notes (wiki, meetings, releases) | In their own database only | No | People who sign in, and keys an admin allows |
 | Golfbert, iGolf, Golf Intelligence, GolfKit, GolfCourseAPI | No, including their IDs | No | Not connected at all |
 | Existing Wedge data | Marked origin "unknown" | No, until its source is confirmed | |
 | Scorecards sent by app users | Not yet | Not yet | Depends on the app's terms |
+
+## golfapi.io
+
+Its [terms](https://golfapi.io/terms.php), read on 23 December 2026, say a customer may store and cache the data for its own products, combine it with other data, keep using it after access ends, and show parts of it to end users. They forbid offering it as a standalone dataset, API, feed or download, and ask for it to be protected from scraping. They don't mention AI.
+
+So the hub:
+
+- keeps it in `hub_licensed`, a database that `/v1`, exports, notifications and assistants can't reach. Foundry's console gets counts only.
+- marks it as not for AI, because the terms are silent.
+- joins it to a Wedge ID and never copies a value into the main database, so it can be dropped provider by provider as Wedge's own data replaces it.
+- shows it to the app later, never through the Data API. That route isn't built.
 
 ## The OpenStreetMap boundary
 
@@ -22,7 +35,7 @@ Nothing is imported unless its source is in the registry, a person has approved 
 - The main database refuses share-alike sources, in the API and in the database itself.
 - The plan is to publish the OSM-derived layer as its own open dataset under the ODbL.
 - "© OpenStreetMap contributors", with a licence link, goes wherever OSM data appears.
-- Bulk data comes from Geofabrik extracts, not public Overpass servers. Geofabrik cut every connection from the build machine on 23 December 2026, so the first check used the OpenStreetMap layer in the Overture Maps release instead. It is the same data under the same licence, and the same rules apply.
+- Bulk data comes from Geofabrik extracts, not public Overpass servers. Geofabrik cut every connection from the build machine on 23 December 2026, so the first check used the OpenStreetMap layer in the Overture Maps release instead. It is the same data under the same licence, and the same rules apply. The course maps came from the planet file that OpenStreetMap's own AWS bucket serves for bulk use.
 - Anything worked out from OpenStreetMap positions counts as OpenStreetMap-derived. That includes ground heights read at the greens it maps.
 - OpenStreetMap is never used to pick, correct or remove rows in the venue directory.
 
@@ -45,6 +58,6 @@ Nothing is imported unless its source is in the registry, a person has approved 
 2. Are pars, yardages, stroke index, slope and course ratings from club websites free to use as facts? How does UK and EU database right apply across thousands of clubs?
 3. Are ratings and slope restricted by the bodies that issue them?
 4. Is keeping a short quote as evidence acceptable, and for how long?
-5. Does comparing against GolfAPI, without storing its data, fit its terms? Can we act on a mismatch it reveals?
+5. Do we read golfapi.io's terms correctly: stored, shown in our own products, never passed on? Can we correct our own data where it disagrees with theirs?
 6. Do the Wedge app's terms let us store and republish scorecards and course data that users send in?
 7. What must we do if a club asks us to remove its data?

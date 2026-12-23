@@ -17,6 +17,14 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 | 2026-12-23 | The Ollama reader has code copy scorecard numbers; the model only labels columns | Small models slip when copying tables |
 | 2026-12-23 | Feed entries on other sites are skipped | A source's terms cover its own site only |
 | 2026-12-23 | Women's par and stroke index are left out when a card also has a main set | The model can't yet hold both. A person can add them. |
+| 2026-12-23 | Four databases that never mix: ours, the paid provider's, OpenStreetMap's and Wedge's notes. Joined by Wedge ID only. | Each has its own terms, and any one can be dropped |
+| 2026-12-23 | golfapi.io data is stored, replacing "compare only" | Its terms allow it, and Dan asked for it. Phased out as our own data grows |
+| 2026-12-23 | An API or file with a field mapping is imported by code, not by the AI agent | Cheaper, exact, and works when a source doesn't allow AI |
+| 2026-12-23 | A later run fills gaps and updates its own source's values. It never overwrites another source's | A person settles disagreements |
+| 2026-12-23 | Messages to other platforms say what changed and where to read it, not the values | The reader's own key and the source's terms still apply |
+| 2026-12-23 | Signing keys are worked out from one Worker secret, never stored | Nothing to leak from the database |
+| 2026-12-23 | Notes need their own permission on a key. Keys that send notes can't read, and write to one shelf only | A golf-data key shouldn't open meeting notes |
+| 2026-12-23 | Course requests keep the course, country and running total. Everything else is dropped on arrival | No personal details reach the database |
 
 ## Known gaps
 
@@ -24,6 +32,10 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - The agent can't read PDFs, images or JavaScript-only pages.
 - Compare-only connections can be tested, but comparing isn't built.
 - `scripts/elevation/heights.py` has never had a successful reply. The Environment Agency server answered 429 (too many requests) to all four height requests on 23 December 2026, including the first.
+- Mapped imports take venues only. Courses, scorecards and equipment still come by file, the agent or a key.
+- Assistants that need a sign-in page, rather than a key, can't connect to `/mcp` yet.
+- Notes from other platforms arrive when they're sent. The hub doesn't fetch them.
+- `/foundry/api/v1` answers the routes Foundry's Golf Data console calls today, so it can move over by changing three settings. Figures the hub doesn't hold are 0.
 - Venues held back from an import are listed, but there is no button yet to link or add one.
 - Rejecting an import deletes its waiting rows. The source record stays.
 - Equipment goes through the same claims, review, publish and rollback as courses. A model is the thing published; its clubs, lofts and lengths are variants of it.
@@ -37,7 +49,7 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - API tests allow 20 seconds each. They run against real local databases, and one timed out at 5 seconds on a busy machine.
 - The live hub packs the admin app into the Worker (`scripts/embed-admin.mjs`) instead of uploading static files separately. It's one upload, and the admin files get strict security headers. Local `pnpm dev` still serves them as static files.
 - Access guards `/admin` only. `/v1`, `/pipeline`, `/agent` and `/mcp` need a hub token. `/health` and `/v1/openapi.json` are open.
-- Migrations `0001` and `0002` are now live, so they can't be edited. Changes need a new migration.
+- Core migrations `0001` to `0003` are now live, so they can't be edited. Changes need a new migration.
 - The admin app follows `DESIGN.md`, laid out like the Admin Portal page in Figma. Where they differ, `DESIGN.md` wins: no amber or purple, 24px stat numbers, 8px and 15px corners, 44px controls.
 - Two badge pairings in `DESIGN.md` miss its own contrast rule: `#757575` on `#F6F6F6` (4.3:1) and `#6C241C` on `#D78076` (3.8:1). Those badges use `#313131` and `#1F1F1F` text instead.
 - `DESIGN.md` has no warning colour, so "needs attention" uses Fairway Light with Deep Rough text.

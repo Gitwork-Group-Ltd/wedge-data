@@ -7,12 +7,12 @@
 | # | Item | Why | Until then |
 |---|---|---|---|
 | 4 | **Emails of anyone else who should review or approve** | Emails go into Access and D1, never Git. The first admin is known. | One admin |
-| 17 | **Upload the two files** on the Sources page, and approve the sources each one brings | The hub refuses data from an unapproved source | The hub stays empty |
 | 18 | **Send the permission emails** to Tour Edge, Lynx and Bridgestone | Their terms don't ban reuse but don't grant it | Their clubs are stored, not served |
-| 19 | **Switch on R2 in Cloudflare** (free up to 10 GB) | Hole maps are too big for the database | Coverage numbers only |
 | 20 | **A WeatherKit key** from Wedge's Apple developer account | Wind and weather | None |
 | 15 | **Real sources to start with**: a few club pages or feeds, each with its terms checked in the registry | The agent needs something permitted to read | Fictional pages only |
 | 16 | **API keys for any provider you connect**, set as Worker secrets named `INTEGRATION_...` | The hub never stores keys | Those connections can't be tested |
+| 21 | **Three settings in Foundry's Vercel project**, listed under Connect, then a redeploy | Moves the Golf Data console onto the hub | Its console says "backend offline" |
+| 22 | **A new golfapi.io key**, set as a Worker secret | The current one was shared in a screenshot | The current key still works |
 
 ## Phase 2
 
@@ -57,6 +57,6 @@
 - Wedge design: `DESIGN.md` and the Figma Admin Portal. **Done.**
 - Plan v2 approved. **Yes.**
 - Build in the public repo, everything public for now, docs included. **Yes.**
-- GolfAPI course data is not stored. Compare only. **Yes.**
+- golfapi.io data is stored in its own database and never passed on. It replaces the earlier "compare only". **Yes.**
 - The hub takes over Foundry's golf data. **Yes.**
 - Oracle replaced, OSM risk designed out. **Proposed in PLAN v2.**
