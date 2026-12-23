@@ -38,9 +38,15 @@ importers:
 
   apps/api:
     dependencies:
+      '@hub/matching':
+        specifier: workspace:*
+        version: link:../../packages/matching
       '@hub/schema':
         specifier: workspace:*
         version: link:../../packages/schema
+      '@hub/scoring':
+        specifier: workspace:*
+        version: link:../../packages/scoring
       hono:
         specifier: ^4.11.0
         version: 4.13.28
@@ -64,7 +70,25 @@ importers:
         specifier: ^4.50.0
         version: 4.177.0(@types/node@26.6.12)(vitest@4.1.12(@types/node@26.6.12)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2)))
 
+  packages/matching:
+    devDependencies:
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@26.6.12)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2))
+
   packages/schema:
+    devDependencies:
+      typescript:
+        specifier: ^5.9.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@26.6.12)(vite@8.4.5(@types/node@26.6.12)(esbuild@0.28.2))
+
+  packages/scoring:
     devDependencies:
       typescript:
         specifier: ^5.9.3
