@@ -5,10 +5,9 @@ import { type AppBindings } from "../env.js";
 import { jsonBody, str } from "../lib/body.js";
 import { D1Adapter } from "../lib/db.js";
 import { badRequest, forbidden } from "../lib/errors.js";
-import { nowIso, sha256Hex, uuidv7 } from "../lib/ids.js";
-import { normaliseName } from "../lib/normalise.js";
-import { countryOf } from "@hub/schema";
+import { nowIso, uuidv7 } from "../lib/ids.js";
 import { addNotes, brainDb } from "../services/brain.js";
+import { cleanRequest } from "../services/requests.js";
 
 export const intake = new Hono<AppBindings>();
 intake.use("*", requireToken(["intake"]));
@@ -32,13 +31,8 @@ intake.post("/course-requests", async (c) => {
   let left_out = 0;
   const rows = [];
   for (const r of list as Record<string, unknown>[]) {
-    const name = typeof r?.name === "string" ? r.name.replace(/\s+/g, " ").trim() : "";
-    const n = normaliseName(name);
-    const count = r?.count ?? 1;
-    // Something with an @, a link or a sentence in it isn't a course name.
-    if (!n || name.length > 100 || /[@]|https?:|\d{7,}/.test(name) || !Number.isInteger(count) || (count as number) < 1) { left_out++; continue; }
-    const country = typeof r.country === "string" ? countryOf(r.country) : null;
-    rows.push({ id: uuidv7(), ref: await sha256Hex(`${n}|${country ?? ""}`), name, n, country, count });
+    const c = await cleanRequest(r);
+    if (c) rows.push({ id: uuidv7(), ...c }); else left_out++;
   }
   const g = (k: string) => `json_extract(value,'$.${k}')`;
   const now = nowIso();

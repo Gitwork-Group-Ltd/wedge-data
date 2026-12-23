@@ -9,6 +9,7 @@ import { IntegrationsRepo, type IntegrationRow } from "../repo/integrations.js";
 import { SourcesRepo, type SourceRow } from "../repo/sources.js";
 import { checkUrl, fetchFor } from "./fetcher.js";
 import { assertSourceUsable } from "./guard.js";
+import { matchRequests } from "./requests.js";
 import { runStep } from "./mapped.js";
 
 /** What the source's terms allow this integration to do. Fails closed. */
@@ -135,7 +136,8 @@ export async function collect(env: Env, db: SqlDb, i: IntegrationRow): Promise<R
 export async function collectDue(env: Env, db: SqlDb): Promise<void> {
   const repo = new IntegrationsRepo(db);
   const [i] = await repo.due(1);
-  if (!i) return;
+  // A quiet moment, so see whether anything newly asked for is already here.
+  if (!i) { await matchRequests(env, db); return; }
   await repo.recordRun(i.id, false, "Started, but didn't finish");
   try {
     let r = await collect(env, db, i);

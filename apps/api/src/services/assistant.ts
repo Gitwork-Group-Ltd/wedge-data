@@ -4,8 +4,10 @@
  */
 import type { Env } from "../env.js";
 import { str } from "../lib/body.js";
+import { D1Adapter } from "../lib/db.js";
 import { badRequest } from "../lib/errors.js";
 import { v1 } from "../routes/v1.js";
+import { mostWanted } from "./requests.js";
 import { brainDb, readNote, searchNotes, shelves } from "./brain.js";
 
 type Args = Record<string, unknown>;
@@ -36,6 +38,7 @@ const GOLF: ReadTool[] = [
   { name: "get_scorecard", description: "Par, stroke index and length for every hole, by tee.", inputSchema: obj({ course_id: text }, ["course_id"]), run: (e, t, a) => get(e, t, `/courses/${need(a, "course_id")}/scorecard`) },
   { name: "search_equipment", description: "Find golf club models by brand, name or category.", inputSchema: obj({ query: text, brand: text, category: { ...text, description: "driver, fairway_wood, hybrid, irons, wedge, putter, set or other" }, ...page }), run: (e, t, a) => get(e, t, "/equipment", { q: a.query, brand: a.brand, category: a.category, limit: a.limit ?? 20, cursor: a.cursor }) },
   { name: "get_equipment", description: "One model with its lofts, lengths and other options.", inputSchema: obj({ id: text }, ["id"]), run: (e, t, a) => get(e, t, `/equipment/${need(a, "id")}`) },
+  { name: "most_requested_courses", description: "Courses people asked for in the Wedge app, most wanted first. our_venue_id is set when we have it in our own data.", inputSchema: obj({ country: { ...text, description: "Two-letter code" }, limit: page.limit }), run: async (e, _t, a) => ({ requests: await mostWanted(new D1Adapter(e.CORE_DB), String(a.country ?? "").toUpperCase().slice(0, 2), Math.min(Math.max(Math.trunc(Number(a.limit ?? 20)) || 20, 1), 50)) }) },
   { name: "recent_changes", description: "What has been published since a date.", inputSchema: obj({ since: { ...text, description: "ISO date" }, cursor: text }, ["since"]), run: (e, t, a) => get(e, t, "/changes", { since: a.since, cursor: a.cursor }) },
 ];
 

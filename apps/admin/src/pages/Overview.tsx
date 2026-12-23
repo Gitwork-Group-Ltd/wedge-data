@@ -28,7 +28,7 @@ export function Overview() {
               <StatCard icon="map" label="Holes mapped" value={map.data?.osm.holes ?? 0} caption={map.data ? `On ${map.data.osm.courses.toLocaleString("en-GB")} OpenStreetMap courses` : "Didn't load"} href="#/courses" />
               <StatCard icon="map" label="Courses live" value={count(d.courses, "published")} caption={proposed ? `${proposed} more proposed` : "Served by the Data API"} href="#/courses" />
               <StatCard icon="bag" label="Equipment live" value={map.data?.hub.equipment ?? 0} caption={map.error ? "Didn't load" : "Models served by the Data API"} href="#/equipment" />
-              <StatCard icon="golf-hole" label="Course requests" value={requests} caption={requests ? "Asked for in the Wedge app" : "None imported yet"} href="#/courses" />
+              <StatCard icon="golf-hole" label="Course requests" value={requests} caption={requests ? "Asked for in the Wedge app" : "None imported yet"} href="#/requests" />
             </ul>
           );
         }}

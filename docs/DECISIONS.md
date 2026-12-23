@@ -29,6 +29,7 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 | 2026-12-23 | Assistants connect to `/mcp` by signing in through Cloudflare Access and choosing Allow. Behind it is an ordinary read key, renewed every 8 hours | Nobody pastes keys into Claude, and each connection is revoked on its own |
 | 2026-12-23 | Any app may register to ask for sign-in, but gets nothing until a person allows it | The MCP specification expects it. The page shows where the app returns to |
 | 2026-12-23 | The timer collects from one connection at a time, up to three pages, every 15 minutes. Notifications have their own timer | Cloudflare's free plan allows 50 database statements a run. Pressing Run in the hub goes through every page straight away |
+| 2026-12-23 | A course request keeps a name, a country and a count. It's only marked as held when one venue in that country clearly stands out by name | People type all sorts, and a wrong match hides a course they still want |
 
 ## Known gaps
 

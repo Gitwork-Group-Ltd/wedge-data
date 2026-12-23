@@ -12,6 +12,7 @@ import { Course, Courses, Venue } from "./pages/Courses.js";
 import { Equipment, EquipmentList } from "./pages/Equipment.js";
 import { Sources } from "./pages/Sources.js";
 import { Integrations } from "./pages/Integrations.js";
+import { Requests } from "./pages/Requests.js";
 import { Allow } from "./pages/Allow.js";
 import { Connect } from "./pages/Connect.js";
 import { ConnectNew } from "./pages/ConnectNew.js";
@@ -22,7 +23,7 @@ import "./styles.css";
 
 const NAV: [string, [path: string, label: string, icon: IconName][]][] = [
   ["Overview", [["", "Dashboard", "dashboard"], ["review", "Review", "check"]]],
-  ["Golf", [["courses", "Courses", "map"], ["equipment", "Equipment", "bag"]]],
+  ["Golf", [["courses", "Courses", "map"], ["equipment", "Equipment", "bag"], ["requests", "Requests", "golf-hole"]]],
   ["Brain", [["knowledge", "Knowledge", "search"]]],
   ["Data", [["sources", "Sources", "document"], ["connect", "Connect", "groups"], ["integrations", "Integrations", "subscribe"], ["api", "Data API", "globe"]]],
   ["Records", [["audit", "Audit", "notes"]]],
@@ -114,6 +115,7 @@ function App() {
           : section === "integrations" ? <Integrations me={me.data} />
           : section === "connect" ? (id === "new" ? <ConnectNew me={me.data} /> : <Connect me={me.data} />)
           : section === "allow" && id ? <Allow key={id} query={decodeURIComponent(id)} me={me.data} />
+          : section === "requests" ? <Requests />
           : section === "knowledge" ? (id ? <Note key={id} id={decodeURIComponent(id)} /> : <Knowledge />)
           : section === "api" ? <Outputs me={me.data} />
           : section === "audit" ? <Audit />

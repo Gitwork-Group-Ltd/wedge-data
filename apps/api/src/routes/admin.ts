@@ -21,6 +21,7 @@ import { checkUrl, secretFor } from "../services/fetcher.js";
 import { assertIntegrationAllowed, collect, testConnection } from "../services/integrations.js";
 import { assertSourceUsable } from "../services/guard.js";
 import { addPart, batchSample, createBatch, getBatch, publishNextPart, rejectBatch } from "../services/imports.js";
+import { listRequests } from "../services/requests.js";
 import { answer, ASKED, checkRequest } from "../services/signin.js";
 import { originOf } from "./signin.js";
 import { agentState, dataMap, integrationStatus } from "../services/layers.js";
@@ -451,6 +452,12 @@ admin.get("/totals", requireUser("viewer"), async (c) => c.json({ licensed: awai
 admin.get("/courses", requireUser("viewer"), async (c) => c.json({
   courses: await new D1Adapter(c.env.CORE_DB).all("SELECT c.id, c.name, v.name AS venue_name FROM courses c JOIN venues v ON v.id = c.venue_id ORDER BY c.normalised_name LIMIT 500"),
 }));
+
+/** What people asked for, and whether we have it. */
+admin.get("/requests", requireUser("viewer"), async (c) => {
+  const country = c.req.query("country") ?? "";
+  return c.json(await listRequests(c.env, { q: c.req.query("q") ?? "", country: /^[A-Z]{2}$/.test(country) ? country : "", found: c.req.query("found") ?? "", page: Number(c.req.query("page") ?? 1) }));
+});
 
 admin.get("/equipment", requireUser("viewer"), async (c) => {
   const words = normaliseName(c.req.query("q") ?? "").split(" ").filter(Boolean).slice(0, 8);

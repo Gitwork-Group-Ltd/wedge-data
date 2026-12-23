@@ -19,7 +19,7 @@ export interface Card {
 }
 
 /** Fails closed: block the source on the Sources page and its data is gone from every screen at once. */
-async function allowed(env: Env, kind: "provider_reference" | "osm"): Promise<boolean> {
+export async function allowed(env: Env, kind: "provider_reference" | "osm"): Promise<boolean> {
   return !!(await new D1Adapter(env.CORE_DB).first("SELECT 1 AS ok FROM sources WHERE kind = ? AND review_status = 'approved' AND can_store = 1 LIMIT 1", [kind]));
 }
 
