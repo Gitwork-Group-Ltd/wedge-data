@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import type { ApiError, Load } from "./api.js";
 
 export const fmtDate = (iso: string | null | undefined) => (iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" }) : "No date");
@@ -6,17 +7,23 @@ export const fmtTime = (iso: string) => new Date(iso).toLocaleString("en-GB", { 
 export const fmtValue = (v: string | number | null | undefined, unit?: string | null) =>
   v === null || v === undefined ? "Not set" : `${typeof v === "number" ? v.toLocaleString("en-GB") : v}${unit ? ` ${unit}` : ""}`;
 
+/** Wedge's own icons, from the Figma icon set. They take the colour of the text around them. */
+export type IconName = "dashboard" | "check" | "map" | "bag" | "document" | "subscribe" | "globe" | "notes" | "logout" | "hourglass" | "golf-hole";
+export const Icon = ({ name }: { name: IconName }) => <span className={`icon icon-${name}`} aria-hidden="true" />;
+
+/** The page's name, shown in the bar at the top. */
 export function Title({ children, sub }: { children: string; sub?: ReactNode }) {
   const ref = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     document.title = `${children} · Golf Data Hub`;
     ref.current?.focus({ preventScroll: true });
   }, [children]);
-  return (
-    <header className="page-head">
+  return createPortal(
+    <>
       <h1 ref={ref} tabIndex={-1}>{children}</h1>
       {sub && <p className="sub">{sub}</p>}
-    </header>
+    </>,
+    document.getElementById("page-title")!,
   );
 }
 
@@ -47,6 +54,20 @@ export function Empty({ title, children }: { title: string; children?: ReactNode
   return <div className="empty"><h2>{title}</h2>{children && <p>{children}</p>}</div>;
 }
 
+export function StatCard({ icon, label, value, caption, href }: { icon: IconName; label: string; value: number; caption: string; href: string }) {
+  return (
+    <li className="stat">
+      <span className="tile"><Icon name={icon} /></span>
+      <a href={href}>{label}</a>
+      <strong>{value.toLocaleString("en-GB")}</strong>
+      <p>{caption}</p>
+    </li>
+  );
+}
+
+/** A square with the first letters of a name, as the admin console shows groups. */
+export const Initials = ({ name }: { name: string }) => <span className="initials" aria-hidden="true">{name.split(/\s+/).slice(0, 2).map((w) => w[0]).join("")}</span>;
+
 /** Native modal dialog: focus, Esc and the inert background come from the browser. */
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -60,6 +81,7 @@ export function Dialog({ title, onClose, children }: { title: string; onClose: (
     <dialog ref={ref} aria-labelledby="dialog-title" onCancel={(e) => { e.preventDefault(); onClose(); }}>
       <h2 id="dialog-title">{title}</h2>
       {children}
+      <button type="button" className="close" onClick={onClose}><span className="visually-hidden">Close</span></button>
     </dialog>
   );
 }
@@ -70,7 +92,7 @@ export function KeyReveal({ name, token, onClose, children }: { name: string; to
   return (
     <Dialog title={`Key for ${name}`} onClose={onClose}>
       <p><strong>Copy it now. It won't be shown again.</strong> {children}</p>
-      <label>Key<input readOnly value={token} className="mono" onFocus={(e) => e.target.select()} /></label>
+      <label>Key<input readOnly value={token} onFocus={(e) => e.target.select()} /></label>
       <p role="status">{copied === "yes" ? "Copied." : copied === "no" ? "Couldn't copy. Select the key and copy it yourself." : ""}</p>
       <div className="actions"><button onClick={() => navigator.clipboard.writeText(token).then(() => setCopied("yes"), () => setCopied("no"))}>Copy key</button><button className="primary" onClick={onClose}>Done</button></div>
     </Dialog>

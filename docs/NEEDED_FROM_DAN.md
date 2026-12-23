@@ -43,12 +43,13 @@
 | A | OK to publish the OSM-derived layer openly under ODbL? | Yes. It's what closes the share-alike risk. See PLAN section 9. |
 | B | Keep minimal reference rows of Wedge's catalogue (ID, name, country, rounded centre point, expiring), or match fully in memory each run? | Reference rows with expiry. Faster, and they never publish. |
 | C | Foundry's Care email classifier: keep in Foundry and forward to the hub? | Yes |
-| D | Wedge design tokens: use the Figma design system? | Yes, if you're happy for me to read the tokens from Figma |
+| D | `DESIGN.md` has no warning colour, and two of its badge pairings miss its contrast rule. Update it? | Yes. The hub uses Fairway Light and darker text until then |
 | E | `/v1/osm/*` go-live | Stays off until you say so |
 
 ## Answered already
 
 - Cloudflare account, API token, Zero Trust, first admin and first deploy (23 December 2026). **Done.**
+- Wedge design: `DESIGN.md` and the Figma Admin Portal. **Done.**
 - Plan v2 approved. **Yes.**
 - Build in the public repo, everything public for now, docs included. **Yes.**
 - GolfAPI course data is not stored. Compare only. **Yes.**

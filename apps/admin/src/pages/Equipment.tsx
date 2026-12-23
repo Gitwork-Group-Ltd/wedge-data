@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { fv, type EquipmentSnapshot } from "@hub/schema";
 import { useLoad, type CourseDetail, type EquipmentSummary, type Me } from "../api.js";
-import { Empty, fmtDate, fmtValue, Loaded, Tag, Title } from "../ui.js";
+import { Empty, fmtDate, fmtValue, Initials, Loaded, Tag, Title } from "../ui.js";
 import { History } from "./Courses.js";
 import { CATEGORY, SpecTable } from "./SpecTable.js";
 
@@ -18,8 +18,9 @@ export function EquipmentList() {
   const load = useLoad<{ equipment: EquipmentSummary[] }>(`/equipment?q=${encodeURIComponent(q)}`);
   return (
     <>
-      <Title>Equipment</Title>
-      <label className="search">Search by brand or model<input type="search" value={text} onChange={(e) => setText(e.target.value)} /></label>
+      <Title sub="Clubs from the makers. Venues live under Courses.">Equipment</Title>
+      <section className="panel">
+      <div className="section-head"><label className="search">Search by brand or model<input type="search" value={text} onChange={(e) => setText(e.target.value)} /></label></div>
       <Loaded load={load}>
         {({ equipment }) => equipment.length === 0
           ? <Empty title={q ? "No matches" : "No equipment yet"}>{q ? "Try part of the name." : "Models appear once a proposal is submitted."}</Empty>
@@ -28,6 +29,7 @@ export function EquipmentList() {
               {equipment.map((m) => {
                 const body = (
                   <>
+                    <Initials name={m.brand ?? fromKey(m.natural_key)} />
                     <span className="row-title">{m.name ? `${m.brand} ${m.name}` : fromKey(m.natural_key)}</span>
                     <span className="row-meta">{[m.category && (CATEGORY[m.category] ?? m.category), m.model_year, m.variants ? `${m.variants} ${m.variants === 1 ? "option" : "options"}` : null].filter(Boolean).join(", ")}</span>
                     {m.version ? <Tag tone="good">Version {m.version}</Tag> : <Tag>Not published</Tag>}
@@ -38,6 +40,7 @@ export function EquipmentList() {
             </ul>
           )}
       </Loaded>
+      </section>
     </>
   );
 }
@@ -58,8 +61,8 @@ export function Equipment({ id, me }: { id: string; me: Me }) {
               {s.fields.set_makeup && <div><dt>Set make-up</dt><dd>{fmtValue(s.fields.set_makeup.value)}</dd></div>}
               {source && <div><dt>Source</dt><dd>{source.source_name}</dd></div>}
             </dl>
-            <h2>Specification</h2>
-            <SpecTable rows={s.variants.map((v) => ({ key: v.key, values: Object.fromEntries(Object.entries(v.fields).map(([k, x]) => [k, { now: x.value }])) }))} />
+            <section className="panel"><div className="section-head"><h2>Specification</h2></div>
+            <SpecTable rows={s.variants.map((v) => ({ key: v.key, values: Object.fromEntries(Object.entries(v.fields).map(([k, x]) => [k, { now: x.value }])) }))} /></section>
             <History path={`/equipment/${id}`} detail={d} me={me} reload={load.reload} />
           </>
         );

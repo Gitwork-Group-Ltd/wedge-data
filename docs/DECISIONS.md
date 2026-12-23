@@ -35,3 +35,9 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - The live hub packs the admin app into the Worker (`scripts/embed-admin.mjs`) instead of uploading static files separately. It's one upload, and the admin files get strict security headers. Local `pnpm dev` still serves them as static files.
 - Access guards `/admin` only. `/v1`, `/pipeline`, `/agent` and `/mcp` need a hub token. `/health` and `/v1/openapi.json` are open.
 - Migrations `0001` and `0002` are now live, so they can't be edited. Changes need a new migration.
+- The admin app follows `DESIGN.md`, laid out like the Admin Portal page in Figma. Where they differ, `DESIGN.md` wins: no amber or purple, 24px stat numbers, 8px and 15px corners, 44px controls.
+- Two badge pairings in `DESIGN.md` miss its own contrast rule: `#757575` on `#F6F6F6` (4.3:1) and `#6C241C` on `#D78076` (3.8:1). Those badges use `#313131` and `#1F1F1F` text instead.
+- `DESIGN.md` has no warning colour, so "needs attention" uses Fairway Light with Deep Rough text.
+- Dark mode is gone, because `DESIGN.md` doesn't define one.
+- Clash Display has 0.12em of extra word spacing. Its own space is so narrow that short button labels ran together.
+- Clash Display is downloaded from Fontshare at build time, not committed, until its licence is confirmed to allow sharing the file in a public repo. SF Pro can't be served to browsers, so non-Apple devices use the fallback stack.

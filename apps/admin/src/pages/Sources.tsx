@@ -21,12 +21,12 @@ export function Sources({ me }: { me: Me }) {
     <>
       <Title sub="Nothing is imported from a source until its terms are recorded and approved here.">Sources</Title>
       <div aria-live="polite">{message && <p className="notice notice-good">{message}</p>}{error && <p className="notice notice-bad">{error}</p>}</div>
-      {admin && <p><button className="primary" onClick={() => setEditing("new")}>Add source</button></p>}
+      {admin && <div><button className="primary" onClick={() => setEditing("new")}>Add source</button></div>}
       <Loaded load={load}>
-        {({ sources }) => sources.length === 0 ? <Empty title="No sources yet">Add one with its licence and terms before importing anything.</Empty> : (
+        {({ sources }) => sources.length === 0 ? <div className="panel"><Empty title="No sources yet">Add one with its licence and terms before importing anything.</Empty></div> : (
           <ul className="sources">
             {sources.map((s) => (
-              <li key={s.id}>
+              <li key={s.id} className="panel">
                 <div className="source-head">
                   <h2>{s.name}</h2>
                   <Tag tone={s.review_status === "approved" ? "good" : s.review_status === "rejected" ? "bad" : "warn"}>{s.review_status === "unreviewed" ? "Needs review" : s.review_status === "approved" ? "Approved" : "Rejected"}</Tag>

@@ -12,7 +12,7 @@ export function Outputs({ me }: { me: Me }) {
   return (
     <>
       <Title sub="Approved data only. Every value can be traced to its source, licence and dates.">Data API</Title>
-      <section aria-labelledby="ends">
+      <section className="panel" aria-labelledby="ends">
         <div className="section-head"><div><h2 id="ends">What it serves</h2><p className="muted">Base address <code>{base}</code></p></div><div className="head-actions"><a href="/v1/openapi.json" target="_blank" rel="noreferrer">OpenAPI file<span className="visually-hidden"> (opens in a new tab)</span></a></div></div>
         {spec === null ? <p className="loading" role="status">Loading…</p> : spec === "error" ? <p className="notice notice-bad">The API description didn't load. Reload the page to try again.</p> : (
           <ul className="ends">
@@ -39,8 +39,8 @@ export function Keys({ scope, title, sub, limits }: { scope: "read_api" | "agent
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   return (
-    <section aria-labelledby="keys">
-      <div className="section-head"><div><h2 id="keys">{title}</h2><p className="muted">{sub}</p></div><div className="head-actions"><button className="primary" onClick={() => { setError(""); setAdding(true); }}>Create key</button></div></div>
+    <section className="panel" aria-labelledby="keys">
+      <div className="section-head"><div><h2 id="keys">{title}</h2><p className="muted">{sub}</p></div><div className="head-actions"><button className={scope === "read_api" ? "primary" : undefined} onClick={() => { setError(""); setAdding(true); }}>Create key</button></div></div>
       <div aria-live="polite">{message && <p className="notice notice-good">{message}</p>}</div>
       <Loaded load={load}>
         {({ tokens }) => {
@@ -82,7 +82,7 @@ export function Keys({ scope, title, sub, limits }: { scope: "read_api" | "agent
         <Dialog title={`Revoke ${revoking.name}?`} onClose={() => setRevoking(null)}>
           <p>Anything using this key stops working straight away. You can't undo this.</p>
           {error && <p className="field-error" role="alert">{error}</p>}
-          <div className="actions"><button onClick={() => setRevoking(null)}>Cancel</button><button className="primary danger" onClick={async () => {
+          <div className="actions"><button onClick={() => setRevoking(null)}>Cancel</button><button className="danger" onClick={async () => {
             try { await api(`/tokens/${revoking.id}`, { method: "DELETE" }); await load.reload(); setMessage(`${revoking.name} revoked.`); setRevoking(null); } catch (x) { setError((x as ApiError).message); }
           }}>Revoke key</button></div>
         </Dialog>

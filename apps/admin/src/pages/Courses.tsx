@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { fv, roleAtLeast, type CourseSnapshot } from "@hub/schema";
 import { api, useLoad, type ApiError, type CourseDetail, type CourseSummary, type Me } from "../api.js";
-import { Dialog, Empty, fmtDate, fmtTime, fmtValue, Loaded, Tag, Title } from "../ui.js";
+import { Dialog, Empty, fmtDate, fmtTime, fmtValue, Initials, Loaded, Tag, Title } from "../ui.js";
 import { Scorecard } from "./Scorecard.js";
 
 export function Courses() {
@@ -14,8 +14,9 @@ export function Courses() {
   const load = useLoad<{ courses: CourseSummary[] }>(`/courses?q=${encodeURIComponent(q)}`);
   return (
     <>
-      <Title>Courses</Title>
-      <label className="search">Search by course or venue<input type="search" value={text} onChange={(e) => setText(e.target.value)} /></label>
+      <Title sub="Every course the hub knows about, and which version is live.">Courses</Title>
+      <section className="panel">
+      <div className="section-head"><label className="search">Search by course or venue<input type="search" value={text} onChange={(e) => setText(e.target.value)} /></label></div>
       <Loaded load={load}>
         {({ courses }) => courses.length === 0
           ? <Empty title={q ? "No matches" : "No courses yet"}>{q ? "Try part of the name." : "Courses appear once a proposal is submitted."}</Empty>
@@ -24,6 +25,7 @@ export function Courses() {
               {courses.map((c) => {
                 const body = (
                   <>
+                    <Initials name={c.name ?? "Course"} />
                     <span className="row-title">{c.name ?? "Unnamed course"}</span>
                     <span className="row-meta">{[c.venue_name, c.country_code, c.holes_count && `${c.holes_count} holes`, c.par_total && `par ${c.par_total}`].filter(Boolean).join(", ")}</span>
                     {c.version ? <Tag tone="good">Version {c.version}</Tag> : <Tag>Not published</Tag>}
@@ -34,6 +36,7 @@ export function Courses() {
             </ul>
           )}
       </Loaded>
+      </section>
     </>
   );
 }
@@ -55,12 +58,12 @@ export function Course({ id, me }: { id: string; me: Me }) {
                 <div key={t.id}><dt>{String(fv(t.fields, "name") ?? t.key)} tees</dt><dd>{fmtValue(fv(t.fields, "length_total"), t.fields.length_total?.unit)}</dd></div>
               ))}
             </dl>
-            <h2>Scorecard</h2>
+            <section className="panel"><div className="section-head"><h2>Scorecard</h2></div>
             <Scorecard tees={s.tee_sets.map((t) => ({ id: t.id, name: String(fv(t.fields, "name") ?? t.key) }))}
               holes={s.holes.map((h) => ({
                 number: h.number, par: { now: fv(h.fields, "par") },
                 tees: Object.fromEntries(h.tees.map((t) => [t.tee_set_id, { si: { now: fv(t.fields, "stroke_index") }, length: { now: fv(t.fields, "length") } }])),
-              }))} />
+              }))} /></section>
             <History path={`/courses/${id}`} detail={d} me={me} reload={load.reload} />
           </>
         );
@@ -74,8 +77,8 @@ export function History({ path, detail: { current, history }, me, reload }: { pa
   const [target, setTarget] = useState<CourseDetail["history"][number] | null>(null);
   const [done, setDone] = useState("");
   return (
-    <>
-      <h2>History</h2>
+    <section className="panel">
+      <div className="section-head"><h2>History</h2></div>
       <p role="status" className={done ? "notice notice-good" : "visually-hidden"}>{done}</p>
       <ol className="history">
         {history.map((v) => (
@@ -90,7 +93,7 @@ export function History({ path, detail: { current, history }, me, reload }: { pa
         ))}
       </ol>
       {target && <Restore path={path} v={target} onClose={() => setTarget(null)} onDone={async (n) => { setTarget(null); await reload(); setDone(`Version ${target.version} restored as version ${n}.`); }} />}
-    </>
+    </section>
   );
 }
 

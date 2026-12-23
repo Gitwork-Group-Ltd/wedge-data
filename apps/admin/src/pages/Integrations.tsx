@@ -52,7 +52,7 @@ export function Integrations({ me }: { me: Me }) {
       <Title sub="What feeds the hub, whether it's working, and what to connect.">Integrations</Title>
       <div aria-live="polite">{message && <p className={`notice notice-${message.tone}`}>{message.text}</p>}</div>
 
-      <section aria-labelledby="fits">
+      <section className="panel" aria-labelledby="fits">
         <div className="section-head">
           <div><h2 id="fits">How it fits together</h2><p className="muted">The agent reads what you connect and sends back values with the words they came from. A person approves them before the API serves them.</p></div>
           <div className="head-actions">
@@ -63,11 +63,11 @@ export function Integrations({ me }: { me: Me }) {
         <Loaded load={map}>{(d) => <><DataMap data={d} /><MapLegend data={d} /></>}</Loaded>
       </section>
 
-      <section aria-labelledby="conns">
+      <section className="panel" aria-labelledby="conns">
         <div className="section-head">
           <div><h2 id="conns">Connections</h2><p className="muted">Web pages, RSS feeds, APIs, and systems that send to us. Switch one off and it stops straight away.</p></div>
           <div className="head-actions">
-            {list.data && <span className="muted mono">{list.data.integrations.filter((i) => i.enabled).length} of {list.data.integrations.length} on</span>}
+            {list.data && <span className="muted">{list.data.integrations.filter((i) => i.enabled).length} of {list.data.integrations.length} on</span>}
             {admin && <button className="primary" onClick={() => setEditing("new")}>Add integration</button>}
           </div>
         </div>
@@ -78,7 +78,7 @@ export function Integrations({ me }: { me: Me }) {
               {integrations.map((i) => (
                 <li key={i.id} className={i.enabled ? undefined : "is-off"}>
                   <div className="card-top">
-                    <div><h3>{i.name} <span className="how mono">{TAG(i)}</span></h3><p className="muted">{[i.provides, i.course_name && `About ${i.course_name}`, i.kind !== "push" && i.purpose === "import" && often(i.every_hours), `Source: ${i.source_name}`].filter(Boolean).join(". ")}</p></div>
+                    <div><h3>{i.name} <span className="how">{TAG(i)}</span></h3><p className="muted">{[i.provides, i.course_name && `About ${i.course_name}`, i.kind !== "push" && i.purpose === "import" && often(i.every_hours), `Source: ${i.source_name}`].filter(Boolean).join(". ")}</p></div>
                     {admin ? <button role="switch" aria-checked={i.enabled === 1} aria-label={`${i.name} on`} className="switch" disabled={busy !== null} onClick={() => toggle(i)}><span /></button> : <span className="muted">{i.enabled ? "On" : "Off"}</span>}
                   </div>
                   <div className="card-foot">
@@ -94,7 +94,7 @@ export function Integrations({ me }: { me: Me }) {
                       </span>
                     )}
                   </div>
-                  {i.url && <p className="muted mono addr">{i.url}</p>}
+                  {i.url && <p className="muted">{i.url}</p>}
                   {i.last_run_detail && <p className="muted">Last run: {i.last_run_detail}</p>}
                   {i.last_check_ok === 0 && <p className="muted">{i.last_check_detail}</p>}
                   {i.secret_set === false && <p className="muted">The secret {i.secret_name} isn't set on the Worker yet.</p>}
@@ -106,7 +106,7 @@ export function Integrations({ me }: { me: Me }) {
         <p className="muted">Planned: OpenStreetMap, course requests from the app, the equipment catalogue and app scorecards.</p>
       </section>
 
-      <section aria-labelledby="reading">
+      <section className="panel" aria-labelledby="reading">
         <div className="section-head"><div><h2 id="reading">What the agent has read</h2><p className="muted">It keeps to robots.txt, stays on the source's own site and waits between requests. The hub refuses any value it can't find on the page.</p></div></div>
         <Loaded load={work}>
           {({ items }) => items.length === 0 ? <Empty title="Nothing on the reading list">Switch a page, feed or API on, then choose Run now.</Empty> : (

@@ -123,21 +123,21 @@ export function Review({ id, me }: { id: string; me: Me }) {
             <Issues issues={d.issues} />
 
             {conflicts.length > 0 && (
-              <section aria-labelledby="conflicts">
-                <h2 id="conflicts">Sources disagree</h2>
+              <section className="panel" aria-labelledby="conflicts">
+                <h2 id="conflicts" className="list-head">Sources disagree</h2>
                 {conflicts.map((g) => <Conflict key={slot(g[0]!)} group={g} can={can} busy={busy} onChoose={(c) => decide([...g.filter((x) => x !== c).map((x) => [x, "reject", "Another value was chosen"] as [Claim, "reject", string]), [c, "approve"]])} />)}
               </section>
             )}
 
             {main.length > 0 && (
-              <section aria-labelledby="values">
-                <h2 id="values">{d.proposal.root_type === "venue" ? "Venue" : d.proposal.root_type === "equipment" ? "Model" : "Course and tees"}</h2>
+              <section className="panel" aria-labelledby="values">
+                <h2 id="values" className="list-head">{d.proposal.root_type === "venue" ? "Venue" : d.proposal.root_type === "equipment" ? "Model" : "Course and tees"}</h2>
                 <Claims claims={main} can={can} busy={busy} decide={decide} label={d.proposal.root_type === "equipment" ? "Model values" : "Course and tee values"} />
               </section>
             )}
 
             {card.holes.length > 0 && (
-              <section aria-labelledby="card">
+              <section className="panel" aria-labelledby="card">
                 <h2 id="card">Scorecard</h2>
                 <p className="muted">How the card will read once published. Changes show the old value struck through.</p>
                 <Scorecard {...card} />
@@ -151,7 +151,7 @@ export function Review({ id, me }: { id: string; me: Me }) {
             )}
 
             {d.proposal.root_type === "equipment" && (
-              <section aria-labelledby="specs">
+              <section className="panel" aria-labelledby="specs">
                 <h2 id="specs">Specification</h2>
                 <p className="muted">How the specs will read once published. Changes show the old value struck through.</p>
                 <SpecTable rows={specs} />
@@ -315,7 +315,7 @@ function Reject({ id, onClose, onDone }: { id: string; onClose: () => void; onDo
       }}>
         <label>Reason<textarea required minLength={3} maxLength={500} rows={3} value={note} onChange={(e) => setNote(e.target.value)} /></label>
         {error && <p className="field-error" role="alert">{error}</p>}
-        <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="primary danger" disabled={busy}>{busy ? "Rejecting…" : "Reject proposal"}</button></div>
+        <div className="actions"><button type="button" onClick={onClose}>Cancel</button><button className="danger" disabled={busy}>{busy ? "Rejecting…" : "Reject proposal"}</button></div>
       </form>
     </Dialog>
   );

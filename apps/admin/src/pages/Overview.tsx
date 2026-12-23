@@ -1,39 +1,86 @@
-import { useLoad } from "../api.js";
-import { Loaded, Title } from "../ui.js";
+import { useLoad, type AuditEntry, type DataMapData, type ProposalSummary, type Source } from "../api.js";
+import { Empty, fmtDate, fmtTime, Loaded, StatCard, Title } from "../ui.js";
+import { actionLabel } from "./Audit.js";
 
-interface Row { n: number; state?: string; status?: string; review_status?: string; demand?: number }
+interface Row { n: number; state?: string; status?: string; review_status?: string }
 interface Data { proposals: Row[]; sources: Row[]; courses: Row[]; requests: Row[] }
 const count = (rows: Row[], key: string) => rows.find((r) => (r.state ?? r.status ?? r.review_status) === key)?.n ?? 0;
 
 export function Overview() {
   const load = useLoad<Data>("/overview");
+  const map = useLoad<DataMapData>("/map");
+  const queue = useLoad<{ proposals: ProposalSummary[] }>("/proposals?state=needs_review");
+  const sources = useLoad<{ sources: Source[] }>("/sources");
+  const audit = useLoad<{ entries: AuditEntry[] }>("/audit?limit=6");
   return (
     <>
-      <Title>Overview</Title>
+      <Title sub="What's waiting, what's live and what changed last.">Dashboard</Title>
       <Loaded load={load}>
         {(d) => {
-          const waiting = count(d.proposals, "needs_review");
-          const unreviewed = count(d.sources, "unreviewed");
+          const proposed = count(d.courses, "proposed");
           const requests = d.requests.reduce((a, r) => a + r.n, 0);
           return (
-            <>
-              <section className="lead">
-                <p className="big">{waiting}</p>
-                <div>
-                  <h2>{waiting === 1 ? "proposal to review" : "proposals to review"}</h2>
-                  {waiting > 0 ? <a className="button primary" href="#/review">Start reviewing</a> : <p>The queue is clear.</p>}
-                </div>
-              </section>
-              <dl className="facts">
-                <div><dt>Published courses</dt><dd>{count(d.courses, "published")}</dd></div>
-                <div><dt>Proposed, not yet published</dt><dd>{count(d.courses, "proposed")}</dd></div>
-                <div><dt>Sources waiting for a licence check</dt><dd>{unreviewed > 0 ? <a href="#/sources">{unreviewed}</a> : 0}</dd></div>
-                <div><dt>Course requests</dt><dd>{requests || "None imported yet"}</dd></div>
-              </dl>
-            </>
+            <ul className="stats">
+              <StatCard icon="check" label="To review" value={count(d.proposals, "needs_review")} caption="Proposals waiting for a person" href="#/review" />
+              <StatCard icon="map" label="Courses live" value={count(d.courses, "published")} caption={proposed ? `${proposed} more proposed` : "Served by the Data API"} href="#/courses" />
+              <StatCard icon="bag" label="Equipment live" value={map.data?.hub.equipment ?? 0} caption={map.error ? "Didn't load" : "Models served by the Data API"} href="#/equipment" />
+              <StatCard icon="golf-hole" label="Course requests" value={requests} caption={requests ? "Asked for in the Wedge app" : "None imported yet"} href="#/courses" />
+            </ul>
           );
         }}
       </Loaded>
+
+      <div className="split">
+        <section className="panel" aria-labelledby="queue">
+          <div className="section-head">
+            <div><h2 id="queue">Waiting for review</h2><p className="muted">Nothing is served until a person approves it.</p></div>
+            {!!queue.data?.proposals.length && <a className="button primary" href="#/review">Start reviewing</a>}
+          </div>
+          <Loaded load={queue}>
+            {({ proposals }) => proposals.length === 0 ? <Empty title="The queue is clear">New proposals appear here when an import or the agent sends them.</Empty> : (
+              <ul className="rows">
+                {proposals.slice(0, 5).map((p) => (
+                  <li key={p.id}><a href={`#/review/${p.id}`}>
+                    <span className="row-title">{p.title}</span>
+                    <span className="row-meta">{p.claim_count} {p.claim_count === 1 ? "value" : "values"}, sent {fmtDate(p.created_at)}</span>
+                  </a></li>
+                ))}
+              </ul>
+            )}
+          </Loaded>
+        </section>
+
+        <section className="panel" aria-labelledby="terms">
+          <div className="section-head"><div><h2 id="terms">Sources</h2><p className="muted">Imports only run from approved ones.</p></div></div>
+          <Loaded load={sources}>
+            {({ sources: all }) => {
+              const ok = all.filter((s) => s.review_status === "approved").length;
+              const open = all.filter((s) => s.review_status === "unreviewed").length;
+              return all.length === 0 ? <Empty title="No sources yet"><a href="#/sources">Add the first one</a></Empty> : (
+                <>
+                  <dl className="pairs">
+                    <div><dt>Approved</dt><dd>{ok}</dd></div>
+                    <div><dt>Recorded</dt><dd>{all.length}</dd></div>
+                  </dl>
+                  <progress max={all.length} value={ok} aria-label="Sources approved" />
+                  <p>{open > 0 ? <a href="#/sources">{open === 1 ? "1 needs its terms checked" : `${open} need their terms checked`}</a> : "Every source has been checked."}</p>
+                </>
+              );
+            }}
+          </Loaded>
+        </section>
+      </div>
+
+      <section className="panel" aria-labelledby="recent">
+        <div className="section-head"><div><h2 id="recent">Latest activity</h2></div><a className="button" href="#/audit">View all</a></div>
+        <Loaded load={audit}>
+          {({ entries }) => entries.length === 0 ? <Empty title="No activity yet" /> : (
+            <ul className="rows">
+              {entries.map((e) => <li key={e.id}><div><span className="row-title">{actionLabel(e.action)}</span><span className="row-meta">{e.actor.startsWith("token:") ? "Machine token" : e.actor}, {fmtTime(e.at)}</span></div></li>)}
+            </ul>
+          )}
+        </Loaded>
+      </section>
     </>
   );
 }

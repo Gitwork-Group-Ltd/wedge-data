@@ -18,3 +18,6 @@ exports/
 *.osm.pbf
 # Agent runtime state
 agent/state/
+
+# Licensed font, fetched by apps/admin/scripts/fetch-font.mjs
+apps/admin/public/fonts/

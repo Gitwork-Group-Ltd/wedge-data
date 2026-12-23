@@ -1,0 +1,83 @@
+/* Copied from DESIGN.md, "CSS variables". The names are the contract between design and code: change them there first. */
+:root {
+  /* Brand */
+  --colour-augusta-green: #01623F;
+  --colour-fairway-light: #C6EB43;
+  --colour-sky-fade: #7BB5D6;
+  --colour-deep-rough: #012A1E;
+
+  /* Green scale */
+  --green-50: #E6EFEC;
+  --green-200: #8AB7A7;
+  --green-400: #348165;
+  --green-500: #01623F;
+  --green-600: #015939;
+  --green-700: #01462D;
+  --green-800: #013623;
+
+  /* Red / danger scale */
+  --red-300: #D78076;
+  --red-500: #C44133;
+  --red-600: #B23B2E;
+  --red-700: #8B2E24;
+  --red-800: #6C241C;
+
+  /* Neutrals */
+  --white: #FFFFFF;
+  --grey-50: #F6F6F6;
+  --grey-100: #D4D4D4;
+  --grey-200: #C0C0C0;
+  --grey-300: #A3A3A3;
+  --grey-400: #919191;
+  --grey-500: #757575;
+  --grey-900: #313131;
+  --black: #1F1F1F;
+  --true-black: #000000;
+  --divot-grey: #CCCCCC;
+  --caddie-grey: #999999;
+
+  /* Typography */
+  --font-display: "Clash Display", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-body: "SF Pro", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", Arial, sans-serif;
+  --font-caption: "Aktiv Grotesk", -apple-system, sans-serif;
+  --weight-display: 600;
+  --weight-body: 400;
+
+  --text-h1: 24px;
+  --text-h2: 20px;
+  --text-h3: 17px;
+  --text-h4: 14px;
+  --text-h5: 12px;
+  --text-h6: 10px;
+  --text-body-l: 16px;
+  --text-body-m: 14px;
+  --text-body-s: 12px;
+  --text-body-xs: 10px;
+  --text-button: 12px;
+  --text-caption: 11px;
+
+  /* Spacing */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  /* Radius */
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 15px;
+  --radius-full: 9999px;
+
+  /* Elevation */
+  --shadow-card: 0px 4px 16px 0px rgba(1, 42, 30, 0.08);
+  --shadow-footer-inset: inset 0px 1px 0px 0px rgba(112, 112, 112, 0.25);
+
+  /* Icon sizing */
+  --icon-lg: 24px;
+
+  /* From DESIGN.md's component tables, which don't name them. */
+  --focus-ring: 0 0 0 3px rgba(1, 98, 63, 0.2);
+  --scrim: rgba(41, 41, 58, 0.23);
+}

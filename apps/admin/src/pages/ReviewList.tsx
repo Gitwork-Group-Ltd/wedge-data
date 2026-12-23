@@ -9,11 +9,11 @@ export function ReviewList() {
   const load = useLoad<{ proposals: ProposalSummary[] }>(`/proposals?state=${state}`);
   return (
     <>
-      <Title>Review</Title>
+      <Title sub="Check each value against its source, then publish.">Review</Title>
       <div className="seg" role="group" aria-label="Show proposals">
         {STATES.map(([s, label]) => <button key={s} aria-pressed={state === s} onClick={() => setState(s)}>{label}</button>)}
       </div>
-      <Loaded load={load}>
+      <section className="panel"><h2 className="visually-hidden">{STATES.find(([s]) => s === state)![1]}</h2><Loaded load={load}>
         {({ proposals }) => proposals.length === 0
           ? <Empty title={state === "needs_review" ? "Nothing to review" : "None yet"}>{state === "needs_review" && "New proposals appear here when an import or the agent submits them."}</Empty>
           : (
@@ -31,7 +31,7 @@ export function ReviewList() {
               ))}
             </ul>
           )}
-      </Loaded>
+      </Loaded></section>
     </>
   );
 }

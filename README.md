@@ -56,10 +56,20 @@ Ask Dan first. Every deploy goes to the live hub.
    ```
 
    ```bash
-   pnpm --filter @hub/admin build && cd apps/api && node scripts/embed-admin.mjs && npx wrangler deploy -c wrangler.local.toml
+   pnpm --filter @hub/admin font && pnpm --filter @hub/admin build && cd apps/api && node scripts/embed-admin.mjs && npx wrangler deploy -c wrangler.local.toml
    ```
 
 3. Check that `/admin/` sends a signed-out browser to the Cloudflare sign-in page, and that `/v1/courses` answers 401 without a key.
+
+## Look and feel
+
+`DESIGN.md` is the rule book, and the Admin Portal page in Wedge's Figma file is the layout. `apps/admin/src/tokens.css` holds DESIGN.md's variables; nothing else in the app sets a colour or type size. The logo and icons are exported from Figma as they are.
+
+Clash Display isn't in this repo. Fetch it once, or headings fall back to the system font:
+
+```bash
+pnpm --filter @hub/admin font
+```
 
 ## Importing equipment
 

@@ -7,12 +7,14 @@ const LABEL: Record<string, string> = {
   "source.reviewed": "Source reviewed", "source_record.created": "Source record stored", "integration.created": "Integration added", "integration.updated": "Integration edited", "integration.tested": "Integration tested", "integration.run": "Integration run", "agent.read": "Page read by the agent", "integration.enabled": "Integration switched on", "integration.disabled": "Integration switched off", "token.created": "Token created", "token.revoked": "Token revoked", "user.updated": "User changed",
 };
 
+export const actionLabel = (a: string) => LABEL[a] ?? a;
+
 export function Audit() {
   const load = useLoad<{ entries: AuditEntry[] }>("/audit?limit=200");
   return (
     <>
       <Title sub="Every change, newest first. Entries can't be edited or deleted.">Audit</Title>
-      <Loaded load={load}>
+      <section className="panel"><Loaded load={load}>
         {({ entries }) => entries.length === 0 ? <Empty title="No activity yet" /> : (
           <div className="table-wrap">
             <table className="stack">
@@ -21,7 +23,7 @@ export function Audit() {
                 {entries.map((e) => (
                   <tr key={e.id}>
                     <td data-label="When"><time dateTime={e.at}>{fmtTime(e.at)}</time></td>
-                    <td data-label="What">{LABEL[e.action] ?? e.action}{e.entity_type && <span className="muted"> on a {e.entity_type.replace("_", " ")}</span>}</td>
+                    <td data-label="What">{actionLabel(e.action)}{e.entity_type && <span className="muted"> on a {e.entity_type.replace("_", " ")}</span>}</td>
                     <td data-label="Who" className="wrap">{e.actor.startsWith("token:") ? "Machine token" : e.actor}</td>
                   </tr>
                 ))}
@@ -29,7 +31,7 @@ export function Audit() {
             </table>
           </div>
         )}
-      </Loaded>
+      </Loaded></section>
     </>
   );
 }

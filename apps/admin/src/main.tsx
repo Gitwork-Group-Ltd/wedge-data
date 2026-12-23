@@ -1,7 +1,8 @@
-import { StrictMode, useEffect, useState } from "react";
+import { StrictMode, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createRoot } from "react-dom/client";
 import { useLoad, type Me } from "./api.js";
-import { ErrorBox } from "./ui.js";
+import { ErrorBox, Icon, Title, type IconName } from "./ui.js";
+import logo from "./assets/wedge-logo-white.svg";
 import { Overview } from "./pages/Overview.js";
 import { ReviewList } from "./pages/ReviewList.js";
 import { Review } from "./pages/Review.js";
@@ -13,7 +14,54 @@ import { Outputs } from "./pages/Outputs.js";
 import { Audit } from "./pages/Audit.js";
 import "./styles.css";
 
-const NAV = [["", "Overview"], ["review", "Review"], ["courses", "Courses"], ["equipment", "Equipment"], ["sources", "Sources"], ["integrations", "Integrations"], ["api", "Data API"], ["audit", "Audit"]] as const;
+const NAV: [string, [path: string, label: string, icon: IconName][]][] = [
+  ["Overview", [["", "Dashboard", "dashboard"], ["review", "Review", "check"]]],
+  ["Golf", [["courses", "Courses", "map"], ["equipment", "Equipment", "bag"]]],
+  ["Data", [["sources", "Sources", "document"], ["integrations", "Integrations", "subscribe"], ["api", "Data API", "globe"]]],
+  ["Records", [["audit", "Audit", "notes"]]],
+];
+const ROLE = { viewer: "Viewer", reviewer: "Reviewer", admin: "Admin" } as const;
+
+/** The menu is a sidebar when there's room and a popover behind a button when there isn't. */
+function useWide() {
+  const query = "(width >= 68rem)";
+  return useSyncExternalStore((fn) => { const m = matchMedia(query); m.addEventListener("change", fn); return () => m.removeEventListener("change", fn); }, () => matchMedia(query).matches);
+}
+
+function Side({ section, me, waiting }: { section: string; me: Me | null; waiting: number }) {
+  const wide = useWide();
+  const menu = useRef<HTMLDivElement>(null);
+  const close = () => { if (!wide) menu.current?.hidePopover(); };
+  return (
+    <header className="side">
+      <a className="brand" href="#/"><img src={logo} width="87.5" height="35" alt="Wedge" /><span className="chip">Data hub</span></a>
+      <nav aria-label="Main">
+        <button className="menu-button" popoverTarget="menu" aria-controls="menu">Menu{waiting > 0 && <span className="visually-hidden">, {waiting} to review</span>}</button>
+        <div id="menu" className="menu" ref={menu} popover={wide ? undefined : "auto"}>
+          {NAV.map(([group, links]) => (
+            <div key={group}>
+              <p className="group" id={`nav-${group}`}>{group}</p>
+              <ul aria-labelledby={`nav-${group}`}>
+                {links.map(([path, label, icon]) => (
+                  <li key={path}>
+                    <a href={`#/${path}`} aria-current={section === path ? "page" : undefined} onClick={close}>
+                      <Icon name={icon} />{label}
+                      {path === "review" && waiting > 0 && <span className="count">{waiting}<span className="visually-hidden"> to review</span></span>}
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          <div className="side-foot">
+            <a href="/cdn-cgi/access/logout"><Icon name="logout" />Sign out</a>
+            {me && <p>{me.email}</p>}
+          </div>
+        </div>
+      </nav>
+    </header>
+  );
+}
 
 function useRoute(): string[] {
   const read = () => location.hash.replace(/^#\/?/, "").split("/").filter(Boolean);
@@ -29,17 +77,20 @@ function useRoute(): string[] {
 function App() {
   const [section = "", id] = useRoute();
   const me = useLoad<Me>("/me");
+  const counts = useLoad<{ proposals: { state: string; n: number }[] }>("/overview");
+  const waiting = counts.data?.proposals.find((p) => p.state === "needs_review")?.n ?? 0;
+  // Moving between pages is when the number is likely to have changed.
+  useEffect(() => { void counts.reload(); }, [section, id]);
   return (
     <>
       <a className="skip" href="#main" onClick={(e) => { e.preventDefault(); document.getElementById("main")?.focus(); }}>Skip to content</a>
-      <header className="top">
-        <a className="brand" href="#/">Golf Data Hub</a>
-        <nav aria-label="Main">
-          {NAV.map(([path, label]) => <a key={path} href={`#/${path}`} aria-current={section === path ? "page" : undefined}>{label}</a>)}
-        </nav>
-        {me.data && <p className="who">{me.data.email} <span>{me.data.role}</span></p>}
-      </header>
+      <Side section={section} me={me.data} waiting={waiting} />
       <main id="main" tabIndex={-1}>
+        <div className="topbar">
+          <div id="page-title" />
+          {me.data && <p className="account"><span className="avatar" aria-hidden="true">{me.data.email[0]}</span><span><strong>{me.data.email.split("@")[0]}</strong><span className="visually-hidden">, </span><small>{ROLE[me.data.role]}</small></span></p>}
+        </div>
+        <div className="page">
         {me.error ? <ErrorBox error={me.error} retry={me.reload} />
           : !me.data ? <p className="loading" role="status">Loading…</p>
           : section === "" ? <Overview />
@@ -50,7 +101,8 @@ function App() {
           : section === "integrations" ? <Integrations me={me.data} />
           : section === "api" ? <Outputs me={me.data} />
           : section === "audit" ? <Audit />
-          : <div className="empty"><h1>Page not found</h1><p><a href="#/">Go to the overview</a></p></div>}
+          : <><Title>Page not found</Title><p><a href="#/">Go to the dashboard</a></p></>}
+        </div>
       </main>
     </>
   );
