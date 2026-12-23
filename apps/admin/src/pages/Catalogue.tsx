@@ -9,7 +9,7 @@ const STATE: Record<State, { label: string; tone: "good" | "warn" | "plain" }> =
 /** What the hub could draw on, and the one thing each is waiting for. */
 const ITEMS: { name: string; state: State; gives: string; next: string }[] = [
   { name: "Venue directory (Overture Maps)", state: "ready", gives: "Names, addresses, phone numbers and websites. Free, and ours to store.", next: "Upload the venue file on the Sources page." },
-  { name: "Government lists", state: "ready", gives: "France, Finland, Mexico, Utah, British Columbia and Victoria publish their golf courses, most with holes. Free, and ours to store.", next: "Approve each one on the Sources page, then publish its list." },
+  { name: "Government lists", state: "ready", gives: "France, Finland, Mexico, Utah, British Columbia, Victoria, Quebec and the Basque Country publish their golf courses. Most give holes or a phone number and website. Free, and ours to store.", next: "Approve each one on the Sources page, then publish its list." },
   { name: "South Korea", state: "key", gives: "Every course with its holes and whether it's still open, updated daily. Free.", next: "Someone signs up at data.go.kr for a free key." },
   { name: "Aerial photos", state: "partly", gives: "Free national photos of England, France, the Netherlands, Spain, Switzerland and New Zealand, sharp enough to trace our own greens and bunkers.", next: "Needs a tracing tool. What we trace would be ours, with a credit." },
   { name: "Wikidata", state: "ready", gives: "Course designers, opening years and websites. Free, with no conditions.", next: "Upload the file on the Sources page, after the venues." },

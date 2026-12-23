@@ -6,9 +6,14 @@
 
 | # | Item | Why | Until then |
 |---|---|---|---|
+| 23 | **Approve sources**, with "Approve several" on the Sources page. MET Norway asks that someone in authority reads its terms first | Photos, aerial views, weather, and more free course lists | None of them come in |
+| 24 | **Turn on Autopilot**, on the AI layer page, if you want the hub to publish by itself | It publishes the waiting venue lists and facts that fill a gap | Someone presses Publish on each list |
+| 25 | **Turn on the "Club websites" connection** | Opening times, scorecards and holes come from there | Most venues stay red |
+| 26 | **Permission to work out handicaps** under the World Handicap System | Its rules limit who may | Don't show `/v1/scoring` in the app |
+| 27 | **Free sign-ups:** Awin, Companies House and Korea's data.go.kr | Equipment, club details and Korean courses | Not included |
 | 4 | **Emails of anyone else who should review or approve** | Emails go into Access and D1, never Git. The first admin is known. | One admin |
 | 18 | **Send the permission emails** to Tour Edge, Lynx and Bridgestone | Their terms don't ban reuse but don't grant it | Their clubs are stored, not served |
-| 20 | **A WeatherKit key** from Wedge's Apple developer account | Wind and weather | None |
+| 20 | **A WeatherKit key** from Wedge's Apple developer account | A second forecast | The free forecasts, once approved |
 | 15 | **Real sources to start with**: a few club pages or feeds, each with its terms checked in the registry | The agent needs something permitted to read | Fictional pages only |
 | 16 | **API keys for any provider you connect**, set as Worker secrets named `INTEGRATION_...` | The hub never stores keys | Those connections can't be tested |
 | 21 | **Three Actions secrets in Foundry's GitHub repository**, listed under Connect. Its next deploy picks them up | Moves the Golf Data console onto the hub | Its console says "backend offline" |
