@@ -10,6 +10,7 @@ import { jsonBody, str } from "../lib/body.js";
 import { D1Adapter } from "../lib/db.js";
 import { badRequest, HttpError } from "../lib/errors.js";
 import { READ_RULES, readTools, type ReadTool } from "../services/assistant.js";
+import { originOf } from "./signin.js";
 import { FIELD_GUIDE, findCourses, followLink, nextItem, skipItem, submitFindings } from "../services/agent.js";
 
 const RULES =
@@ -87,6 +88,11 @@ const VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26"];
 
 /** MCP over streamable HTTP, without sessions: each POST gets one JSON answer. What a key sees depends on its scope. */
 export const mcp = new Hono<AppBindings>();
+/** A refusal says where to sign in, which is how Claude and others start connecting. */
+mcp.use("*", async (c, next) => {
+  await next();
+  if (c.res.status === 401) c.res.headers.set("www-authenticate", `Bearer resource_metadata="${originOf(c)}/.well-known/oauth-protected-resource/mcp", scope="read"`);
+});
 mcp.use("*", requireToken(["agent", "read_api"]));
 mcp.on(["GET", "DELETE"], "/", (c) => c.body(null, 405, { Allow: "POST" }));
 mcp.post("/", async (c) => {

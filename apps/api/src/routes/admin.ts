@@ -21,6 +21,8 @@ import { checkUrl, secretFor } from "../services/fetcher.js";
 import { assertIntegrationAllowed, collect, testConnection } from "../services/integrations.js";
 import { assertSourceUsable } from "../services/guard.js";
 import { addPart, batchSample, createBatch, getBatch, publishNextPart, rejectBatch } from "../services/imports.js";
+import { answer, checkRequest } from "../services/signin.js";
+import { originOf } from "./signin.js";
 import { agentState, dataMap, integrationStatus } from "../services/layers.js";
 import { decideClaim, headSnapshot, proposalDetail, rejectProposal, submitProposal, type ClaimInput } from "../services/proposals.js";
 import { publishProposal, rollback, type WarningAck } from "../services/publish.js";
@@ -510,6 +512,22 @@ admin.put("/users/:email", requireUser("admin"), async (c) => {
   await new UsersRepo(db).upsert(email, role as Role, b.active);
   await new AuditRepo(db).log(actorId(me), "user.updated", "user", email, { role, active: b.active });
   return c.json({ ok: true });
+});
+
+/** An assistant asking to connect: who it says it is, and where it would go back to. */
+admin.get("/signin", requireUser("viewer"), async (c) => {
+  const a = await checkRequest(new D1Adapter(c.env.CORE_DB), c.req.query(), originOf(c));
+  const to = new URL(a.redirect);
+  return c.json({ name: a.app.name, goes_to: ["https:", "http:"].includes(to.protocol) ? to.host : `an app on this computer (${to.protocol})`, local: to.protocol !== "https:", notes: !!c.env.BRAIN_DB });
+});
+admin.post("/signin", requireUser("viewer"), async (c) => {
+  const b = await jsonBody(c);
+  const db = new D1Adapter(c.env.CORE_DB);
+  const ask = b.request && typeof b.request === "object" ? (b.request as Record<string, unknown>) : {};
+  const a = await checkRequest(db, ask, originOf(c));
+  const me = c.var.actor;
+  if (me.kind !== "user") throw forbidden();
+  return c.json({ go: await answer(db, a, me, b.allow === true, b.notes === true, originOf(c)) });
 });
 
 admin.get("/tokens", requireUser("admin"), async (c) => c.json({ tokens: await new TokensRepo(new D1Adapter(c.env.CORE_DB)).list() }));

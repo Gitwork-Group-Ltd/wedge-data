@@ -7,12 +7,14 @@ import { agent, mcp } from "./routes/agent.js";
 import { foundry } from "./routes/foundry.js";
 import { intake } from "./routes/intake.js";
 import { pipeline } from "./routes/pipeline.js";
+import { signin } from "./routes/signin.js";
 import { v1 } from "./routes/v1.js";
 
 export function createApp() {
   const app = new Hono<AppBindings>();
   app.use("*", secureHeaders());
   app.get("/health", (c) => c.json({ ok: true }));
+  app.route("/", signin);
   app.route("/admin/api", admin);
   app.route("/pipeline", pipeline);
   app.route("/agent", agent);

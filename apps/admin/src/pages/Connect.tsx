@@ -39,11 +39,18 @@ export function Connect({ me }: { me: Me }) {
           {key("Create a key for notes", { name: "Foundry notes", scope: "intake", shelf: "foundry", says: "It can add notes from Foundry. It can't read anything." })}
         </Recipe>
         <Recipe title="Claude, Cursor and other assistants" gives="Ask questions of the golf data and notes">
-          <p>Anything that speaks MCP can connect. In Claude Code, run this once.</p>
+          <ol>
+            <li>In Claude, open Settings, then Connectors, and add a custom connector. Other assistants call it an MCP server.</li>
+            <li>Paste this address.</li>
+            <li>Sign in when it asks, then choose Allow.</li>
+          </ol>
+          <Snippet label="Address for assistants">{`${at}/mcp`}</Snippet>
+          <p>Each person signs in as themselves, so there's no key to share. It can look things up and never change them.</p>
+          <h3>Where nobody can sign in</h3>
+          <p>For something that runs on its own, use a key instead. In Claude Code, run this once.</p>
           <Snippet label="Claude Code command">{`claude mcp add --transport http wedge ${at}/mcp --header "Authorization: Bearer YOUR_KEY"`}</Snippet>
           <p>Most others take this in their settings.</p>
           <Snippet label="MCP settings">{JSON.stringify({ mcpServers: { wedge: { type: "http", url: `${at}/mcp`, headers: { Authorization: "Bearer YOUR_KEY" } } } }, null, 2)}</Snippet>
-          <p>It can look things up and never change them. An app that only lets you sign in, with nowhere to put a key, can't connect yet.</p>
           {key("Create an assistant's key", { name: "Assistant", scope: "read_api", notes: true, says: "It can look things up and change nothing." })}
         </Recipe>
         <Recipe title="The Wedge app and your own code" gives="Load everything once, then follow changes">

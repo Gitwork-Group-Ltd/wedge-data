@@ -12,6 +12,7 @@ import { Course, Courses, Venue } from "./pages/Courses.js";
 import { Equipment, EquipmentList } from "./pages/Equipment.js";
 import { Sources } from "./pages/Sources.js";
 import { Integrations } from "./pages/Integrations.js";
+import { Allow } from "./pages/Allow.js";
 import { Connect } from "./pages/Connect.js";
 import { ConnectNew } from "./pages/ConnectNew.js";
 import { Knowledge, Note } from "./pages/Knowledge.js";
@@ -35,7 +36,7 @@ function useWide() {
 }
 
 /** Pages without their own menu entry light up the one they belong to. */
-const PARENT: Record<string, string> = { venues: "courses", imports: "sources" };
+const PARENT: Record<string, string> = { venues: "courses", imports: "sources", allow: "connect" };
 
 function Side({ section, me, waiting }: { section: string; me: Me | null; waiting: number }) {
   const wide = useWide();
@@ -112,6 +113,7 @@ function App() {
           : section === "sources" ? <Sources me={me.data} />
           : section === "integrations" ? <Integrations me={me.data} />
           : section === "connect" ? (id === "new" ? <ConnectNew me={me.data} /> : <Connect me={me.data} />)
+          : section === "allow" && id ? <Allow key={id} query={decodeURIComponent(id)} me={me.data} />
           : section === "knowledge" ? (id ? <Note key={id} id={decodeURIComponent(id)} /> : <Knowledge />)
           : section === "api" ? <Outputs me={me.data} />
           : section === "audit" ? <Audit />

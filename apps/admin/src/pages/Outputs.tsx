@@ -53,7 +53,7 @@ export function Keys({ scope, title, sub, limits }: { scope: "read_api" | "agent
                 return (
                   <li key={t.id}><div>
                     <span className="row-title">{t.name}</span>
-                    <span className="row-meta">Created {fmtDate(t.created_at)}. {t.last_used_at ? `Last used ${fmtDate(t.last_used_at)}` : "Never used"}.{t.expires_at && ` ${expired ? "Expired" : "Expires"} ${fmtDate(t.expires_at)}.`}</span>
+                    <span className="row-meta">{t.signed_in ? "Signed in" : "Created"} {fmtDate(t.created_at)}. {t.last_used_at ? `Last used ${fmtDate(t.last_used_at)}` : "Never used"}.{t.expires_at && ` ${expired ? "Expired" : t.signed_in ? "Lasts until" : "Expires"} ${fmtDate(t.expires_at)}.`}</span>
                     {t.revoked_at ? <Tag tone="bad">Revoked</Tag> : expired ? <Tag tone="warn">Expired</Tag> : <button className="row-end" onClick={() => { setError(""); setMessage(""); setRevoking(t); }}>Revoke<span className="visually-hidden"> {t.name}</span></button>}
                   </div></li>
                 );

@@ -18,10 +18,14 @@ export interface TokenRow {
   notes: 0 | 1;
   /** For a key that sends notes in: the only shelf it can write to. */
   shelf: string | null;
+  /** Set when an assistant got this key by someone signing in. False once that person loses access. */
+  owner_active: 0 | 1 | null;
+  signed_in: 0 | 1;
 }
 
 const SELECT = `SELECT t.id, t.name, t.scope, t.expires_at, t.revoked_at, t.last_used_at, t.created_at, t.created_by, t.integration_id, t.notes, t.shelf,
-  i.source_id, i.enabled AS integration_enabled FROM api_tokens t LEFT JOIN integrations i ON i.id = t.integration_id`;
+  i.source_id, i.enabled AS integration_enabled, g.token_id IS NOT NULL AS signed_in, u.active AS owner_active, g.expires_at AS grant_expires_at
+  FROM api_tokens t LEFT JOIN integrations i ON i.id = t.integration_id LEFT JOIN signin_grants g ON g.token_id = t.id LEFT JOIN users u ON u.email = g.email`;
 
 export class TokensRepo {
   constructor(private readonly db: SqlDb) {}
@@ -43,7 +47,7 @@ export class TokensRepo {
       `${SELECT} WHERE t.token_hash = ?`,
       [await sha256Hex(raw)],
     );
-    if (!row || row.revoked_at) return null;
+    if (!row || row.revoked_at || (row.signed_in && !row.owner_active)) return null;
     if (row.expires_at && Date.parse(row.expires_at) <= Date.now()) return null;
     // Record use at most hourly, to keep D1 writes low.
     if (!row.last_used_at || Date.now() - Date.parse(row.last_used_at) > 3_600_000) {
@@ -52,8 +56,9 @@ export class TokensRepo {
     return row;
   }
 
-  list() {
-    return this.db.all<TokenRow>(`${SELECT} ORDER BY t.created_at DESC`);
+  async list() {
+    // A signed-in assistant's key is renewed every few hours. What matters is when the sign-in runs out.
+    return (await this.db.all<TokenRow & { grant_expires_at: string | null }>(`${SELECT} ORDER BY t.created_at DESC`)).map(({ grant_expires_at, ...t }) => ({ ...t, expires_at: grant_expires_at ?? t.expires_at }));
   }
 
   async revoke(id: string) {
