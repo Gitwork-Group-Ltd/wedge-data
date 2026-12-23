@@ -14,14 +14,15 @@ import { RecordsRepo } from "../repo/records.js";
 import { SourcesRepo, type NewSource } from "../repo/sources.js";
 import { TokensRepo } from "../repo/tokens.js";
 import { UsersRepo } from "../repo/users.js";
-import { brainDb, readNote, recentNotes, searchNotes, shelves } from "../services/brain.js";
+import { brainDb, keepOut, readNote, recentNotes, searchNotes, shelves } from "../services/brain.js";
 import { getHook, latest, shown, signingKey, testHook, type HookRow } from "../services/hooks.js";
 import { look } from "../services/mapped.js";
 import { checkUrl, secretFor } from "../services/fetcher.js";
 import { assertIntegrationAllowed, collect, testConnection } from "../services/integrations.js";
 import { assertSourceUsable } from "../services/guard.js";
 import { addPart, batchSample, createBatch, getBatch, publishNextPart, rejectBatch } from "../services/imports.js";
-import { listRequests } from "../services/requests.js";
+import { ROSTER_URL } from "../services/sites.js";
+import { acceptSuggestions, decideRequest, listRequests } from "../services/requests.js";
 import { answer, ASKED, checkRequest } from "../services/signin.js";
 import { originOf } from "./signin.js";
 import { agentState, dataMap, integrationStatus } from "../services/layers.js";
@@ -191,9 +192,10 @@ function parseIntegration(b: Record<string, unknown>): IntegrationInput {
   if (!Number.isInteger(hours) || (hours as number) < 1 || (hours as number) > 8760) throw badRequest("invalid_field", "every_hours must be a whole number from 1 to 8760");
   const base = {
     name: str(b, "name", { required: true, max: 100 })!, kind, source_id: str(b, "source_id", { required: true })!, provides: str(b, "provides", { max: 200 }),
-    purpose: "import" as const, url: null, auth_type: "none" as const, auth_header: null, secret_name: null, every_hours: hours as number, course_id: null, mapping_json: null as string | null,
+    purpose: "import" as const, url: null, auth_type: "none" as const, auth_header: null, secret_name: null, every_hours: hours as number, course_id: null, mapping_json: null as string | null, roster: 0 as 0 | 1,
   };
   if (kind === "push") return base;
+  if (kind === "page" && b.roster === true) return { ...base, url: ROSTER_URL, roster: 1 };
   const url = checkUrl(str(b, "url", { required: true })!);
   if (kind === "rss") return { ...base, url };
   if (kind === "page") return { ...base, url, course_id: str(b, "course_id") };
@@ -233,7 +235,7 @@ const uniqueName = (e: unknown) => {
 admin.get("/integrations", requireUser("viewer"), async (c) => {
   const db = new D1Adapter(c.env.CORE_DB);
   const [rows, agent] = await Promise.all([new IntegrationsRepo(db).list(), agentState(db)]);
-  return c.json({ integrations: rows.map((r) => ({ ...r, ...integrationStatus(r, agent.keys > 0), secret_set: r.secret_name ? secretFor(c.env, r.secret_name) !== null : null })) });
+  return c.json({ integrations: rows.map((r) => ({ ...r, ...integrationStatus(r, agent.keys > 0 || !!c.env.AI), secret_set: r.secret_name ? secretFor(c.env, r.secret_name) !== null : null })) });
 });
 
 admin.post("/integrations", requireUser("admin"), async (c) => {
@@ -368,6 +370,13 @@ admin.get("/notes", requireUser("viewer"), async (c) => {
 });
 admin.get("/notes/:id", requireUser("viewer"), async (c) => c.json(await readNote(brainDb(c.env), c.req.param("id"))));
 
+admin.post("/notes/:id/keep-out", requireUser("admin"), async (c) => {
+  const by = actorId(c.var.actor);
+  await keepOut(brainDb(c.env), c.req.param("id"), by);
+  await new AuditRepo(new D1Adapter(c.env.CORE_DB)).log(by, "note.kept_out", "note", c.req.param("id"));
+  return c.json({ ok: true });
+});
+
 /** What the agent has read, is reading and has waiting. */
 admin.get("/work", requireUser("viewer"), async (c) => {
   const items = await new D1Adapter(c.env.CORE_DB).all(
@@ -457,6 +466,13 @@ admin.get("/courses", requireUser("viewer"), async (c) => c.json({
 admin.get("/requests", requireUser("viewer"), async (c) => {
   const country = c.req.query("country") ?? "";
   return c.json(await listRequests(c.env, { q: c.req.query("q") ?? "", country: /^[A-Z]{2}$/.test(country) ? country : "", found: c.req.query("found") ?? "", page: Number(c.req.query("page") ?? 1) }));
+});
+
+/** A person says which venue a request means, or that we don't have it. */
+admin.post("/requests/accept-suggestions", requireUser("reviewer"), async (c) => c.json(await acceptSuggestions(new D1Adapter(c.env.CORE_DB), actorId(c.var.actor))));
+admin.post("/requests/:id/decide", requireUser("reviewer"), async (c) => {
+  await decideRequest(c.env, actorId(c.var.actor), c.req.param("id"), str(await jsonBody(c), "venue_id", { max: 80 }));
+  return c.json({ ok: true });
 });
 
 admin.get("/equipment", requireUser("viewer"), async (c) => {

@@ -55,7 +55,7 @@ export async function nextItem(env: Env, db: SqlDb, tokenId: string) {
     const claimed = await db.run("UPDATE work_items SET state = 'reading', claimed_by = ?, claimed_at = ?, attempts = attempts + 1, updated_at = ? WHERE id = ? AND state = 'queued'", [tokenId, nowIso(), nowIso(), item.id]);
     if (!claimed.changes) continue;
 
-    const r = await fetchFor(env, db, integration, item.url);
+    const r = await fetchFor(env, db, integration, item.url, { pdf: !!env.AI });
     busySites.add(site);
     if (!r.ok) {
       if (r.wait) await db.run("UPDATE work_items SET state = 'queued', attempts = attempts - 1 WHERE id = ?", [item.id]);
@@ -64,9 +64,9 @@ export async function nextItem(env: Env, db: SqlDb, tokenId: string) {
     }
     const page = integration.kind === "api"
       ? { title: null, text: dropEmails(r.text).slice(0, TEXT_CAP), links: [] }
-      : readHtml(r.text, r.url, TEXT_CAP);
+      : r.pdf ? { title: null, text: await pdfText(env, r.pdf), links: [] } : readHtml(r.text, r.url, TEXT_CAP);
     if (page.text.length < 20) {
-      await finish(db, item.id, "nothing", "No readable text. It may be built with JavaScript.");
+      await finish(db, item.id, "nothing", "No readable text. It may be a picture, or built with JavaScript.");
       continue;
     }
     if ((await sha256Hex(page.text)) === item.content_hash) {
@@ -88,9 +88,21 @@ export async function nextItem(env: Env, db: SqlDb, tokenId: string) {
   return null;
 }
 
+/** A PDF's words, with its tables kept as rows. Turned into text by Cloudflare, not by a model. */
+async function pdfText(env: Env, pdf: ArrayBuffer): Promise<string> {
+  try {
+    const r = await env.AI!.toMarkdown({ name: "page.pdf", blob: new Blob([pdf], { type: "application/pdf" }) });
+    // Table rows come as "| a | b |". The hub writes them "a | b |", as it does for web pages.
+    return r.format === "error" ? "" : dropEmails(r.data.replace(/^\|[ \t]*/gm, "").replace(/^[ \t|:-]+(\n|$)/gm, "")).slice(0, TEXT_CAP);
+  } catch (e) {
+    console.error("pdf not read", e instanceof Error ? e.message : "unknown");
+    return "";
+  }
+}
+
 async function about(db: SqlDb, item: WorkItem, i: IntegrationRow) {
   const id = i.course_id ?? item.course_id;
-  if (!id) return null;
+  if (!id) return item.venue_id ? db.first<{ course: string | null; venue: string | null }>("SELECT NULL AS course, name AS venue FROM venues WHERE id = ?", [item.venue_id]) : null;
   return db.first<{ course: string | null; venue: string | null }>("SELECT c.name AS course, v.name AS venue FROM courses c JOIN venues v ON v.id = c.venue_id WHERE c.id = ?", [id]);
 }
 
@@ -140,6 +152,18 @@ function parseFinding(raw: unknown): Finding | string {
   return check.ok ? { ...f, value: value as string | number, unit } : check.error!;
 }
 
+/** The course at this club that a page means. Null for one we don't have. Two pages about one course mustn't make two. */
+async function courseAt(db: SqlDb, venueId: string, name: string | undefined): Promise<string | null | "unclear"> {
+  const had = await db.all<{ id: string; name: string | null }>(
+    `SELECT c.id, COALESCE(c.name, (SELECT json_extract(k.value_json, '$') FROM claims k WHERE k.entity_type = 'course' AND k.entity_id = c.id AND k.field = 'name' ORDER BY k.created_at DESC LIMIT 1)) AS name
+     FROM courses c WHERE c.venue_id = ? AND c.status <> 'retired' LIMIT 20`, [venueId]);
+  if (!had.length) return null;
+  const same = name ? had.filter((c) => c.name && normaliseName(c.name) === normaliseName(name)) : [];
+  if (same.length === 1) return same[0]!.id;
+  if (had.length === 1 && (!name || !had[0]!.name)) return had[0]!.id;
+  return name ? null : "unclear";
+}
+
 export interface FindingsResult {
   accepted: number;
   refused: { index: number; field: string; reason: string }[];
@@ -173,6 +197,13 @@ export async function submitFindings(db: SqlDb, tokenId: string, id: string, raw
   if (courseFindings.length && !courseId && !venueId && !venueFindings.some((f) => f.field === "name")) {
     courseFindings.forEach((f) => refused.push({ index: raw.indexOf(f), field: `${f.type}.${f.field}`, reason: "Say which club this is first, with venue.name" }));
     courseFindings = [];
+  }
+  if (courseFindings.length && !courseId && venueId) {
+    const which = await courseAt(db, venueId, courseFindings.find((f) => f.type === "course" && f.field === "name")?.value as string | undefined);
+    if (which === "unclear") {
+      courseFindings.forEach((f) => refused.push({ index: raw.indexOf(f), field: `${f.type}.${f.field}`, reason: "This club has several courses. Say which one with course.name" }));
+      courseFindings = [];
+    } else courseId = which;
   }
   const accepted = venueFindings.length + courseFindings.length;
   if (accepted === 0) {

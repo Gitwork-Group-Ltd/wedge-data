@@ -50,7 +50,7 @@ export async function addNotes(db: SqlDb, shelf: { id: string; name: string; abo
   // Unchanged notes are left alone, so sending everything again costs next to nothing.
   let changes = 0;
   for (const part of chunkJson(notes)) changes += (await db.run(
-    `INSERT INTO notes (id, shelf, kind, title, url, date, body, hash, updated_at) SELECT ${g("id")}, ?, ${["kind", "title", "url", "date", "body", "hash"].map(g).join(", ")}, ? FROM json_each(?) WHERE true
+    `INSERT INTO notes (id, shelf, kind, title, url, date, body, hash, updated_at) SELECT ${g("id")}, ?, ${["kind", "title", "url", "date", "body", "hash"].map(g).join(", ")}, ? FROM json_each(?) WHERE ${g("id")} NOT IN (SELECT match FROM kept_out) AND lower(${g("title")}) NOT IN (SELECT match FROM kept_out)
      ON CONFLICT(id) DO UPDATE SET title = excluded.title, url = excluded.url, date = excluded.date, body = excluded.body, hash = excluded.hash, updated_at = excluded.updated_at WHERE notes.hash <> excluded.hash`,
     [shelf.id, now, part],
   )).changes;
@@ -83,6 +83,12 @@ export async function readNote(db: SqlDb, id: string) {
   const n = await db.first("SELECT n.id, n.shelf, s.name AS shelf_name, n.kind, n.title, n.url, n.date, n.body, n.updated_at FROM notes n JOIN shelves s ON s.id = n.shelf WHERE n.id = ?", [id]);
   if (!n) throw notFound("Note not found");
   return n;
+}
+
+/** Removes a note and stops it coming back when its system sends everything again. */
+export async function keepOut(db: SqlDb, id: string, by: string) {
+  if (!(await db.first("SELECT 1 FROM notes WHERE id = ?", [id]))) throw notFound("Note not found");
+  await db.batch([{ sql: "INSERT OR IGNORE INTO kept_out (match, by, at) VALUES (?, ?, ?)", params: [id, by, nowIso()] }, { sql: "DELETE FROM notes WHERE id = ?", params: [id] }]);
 }
 
 export async function shelves(db: SqlDb) {

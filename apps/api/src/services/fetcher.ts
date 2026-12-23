@@ -10,6 +10,7 @@ import { robotsAllows, sameSite } from "../lib/page.js";
 import type { IntegrationRow } from "../repo/integrations.js";
 
 const MAX_BYTES = 768 * 1024;
+const MAX_PDF = 3 * 1024 * 1024;
 const AGENT = "golf-data-hub";
 
 /** Public HTTPS hosts only: no IP addresses, internal names, odd ports or credentials in the URL. */
@@ -42,7 +43,7 @@ export function secretFor(env: Env, name: string | null): string | null {
 }
 
 export type Fetched =
-  | { ok: true; url: string; status: number; type: string; text: string; cut: boolean }
+  | { ok: true; url: string; status: number; type: string; text: string; cut: boolean; pdf?: ArrayBuffer }
   /** wait: the site was visited a moment ago. Try later; nothing is wrong. */
   | { ok: false; wait?: boolean; detail: string };
 
@@ -84,6 +85,19 @@ async function readCapped(res: Response, max: number): Promise<{ text: string; c
   }
 }
 
+async function readBytes(res: Response, max: number): Promise<ArrayBuffer | null> {
+  if (Number(res.headers.get("content-length") ?? 0) > max || !res.body) return null;
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  const reader = res.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return new Blob(parts).arrayBuffer();
+    if ((size += value.byteLength) > max) { await reader.cancel(); return null; }
+    parts.push(value);
+  }
+}
+
 /** A site that has no robots.txt allows us. One whose robots.txt fails to load does not (RFC 9309). */
 async function robotsFor(db: SqlDb, url: string): Promise<string | null> {
   const host = siteOf(url);
@@ -105,7 +119,8 @@ async function robotsFor(db: SqlDb, url: string): Promise<string | null> {
   return robots;
 }
 
-export async function fetchFor(env: Env, db: SqlDb, i: IntegrationRow, target: string, nextPage = false): Promise<Fetched> {
+export async function fetchFor(env: Env, db: SqlDb, i: IntegrationRow, target: string, o: { nextPage?: boolean; pdf?: boolean } = {}): Promise<Fetched> {
+  const nextPage = o.nextPage ?? false;
   let url = checkUrl(target, nextPage);
   if (nextPage && siteOf(url) !== siteOf(i.url!)) return { ok: false, detail: "That address is on a different host" };
   const headers: Record<string, string> = { accept: i.kind === "api" ? "application/json, application/geo+json, text/csv;q=0.9, */*;q=0.5" : i.kind === "rss" ? "application/rss+xml, application/atom+xml, application/xml, text/html" : "text/html" };
@@ -146,6 +161,10 @@ export async function fetchFor(env: Env, db: SqlDb, i: IntegrationRow, target: s
     if (res.status === 401 || res.status === 403) return { ok: false, detail: `Refused (${res.status}).${crawl ? "" : " Check the credential."}` };
     if (!res.ok) return { ok: false, detail: `Answered with an error (${res.status})` };
     const type = (res.headers.get("content-type") ?? "").toLowerCase();
+    if (o.pdf && crawl && type.startsWith("application/pdf")) {
+      const pdf = await readBytes(res, MAX_PDF).catch(() => null);
+      return pdf ? { ok: true, url, status: res.status, type, text: "", cut: false, pdf } : { ok: false, detail: "That PDF is too big to read" };
+    }
     if (/pdf|image|video|audio|zip|octet-stream/.test(type)) return { ok: false, detail: `That's a ${type.split(";")[0]} file. Only text can be read so far.` };
     try {
       const { text, cut } = await readCapped(res, MAX_BYTES);

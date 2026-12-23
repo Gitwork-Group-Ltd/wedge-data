@@ -69,3 +69,10 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - The hub works out course handicap and playing handicap, not a Handicap Index. Only golf unions may issue one.
 - Plays-like yardages use common rules of thumb and haven't been checked against real shots.
 - A very large page (over about 500 KB) can use more processing time than Cloudflare's free plan allows. The hub skips past it, but it won't finish until the page is made smaller or the plan is upgraded.
+- The hub now has its own AI, on Cloudflare Workers AI. The plan said that wasn't needed, but it saves running a separate machine for simple reading. The model is GLM 4.7 Flash (open weights). It stops at 9,000 neurons a day, under the free 10,000.
+- The AI says what a scorecard's columns mean and code copies the numbers. It works through the same checks as an outside agent, so it can propose and nothing else. Paid provider data is never shown to it.
+- "Every club's own website" is one connection that covers the venues list. It reads the home page and up to three linked pages, one page every five minutes across all sites, most requested clubs first, and again after 90 days. It follows robots.txt. Social pages, booking systems and addresses shared by several venues are left alone.
+- A PDF scorecard is turned into text by Cloudflare's converter, up to 3 MB. Pictures of scorecards aren't read yet.
+- When a page doesn't name its course and the club has one course, the values go to that one. With several, they're refused, so two pages can't create the same course twice or mix two up.
+- The AI may suggest which venue a request means. A person accepts them one by one or all together.
+- An admin can remove a note and keep it out. The list of kept-out notes is only in the live private database.

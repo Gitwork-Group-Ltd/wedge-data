@@ -7,7 +7,7 @@ import { Keys } from "./Outputs.js";
 import { Catalogue } from "./Catalogue.js";
 
 const KIND = { api: "API", rss: "RSS", page: "Page", push: "Sends" } as const;
-const TAG = (i: Integration) => (i.mapping_json ? "Direct" : i.purpose === "compare" ? "Compare" : KIND[i.kind]);
+const TAG = (i: Integration) => (i.roster ? "Websites" : i.mapping_json ? "Direct" : i.purpose === "compare" ? "Compare" : KIND[i.kind]);
 const EVERY: [number, string][] = [[1, "Every hour"], [24, "Every day"], [168, "Every week"], [720, "Every 30 days"], [2160, "Every 90 days"]];
 const often = (h: number) => EVERY.find(([n]) => n === h)?.[1] ?? `Every ${h} hours`;
 
@@ -98,7 +98,7 @@ export function Integrations({ me }: { me: Me }) {
                       </span>
                     )}
                   </div>
-                  {i.url && <p className="muted">{i.url}</p>}
+                  {i.url && !i.roster && <p className="muted">{i.url}</p>}
                   {i.last_run_detail && <p className="muted">Last run: {i.last_run_detail}</p>}
                   {i.last_check_ok === 0 && <p className="muted">{i.last_check_detail}</p>}
                   {i.secret_set === false && <p className="muted">The secret {i.secret_name} isn't set on the Worker yet.</p>}
@@ -118,7 +118,7 @@ export function Integrations({ me }: { me: Me }) {
             <ul className="rows">
               {items.map((w) => (
                 <li key={w.id}><div>
-                  <a className="row-title" href={w.url} target="_blank" rel="noreferrer noopener">{w.title ?? w.url.replace("https://", "")}<span className="visually-hidden"> (opens in a new tab)</span></a>
+                  {w.url.includes(".invalid/") ? <span className="row-title">{w.title}</span> : <a className="row-title" href={w.url} target="_blank" rel="noreferrer noopener">{w.title ?? w.url.replace("https://", "")}<span className="visually-hidden"> (opens in a new tab)</span></a>}
                   <span className="row-meta">{w.integration}, {fmtTime(w.updated_at)}. {w.detail}</span>
                   <Tag tone={w.state === "done" ? "good" : w.state === "failed" ? "bad" : "plain"}>{STATE[w.state]}</Tag>
                 </div></li>
@@ -140,6 +140,7 @@ function Edit({ item, onClose, onDone }: { item: Integration | null; onClose: ()
   const sources = useLoad<{ sources: Source[] }>("/sources");
   const courses = useLoad<{ courses: CourseSummary[] }>("/courses");
   const [kind, setKind] = useState(item?.kind ?? "page");
+  const [roster, setRoster] = useState(item?.roster === 1);
   const [purpose, setPurpose] = useState(item?.purpose ?? "import");
   const [auth, setAuth] = useState(item?.auth_type ?? "none");
   const [error, setError] = useState("");
@@ -150,7 +151,7 @@ function Edit({ item, onClose, onDone }: { item: Integration | null; onClose: ()
         e.preventDefault();
         const f = new FormData(e.currentTarget);
         const v = (k: string) => String(f.get(k) ?? "").trim() || undefined;
-        const body = { name: v("name"), kind, every_hours: Number(v("every_hours") ?? 168), course_id: v("course_id"), source_id: item?.source_id ?? v("source_id"), provides: v("provides"), purpose: v("purpose"), url: v("url"), auth_type: auth, auth_header: v("auth_header"), secret_name: v("secret_name"), ...(item?.mapping_json ? { mapping: JSON.parse(item.mapping_json) } : {}) };
+        const body = { name: v("name"), kind, roster, every_hours: Number(v("every_hours") ?? 168), course_id: v("course_id"), source_id: item?.source_id ?? v("source_id"), provides: v("provides"), purpose: v("purpose"), url: v("url"), auth_type: auth, auth_header: v("auth_header"), secret_name: v("secret_name"), ...(item?.mapping_json ? { mapping: JSON.parse(item.mapping_json) } : {}) };
         setBusy(true); setError("");
         try { await api(item ? `/integrations/${item.id}` : "/integrations", { method: item ? "PUT" : "POST", body }); onDone(body.name!, kind === "push"); }
         catch (x) { setError((x as ApiError).message); setBusy(false); }
@@ -160,7 +161,8 @@ function Edit({ item, onClose, onDone }: { item: Integration | null; onClose: ()
         {!item && (
           <fieldset>
             <legend>How the data arrives</legend>
-            {([["page", "Web page the agent reads"], ["rss", "RSS or Atom feed the agent follows"], ["api", "API we call"], ["push", "They send it to us, with a key"]] as const).map(([k, l]) => <label key={k} className="check"><input type="radio" name="how" checked={kind === k} onChange={() => { setKind(k); setPurpose("import"); }} />{l}</label>)}
+            <label className="check"><input type="radio" name="how" checked={roster} onChange={() => { setKind("page"); setRoster(true); setPurpose("import"); }} />Every club's own website, from our venues list</label>
+            {([["page", "Web page the agent reads"], ["rss", "RSS or Atom feed the agent follows"], ["api", "API we call"], ["push", "They send it to us, with a key"]] as const).map(([k, l]) => <label key={k} className="check"><input type="radio" name="how" checked={!roster && kind === k} onChange={() => { setKind(k); setRoster(false); setPurpose("import"); }} />{l}</label>)}
           </fieldset>
         )}
         {item ? <p className="muted">Source: {item.source_name}. To change the source or type, add a new integration.</p> : (
@@ -171,9 +173,9 @@ function Edit({ item, onClose, onDone }: { item: Integration | null; onClose: ()
         {kind !== "push" && (
           <>
             {kind === "api" && !item?.mapping_json && <label>Use<select name="purpose" value={purpose} onChange={(e) => setPurpose(e.target.value as typeof purpose)}><option value="import">Import: the agent reads it, a person reviews</option><option value="compare">Compare only, never store</option></select></label>}
-            <label>{kind === "rss" ? "Feed address" : kind === "page" ? "Page address" : "Address to call"}<input name="url" type="url" required pattern="https://.*" defaultValue={item?.url ?? ""} aria-describedby="url-hint" /><span className="hint" id="url-hint">Starts with https://.{kind === "page" ? " It can also follow scorecard and course links on the same site." : kind === "rss" ? " Entries on other sites are skipped." : " Leave keys out of it."}</span></label>
-            {purpose === "import" && <label>Check for changes<select key={kind} name="every_hours" defaultValue={item?.every_hours ?? (kind === "rss" ? 24 : 720)}>{EVERY.map(([h, l]) => <option key={h} value={h}>{l}</option>)}</select></label>}
-            {kind !== "rss" && purpose === "import" && !item?.mapping_json && !!courses.data?.courses.length && <label>Course it's about (optional)<select name="course_id" key={courses.data ? "ready" : "wait"} defaultValue={item?.course_id ?? ""}><option value="">Let the agent say</option>{courses.data.courses.map((c) => <option key={c.id} value={c.id}>{c.name ?? "Unnamed course"}{c.venue_name ? `, ${c.venue_name}` : ""}</option>)}</select></label>}
+            {roster ? <p>The AI looks for a scorecard on each club's site, most wanted first. It reads a few pages an hour, leaves social pages and booking systems alone, and sends what it finds to Review.</p> : <label>{kind === "rss" ? "Feed address" : kind === "page" ? "Page address" : "Address to call"}<input name="url" type="url" required pattern="https://.*" defaultValue={item?.url ?? ""} aria-describedby="url-hint" /><span className="hint" id="url-hint">Starts with https://.{kind === "page" ? " It can also follow scorecard and course links on the same site." : kind === "rss" ? " Entries on other sites are skipped." : " Leave keys out of it."}</span></label>}
+            {purpose === "import" && <label>Check for changes<select key={kind + roster} name="every_hours" defaultValue={item?.every_hours ?? (roster ? 2160 : kind === "rss" ? 24 : 720)}>{EVERY.map(([h, l]) => <option key={h} value={h}>{l}</option>)}</select></label>}
+            {!roster && kind !== "rss" && purpose === "import" && !item?.mapping_json && !!courses.data?.courses.length && <label>Course it's about (optional)<select name="course_id" key={courses.data ? "ready" : "wait"} defaultValue={item?.course_id ?? ""}><option value="">Let the agent say</option>{courses.data.courses.map((c) => <option key={c.id} value={c.id}>{c.name ?? "Unnamed course"}{c.venue_name ? `, ${c.venue_name}` : ""}</option>)}</select></label>}
             {kind === "api" && <label>Sign-in<select value={auth} onChange={(e) => setAuth(e.target.value as typeof auth)}><option value="none">None</option><option value="bearer">Bearer token</option><option value="header">Key in a header</option></select></label>}
             {kind === "api" && auth === "header" && <label>Header name<input name="auth_header" required defaultValue={item?.auth_header ?? "X-Api-Key"} /></label>}
             {kind === "api" && auth !== "none" && <label>Name of the Worker secret<input name="secret_name" required pattern="INTEGRATION_[A-Z0-9_]+" defaultValue={item?.secret_name ?? "INTEGRATION_"} autoComplete="off" /><span className="hint">For example INTEGRATION_ACME_KEY. Set the key itself in Cloudflare, never here.</span></label>}

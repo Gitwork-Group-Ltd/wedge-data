@@ -226,6 +226,15 @@ describe("connections", () => {
       expect((await h.json("/intake/notes", { ...post({ name: "Fictional wiki", notes: [note] }), token: send })).body).toMatchObject({ received: 1, saved: "changed", removed_secrets: 1 });
       expect((await h.json("/intake/notes", { ...post({ notes: [note] }), token: send })).body.saved).toBe("unchanged");
       expect((await h.json("/intake/notes", { ...post({ notes: [{ ...note, id: "other:page:1" }] }), token: send })).status).toBe(400);
+      // One an admin removes stays out, however often it's sent. So does anything with a title on the list.
+      const gone = { ...note, id: `${note.id}-gone`, title: "Fictional handover" };
+      await h.json("/intake/notes", { ...post({ notes: [gone] }), token: send });
+      const path = `/admin/api/notes/${encodeURIComponent(gone.id)}`;
+      expect((await h.json(`${path}/keep-out`, { ...post({}), as: VIEWER })).status).toBe(403);
+      expect((await h.json(`${path}/keep-out`, { ...post({}), as: ADMIN })).status).toBe(200);
+      await h.env.BRAIN_DB!.prepare("INSERT INTO kept_out VALUES ('fictional secret', 'test', '2026-01-01')").run();
+      expect((await h.json("/intake/notes", { ...post({ notes: [gone, { ...note, id: `${note.id}-two`, title: "Fictional Secret" }] }), token: send })).body.saved).toBe("unchanged");
+      expect((await h.json(path, { as: ADMIN })).status).toBe(404);
       expect((await h.json("/intake/notes", { ...post({ notes: [note] }), token: h.tokens.intake })).status).toBe(403);
       expect((await h.json("/intake/notes", { ...post({ notes: [note] }), token: h.tokens.read_api })).status).toBe(403);
 

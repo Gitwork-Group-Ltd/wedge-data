@@ -17,6 +17,8 @@ export interface IntegrationInput {
   course_id: string | null;
   /** How its records become ours. Without one, the AI agent reads it. */
   mapping_json: string | null;
+  /** 1: every club's own website, from the venues list, instead of one address. */
+  roster: 0 | 1;
 }
 
 export interface IntegrationRow extends IntegrationInput {
@@ -34,7 +36,7 @@ export interface IntegrationRow extends IntegrationInput {
   updated_at: string;
 }
 
-const params = (i: IntegrationInput) => [i.name, i.kind, i.purpose, i.source_id, i.url, i.auth_type, i.auth_header, i.secret_name, i.provides, i.every_hours, i.course_id, i.mapping_json];
+const params = (i: IntegrationInput) => [i.name, i.kind, i.purpose, i.source_id, i.url, i.auth_type, i.auth_header, i.secret_name, i.provides, i.every_hours, i.course_id, i.mapping_json, i.roster];
 
 export class IntegrationsRepo {
   constructor(private readonly db: SqlDb) {}
@@ -58,8 +60,8 @@ export class IntegrationsRepo {
     const id = uuidv7();
     const now = nowIso();
     await this.db.run(
-      `INSERT INTO integrations (name, kind, purpose, source_id, url, auth_type, auth_header, secret_name, provides, every_hours, course_id, mapping_json, id, created_by, created_at, updated_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO integrations (name, kind, purpose, source_id, url, auth_type, auth_header, secret_name, provides, every_hours, course_id, mapping_json, roster, id, created_by, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       [...params(i), id, by, now, now],
     );
     return id;
@@ -68,7 +70,7 @@ export class IntegrationsRepo {
   /** Any edit switches the integration off and clears its last check, so it has to be tested again. */
   update(id: string, i: IntegrationInput) {
     return this.db.run(
-      `UPDATE integrations SET name = ?, kind = ?, purpose = ?, source_id = ?, url = ?, auth_type = ?, auth_header = ?, secret_name = ?, provides = ?, every_hours = ?, course_id = ?, mapping_json = ?, sync_json = NULL,
+      `UPDATE integrations SET name = ?, kind = ?, purpose = ?, source_id = ?, url = ?, auth_type = ?, auth_header = ?, secret_name = ?, provides = ?, every_hours = ?, course_id = ?, mapping_json = ?, roster = ?, sync_json = NULL,
          enabled = 0, last_check_at = NULL, last_check_ok = NULL, last_check_detail = NULL, updated_at = ? WHERE id = ?`,
       [...params(i), nowIso(), id],
     );
@@ -81,7 +83,7 @@ export class IntegrationsRepo {
   /** Switched on, not a push or compare-only one, and not run within its interval. Oldest first. */
   due(limit: number) {
     return this.db.all<IntegrationRow>(
-      `SELECT * FROM integrations WHERE enabled = 1 AND kind <> 'push' AND purpose = 'import'
+      `SELECT * FROM integrations WHERE enabled = 1 AND roster = 0 AND kind <> 'push' AND purpose = 'import'
          AND (sync_json IS NOT NULL OR last_run_at IS NULL OR unixepoch(last_run_at) <= unixepoch('now') - every_hours * 3600)
        ORDER BY last_run_at IS NOT NULL, last_run_at LIMIT ?`,
       [limit],

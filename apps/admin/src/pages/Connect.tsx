@@ -29,7 +29,7 @@ export function Connect({ me }: { me: Me }) {
       <section className="panel" aria-labelledby="out">
         <div className="section-head"><div><h2 id="out">Use the hub somewhere else</h2><p className="muted">Pick where. Give each one its own key, so you can cut one off without touching the rest.</p></div></div>
         <Recipe title="Foundry" gives="Golf Data console, with no code change">
-          <p>Foundry's console already knows how to talk to the hub. Create a key, then set these in Foundry's Vercel project and redeploy.</p>
+          <p>Foundry's console already knows how to talk to the hub. Create a key, then add these as Actions secrets in Foundry's GitHub repository. Its next deploy picks them up.</p>
           <Snippet label="Foundry settings">{`WEDGE_COURSE_API_URL=${at}/foundry\nWEDGE_COURSE_API_USER=foundry\nWEDGE_COURSE_API_PASSWORD=YOUR_KEY`}</Snippet>
           <p>The console then shows the hub's counts, countries and imports.</p>
           {key("Create Foundry's key", { name: "Foundry", scope: "read_api", says: golf })}

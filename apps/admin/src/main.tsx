@@ -115,8 +115,8 @@ function App() {
           : section === "integrations" ? <Integrations me={me.data} />
           : section === "connect" ? (id === "new" ? <ConnectNew me={me.data} /> : <Connect me={me.data} />)
           : section === "allow" && id ? <Allow key={id} query={decodeURIComponent(id)} me={me.data} />
-          : section === "requests" ? <Requests />
-          : section === "knowledge" ? (id ? <Note key={id} id={decodeURIComponent(id)} /> : <Knowledge />)
+          : section === "requests" ? <Requests me={me.data} />
+          : section === "knowledge" ? (id ? <Note key={id} me={me.data} id={decodeURIComponent(id)} /> : <Knowledge />)
           : section === "api" ? <Outputs me={me.data} />
           : section === "audit" ? <Audit />
           : <><Title>Page not found</Title><p><a href="#/">Go to the dashboard</a></p></>}

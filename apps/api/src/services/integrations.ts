@@ -9,6 +9,7 @@ import { IntegrationsRepo, type IntegrationRow } from "../repo/integrations.js";
 import { SourcesRepo, type SourceRow } from "../repo/sources.js";
 import { checkUrl, fetchFor } from "./fetcher.js";
 import { assertSourceUsable } from "./guard.js";
+import { queueClubSites, siteSample } from "./sites.js";
 import { matchRequests } from "./requests.js";
 import { runStep } from "./mapped.js";
 
@@ -38,7 +39,10 @@ export interface CheckResult {
 
 export async function testConnection(env: Env, db: SqlDb, i: IntegrationRow): Promise<CheckResult> {
   if (i.kind === "push" || !i.url) throw badRequest("invalid_field", "This one sends to us, so there is nothing to test");
-  const r = await fetchFor(env, db, i, i.url);
+  const sites = i.roster ? await siteSample(db) : null;
+  if (sites && !sites.url) return { ok: false, detail: "None of the venues here has a website yet", found: [] };
+  const r = await fetchFor(env, db, i, sites?.url ?? i.url);
+  if (sites) return { ok: true, detail: `${sites.total.toLocaleString("en-GB")} clubs have a website. ${r.ok ? "Read one as a test" : `One was tried as a test, and it couldn't be read: ${r.detail}`}`, found: [] };
   if (!r.ok) {
     if (r.wait) throw conflict("too_soon", r.detail);
     return { ok: false, detail: r.detail, found: [] };
@@ -109,6 +113,10 @@ export async function collect(env: Env, db: SqlDb, i: IntegrationRow): Promise<R
   if (i.kind === "push" || i.purpose === "compare" || !i.url) throw badRequest("invalid_field", "There is nothing to collect from this one");
   assertIntegrationAllowed(i, await new SourcesRepo(db).get(i.source_id));
   if (i.mapping_json) return runStep(env, db, i, JSON.parse(i.mapping_json) as Mapping);
+  if (i.roster) {
+    const n = await queueClubSites(db, i);
+    return { ok: true, queued: n, detail: n ? `${n} more clubs to look at` : "Enough club websites are waiting already, or every one has been read" };
+  }
   let result: RunResult;
   if (i.kind === "rss") {
     const r = await fetchFor(env, db, i, i.url);

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
-import { useLoad, type EquipmentSummary, type NoteHit, type NoteShelf, type Places } from "../api.js";
-import { countryName, Empty, fmtDate, Loaded, plural, Search, Tag, Title, useSettled } from "../ui.js";
+import { roleAtLeast } from "@hub/schema";
+import { api, useLoad, type ApiError, type Me, type EquipmentSummary, type NoteHit, type NoteShelf, type Places } from "../api.js";
+import { countryName, Dialog, Empty, fmtDate, Loaded, plural, Search, Tag, Title, useSettled } from "../ui.js";
 
 const KIND: Record<string, string> = { doc: "Document", pdf: "PDF", item: "Article" };
 const kind = (k: string) => KIND[k] ?? k[0]!.toUpperCase() + k.slice(1);
@@ -55,7 +56,10 @@ export function Knowledge() {
 /** The server marks matched words with two control characters, so nothing in a note is ever read as HTML. */
 const Passage = ({ text }: { text: string }) => <>{text.replace(/#{1,6} |\*\*/g, "").split("\u0002").map((part, i) => { const [hit, rest] = i ? part.split("\u0003") : [null, part]; return <span key={i}>{hit && <mark>{hit}</mark>}{rest}</span>; })}</>;
 
-export function Note({ id }: { id: string }) {
+export function Note({ id, me }: { id: string; me: Me }) {
+  const [asking, setAsking] = useState(false);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const load = useLoad<NoteHit & { body: string; updated_at: string }>(`/notes/${encodeURIComponent(id)}`);
   return (
     <Loaded load={load}>
@@ -64,6 +68,17 @@ export function Note({ id }: { id: string }) {
           <Title sub={`${kind(n.kind)}${n.date ? `, ${fmtDate(n.date)}` : ""}. From ${n.shelf_name}, last updated ${fmtDate(n.updated_at)}.`}>{n.title}</Title>
           <p><a href="#/knowledge">Back to search</a>{n.url && <> <a href={n.url} target="_blank" rel="noreferrer noopener">Open the original<span className="visually-hidden"> (opens in a new tab)</span></a></>}</p>
           <article className="panel prose">{blocks(n.body)}</article>
+          {roleAtLeast(me.role, "admin") && <p><button onClick={() => { setError(""); setAsking(true); }}>Remove this note</button></p>}
+          {asking && (
+            <Dialog title="Remove this note?" onClose={() => setAsking(false)}>
+              <p>It goes from the hub, and won't come back the next time {n.shelf_name} sends its notes. The original isn't touched.</p>
+              {error && <p className="field-error" role="alert">{error}</p>}
+              <div className="actions"><button onClick={() => setAsking(false)}>Keep it</button><button className="primary" disabled={busy} onClick={async () => {
+                setBusy(true);
+                try { await api(`/notes/${encodeURIComponent(id)}/keep-out`, { body: {} }); location.hash = "#/knowledge"; } catch (e) { setError((e as ApiError).message); setBusy(false); }
+              }}>{busy ? "Removing…" : "Remove it"}</button></div>
+            </Dialog>
+          )}
         </>
       )}
     </Loaded>

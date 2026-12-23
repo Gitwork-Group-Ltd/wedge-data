@@ -96,7 +96,7 @@ export async function dataMap(env: Env) {
   ]);
   const c = counts!;
   const inputs: MapInput[] = integrations.map((i) => ({
-    id: i.id, label: i.name, ...integrationStatus(i, agent.keys > 0),
+    id: i.id, label: i.name, ...integrationStatus(i, agent.keys > 0 || !!env.AI),
     to: i.source_kind === "osm" ? "osm" : i.purpose === "compare" ? "hub" : noteShelf(i.mapping_json) ? "notes" : i.kind === "push" || i.mapping_json ? "review" : "agent",
     tag: i.kind === "push" ? "SENDS" : i.purpose === "compare" ? "COMPARE" : (i.kind.toUpperCase() as "API" | "RSS" | "PAGE"),
   }));

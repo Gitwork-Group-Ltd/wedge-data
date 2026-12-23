@@ -30,7 +30,7 @@ export async function look(env: Env, db: SqlDb, i: IntegrationRow): Promise<Shap
 
 /** The next page to read. An address that can't be used ends the run, so it never gets stuck on it. */
 async function read(env: Env, db: SqlDb, i: IntegrationRow, url: string): Promise<Fetched> {
-  try { return await fetchFor(env, db, i, url, url !== i.url); } catch (e) {
+  try { return await fetchFor(env, db, i, url, { nextPage: url !== i.url }); } catch (e) {
     if (e instanceof HttpError) return { ok: false, detail: e.message };
     throw e;
   }

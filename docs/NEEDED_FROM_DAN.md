@@ -11,7 +11,7 @@
 | 20 | **A WeatherKit key** from Wedge's Apple developer account | Wind and weather | None |
 | 15 | **Real sources to start with**: a few club pages or feeds, each with its terms checked in the registry | The agent needs something permitted to read | Fictional pages only |
 | 16 | **API keys for any provider you connect**, set as Worker secrets named `INTEGRATION_...` | The hub never stores keys | Those connections can't be tested |
-| 21 | **Three settings in Foundry's Vercel project**, listed under Connect, then a redeploy | Moves the Golf Data console onto the hub | Its console says "backend offline" |
+| 21 | **Three Actions secrets in Foundry's GitHub repository**, listed under Connect. Its next deploy picks them up | Moves the Golf Data console onto the hub | Its console says "backend offline" |
 | 22 | **A new golfapi.io key**, set as a Worker secret | The current one was shared in a screenshot | The current key still works |
 
 ## Phase 2

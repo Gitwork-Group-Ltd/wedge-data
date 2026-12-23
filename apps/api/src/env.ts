@@ -8,6 +8,10 @@ export interface Env {
   /** Wedge's own notes. Never part of the Data API. */
   BRAIN_DB?: D1Database;
   FILES?: R2Bucket;
+  /** Cloudflare Workers AI. Without it, reading and sorting wait for an outside agent or a person. */
+  AI?: Ai;
+  /** Most neurons to use a day. Default 9000, under the free 10,000. */
+  AI_DAILY_NEURONS?: string;
   ENVIRONMENT: string;
   ACCESS_TEAM_DOMAIN: string;
   ACCESS_AUD: string;
