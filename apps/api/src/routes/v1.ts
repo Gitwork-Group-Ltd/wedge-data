@@ -12,6 +12,7 @@ import { normaliseName } from "../lib/normalise.js";
 import { openapi } from "../openapi.js";
 import { ask } from "../services/ask.js";
 import { conditionsAt } from "../services/conditions.js";
+import { KINDS } from "../services/organise.js";
 import { csv, matchVenues, parsePoint, parseWanted, venuesNear } from "../services/lookup.js";
 
 export const v1 = new Hono<AppBindings>();
@@ -140,19 +141,22 @@ v1.get("/venues", async (c) => {
   const country = (c.req.query("country") ?? "").toUpperCase();
   const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 50) || 50, 1), 200);
   const near = c.req.query("near");
+  const kind = c.req.query("kind") ?? "";
+  if (kind && !(KINDS as readonly string[]).includes(kind)) throw badRequest("invalid_field", `kind must be one of ${KINDS.join(", ")}`);
   if (near) {
-    if (q || country || c.req.query("cursor")) throw badRequest("invalid_field", "near can't be combined with q, country or cursor");
+    if (q || country || kind || c.req.query("cursor")) throw badRequest("invalid_field", "near can't be combined with q, country, kind or cursor");
     const km = Number(c.req.query("within_km") ?? 25);
     if (!(km > 0 && km <= 200)) throw badRequest("invalid_field", "within_km must be more than 0 and at most 200");
     return send(c, { data: await venuesNear(db, parsePoint(near), km, limit, fixtureFilter(c.env, "v")), next_cursor: null });
   }
   const rows = await db.all<{ id: string }>(
-    `SELECT v.id, v.name, v.country_code, v.region, v.locality, v.latitude, v.longitude, p.version, p.published_at,
+    `SELECT v.id, v.name, v.country_code, v.region, v.locality, v.latitude, v.longitude, s.kind, s.part_of, p.version, p.published_at,
        (SELECT COUNT(*) FROM courses c WHERE c.venue_id = v.id AND c.status = 'published' ${fixtureFilter(c.env, "c")}) AS course_count
      FROM venues v JOIN published_heads h ON h.root_type = 'venue' AND h.root_id = v.id JOIN publications p ON p.id = h.publication_id
-     WHERE v.status = 'published' ${fixtureFilter(c.env, "v")} AND v.id > ? AND (? = '' OR v.country_code = ?) AND (? = '' OR v.normalised_name LIKE ?)
+       LEFT JOIN venue_sorts s ON s.venue_id = v.id AND s.accepted_at IS NOT NULL
+     WHERE v.status = 'published' ${fixtureFilter(c.env, "v")} AND v.id > ? AND (? = '' OR v.country_code = ?) AND (? = '' OR v.normalised_name LIKE ?) AND (? = '' OR s.kind = ?)
      ORDER BY v.id LIMIT ?`,
-    [c.req.query("cursor") ?? "", country, country, q, `%${q}%`, limit + 1],
+    [c.req.query("cursor") ?? "", country, country, q, `%${q}%`, kind, kind, limit + 1],
   );
   const page = rows.slice(0, limit);
   return send(c, { data: page, next_cursor: rows.length > limit ? page[page.length - 1]!.id : null });

@@ -1,0 +1,67 @@
+/** The AI's standing job, with a scripted model. Every place here is made up. */
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { D1Adapter } from "../src/lib/db.js";
+import { organise, sortVenues } from "../src/services/organise.js";
+import { harness, post, REVIEWER, VIEWER, type Harness } from "./helpers.js";
+
+describe("the AI keeps things sorted", () => {
+  let h: Harness, db: D1Adapter, prompts: string[], script: unknown[];
+  const AI = { run: async (_m: string, o: { messages: { content: string }[] }) => { prompts.push(o.messages[0]!.content); const said = script.shift(); return { choices: [{ message: { content: typeof said === "string" ? said : JSON.stringify(said ?? {}) } }], usage: { prompt_tokens: 100, completion_tokens: 20 } }; } } as unknown as Ai;
+  const place = (id: string, name: string, lat: number) => h.db.run("INSERT INTO venues (id, status, name, normalised_name, country_code, latitude, longitude, is_fixture, created_at, updated_at) VALUES (?1, 'published', ?2, lower(?2), 'GB', ?3, -1, 1, '2026-01-01', '2026-01-01')", [id, name, lat]);
+  const rows = () => h.db.all<{ venue_id: string; kind: string; part_of: string | null }>("SELECT venue_id, kind, part_of FROM venue_sorts ORDER BY venue_id", []);
+  beforeAll(async () => {
+    h = await harness({ AI }); db = new D1Adapter(h.env.CORE_DB);
+    await place("v1", "Fictional Heath Golf Club", 51); await place("v2", "Fictional Heath Pro Shop", 51.001); await place("v3", "Imaginary Swings Simulator Lounge", 52); await place("v4", "Madeup Fairways", 53);
+    await h.db.run("INSERT INTO publications (id, root_type, root_id, version, snapshot_json, snapshot_hash, published_by, published_at, is_fixture) SELECT 'p' || id, 'venue', id, 1, '{}', id, 'x', '2026-01-01', 1 FROM venues", []);
+    await h.db.run("INSERT INTO published_heads (root_type, root_id, publication_id, updated_at) SELECT 'venue', id, 'p' || id, '2026-01-01' FROM venues", []);
+  });
+  beforeEach(() => { prompts = []; script = []; });
+  afterAll(() => h.stop());
+
+  it("says what each place is and what belongs to what, and never makes two places part of each other", async () => {
+    script = [{ venues: [{ n: 1, kind: "course", part_of: "a" }, { n: 2, kind: "shop_or_lessons", part_of: "a" }, { n: 3, kind: "indoor", part_of: "b" }, { n: 4, kind: "castle" }, { n: 99, kind: "course" }] }];
+    expect(await sortVenues(h.env, db)).toBe(4);
+    expect(prompts[0]).toContain('2. "Fictional Heath Pro Shop", GB. Nearby: a) "Fictional Heath Golf Club"');
+    expect(await rows()).toEqual([{ venue_id: "v1", kind: "course", part_of: null }, { venue_id: "v2", kind: "shop_or_lessons", part_of: "v1" }, { venue_id: "v3", kind: "indoor", part_of: null }]);
+    expect(await sortVenues(h.env, db)).toBe(0); expect(prompts).toHaveLength(1);
+  });
+
+  it("only suggests: the API says nothing until a person accepts", async () => {
+    const kinds = async (q = "") => (await h.json(`/v1/venues${q}`, { token: h.tokens.read_api })).body.data.map((v: { id: string; kind: string | null; part_of: string | null }) => [v.id, v.kind, v.part_of]);
+    expect(await kinds()).toEqual([["v1", null, null], ["v2", null, null], ["v3", null, null], ["v4", null, null]]);
+    expect((await h.json("/admin/api/organised/shop_or_lessons/accept", { ...post({}), as: VIEWER })).status).toBe(403);
+    expect((await h.json("/admin/api/organised/shop_or_lessons/accept", { ...post({}), as: REVIEWER })).body).toEqual({ accepted: 1 });
+    await h.json("/admin/api/venues/v4/kind", { ...post({ kind: "range" }), as: REVIEWER });
+    expect(await kinds()).toEqual([["v1", null, null], ["v2", "shop_or_lessons", "v1"], ["v3", null, null], ["v4", "range", null]]);
+    expect(await kinds("?kind=range")).toEqual([["v4", "range", null]]);
+    expect((await h.json("/v1/venues?kind=castle", { token: h.tokens.read_api })).status).toBe(400);
+    expect((await h.json("/admin/api/organised/shop_or_lessons", { as: VIEWER })).body.venues).toMatchObject([{ id: "v2", part_of_name: "Fictional Heath Golf Club" }]);
+  });
+
+  it("tries a bad batch twice, then moves on", async () => {
+    await place("v5", "Nowhere Links", 54);
+    script = ["not json", "still not json"];
+    await expect(sortVenues(h.env, db)).rejects.toThrow(); await expect(sortVenues(h.env, db)).rejects.toThrow();
+    expect(await sortVenues(h.env, db)).toBe(0);
+  });
+
+  it("sums up each note once, and drops a summary with a made-up figure", async () => {
+    await h.env.BRAIN_DB!.batch([
+      h.env.BRAIN_DB!.prepare("INSERT INTO shelves VALUES ('s', 'Shelf', '', '2026-01-01')"),
+      h.env.BRAIN_DB!.prepare("INSERT INTO notes (id, shelf, kind, title, date, body, hash, updated_at) VALUES ('s:1', 's', 'meeting', 'Fictional catch up', '2026-02-02', 'We chose 14 clubs.', 'a', '2026-02-02'), ('s:2', 's', 'wiki', 'Imaginary page', '2026-01-01', 'Costs nothing.', 'b', '2026-01-01')"),
+    ]);
+    script = [{ summary: "They chose 14 clubs.", topics: ["planning", "gossip"] }, { summary: "It costs 500 pounds.", topics: ["costs and contracts"] }];
+    await organise(h.env, db); await organise(h.env, db); await organise(h.env, db);
+    expect(prompts).toHaveLength(2);
+    expect((await h.json("/admin/api/notes/s:1", { as: VIEWER })).body).toMatchObject({ summary: "They chose 14 clubs.", topics: '["planning"]' });
+    expect((await h.json("/admin/api/notes/s:2", { as: VIEWER })).body.summary).toBeNull();
+    expect((await h.json("/admin/api/notes?topic=planning", { as: VIEWER })).body.hits).toMatchObject([{ id: "s:1" }]);
+    expect((await h.json("/admin/api/organised", { as: VIEWER })).body).toMatchObject({ connected: true, venues: { total: 5, sorted: 4 }, notes: { n: 2, done: 2 }, topics: [{ topic: "costs and contracts", n: 1 }, { topic: "planning", n: 1 }] });
+  });
+
+  it("leaves a third of the day's allowance for everything else", async () => {
+    await place("v6", "Late Arrival Golf Club", 55);
+    await organise({ ...h.env, AI_DAILY_NEURONS: "3" }, db);
+    expect(prompts).toEqual([]);
+  });
+});

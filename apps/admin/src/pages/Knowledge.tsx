@@ -44,11 +44,23 @@ export function Knowledge() {
             </section>
             <section className="panel" aria-labelledby="recent">
               <h2 id="recent">Most recent</h2>
-              <ul className="rows">{recent.map((n) => <li key={n.id}><a href={link(n.id)}><span className="row-title">{n.title}</span><span className="row-meta">{fmtDate(n.date)}, {n.shelf_name}</span><Tag>{kind(n.kind)}</Tag></a></li>)}</ul>
+              <ul className="rows">{recent.map((n) => <li key={n.id}><a href={link(n.id)}><span className="row-title">{n.title}</span><span className="row-meta">{n.summary && <>{n.summary}<br /></>}{fmtDate(n.date)}, {n.shelf_name}</span><Tag>{kind(n.kind)}</Tag></a></li>)}</ul>
             </section>
           </>
         )}
       </Loaded>}
+    </>
+  );
+}
+
+/** Notes the AI filed under one topic. */
+export function Topic({ topic }: { topic: string }) {
+  const load = useLoad<{ hits: NoteHit[] }>(`/notes?topic=${encodeURIComponent(topic)}`);
+  return (
+    <>
+      <Title sub="Filed here by the AI, newest first.">{topic[0]!.toUpperCase() + topic.slice(1)}</Title>
+      <p><a href="#/organised">Back to AI sorting</a></p>
+      <Loaded load={load}>{({ hits }) => <section className="panel" aria-label="Notes">{!hits.length ? <Empty title="No notes on this" /> : <ul className="rows">{hits.map((n) => <li key={n.id}><a href={link(n.id)}><span className="row-title">{n.title}</span><span className="row-meta">{n.summary && <>{n.summary}<br /></>}{n.date ? `${fmtDate(n.date)}, ` : ""}{n.shelf_name}</span><Tag>{kind(n.kind)}</Tag></a></li>)}</ul>}</section>}</Loaded>
     </>
   );
 }
@@ -67,6 +79,7 @@ export function Note({ id, me }: { id: string; me: Me }) {
         <>
           <Title sub={`${kind(n.kind)}${n.date ? `, ${fmtDate(n.date)}` : ""}. From ${n.shelf_name}, last updated ${fmtDate(n.updated_at)}.`}>{n.title}</Title>
           <p><a href="#/knowledge">Back to search</a>{n.url && <> <a href={n.url} target="_blank" rel="noreferrer noopener">Open the original<span className="visually-hidden"> (opens in a new tab)</span></a></>}</p>
+          {n.summary && <section className="panel" aria-labelledby="gist"><h2 id="gist">In short</h2><p>{n.summary}</p><p className="muted">Written by the AI from the note below.</p></section>}
           <article className="panel prose">{blocks(n.body)}</article>
           {roleAtLeast(me.role, "admin") && <p><button onClick={() => { setError(""); setAsking(true); }}>Remove this note</button></p>}
           {asking && (

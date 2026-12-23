@@ -14,7 +14,7 @@ import { RecordsRepo } from "../repo/records.js";
 import { SourcesRepo, type NewSource } from "../repo/sources.js";
 import { TokensRepo } from "../repo/tokens.js";
 import { UsersRepo } from "../repo/users.js";
-import { brainDb, keepOut, readNote, recentNotes, searchNotes, shelves } from "../services/brain.js";
+import { brainDb, keepOut, readNote, notesOn, recentNotes, searchNotes, shelves } from "../services/brain.js";
 import { getHook, latest, shown, signingKey, testHook, type HookRow } from "../services/hooks.js";
 import { look } from "../services/mapped.js";
 import { checkUrl, secretFor } from "../services/fetcher.js";
@@ -29,6 +29,7 @@ import { acceptSuggestions, decideRequest, listRequests } from "../services/requ
 import { answer, ASKED, checkRequest } from "../services/signin.js";
 import { originOf } from "./signin.js";
 import { agentState, dataMap, integrationStatus } from "../services/layers.js";
+import { acceptKind, progress, setKind, sorted } from "../services/organise.js";
 import { ask } from "../services/ask.js";
 import { conditionsAt } from "../services/conditions.js";
 import { decideClaim, headSnapshot, proposalDetail, rejectProposal, submitProposal, type ClaimInput } from "../services/proposals.js";
@@ -371,6 +372,8 @@ admin.get("/notes", requireUser("viewer"), async (c) => {
   const db = brainDb(c.env);
   const q = (c.req.query("q") ?? "").slice(0, 300).trim();
   if (q) return c.json(await searchNotes(db, { q, shelf: c.req.query("shelf"), kind: c.req.query("kind"), limit: 30 }));
+  const topic = (c.req.query("topic") ?? "").slice(0, 60);
+  if (topic) return c.json({ hits: await notesOn(db, topic), loose: false });
   const [all, recent] = await Promise.all([shelves(db), recentNotes(db)]);
   return c.json({ shelves: all, recent });
 });
@@ -386,6 +389,15 @@ admin.post("/notes/:id/keep-out", requireUser("admin"), async (c) => {
 admin.post("/ask", requireUser("viewer"), async (c) => {
   const b = await jsonBody(c, 20_000);
   return c.json(await ask(c.env, str(b, "question", { required: true, max: 500 })!, { before: b.before, notes: true }));
+});
+
+/** The AI layer: what it has sorted, and a person's yes or no. */
+admin.get("/organised", requireUser("viewer"), async (c) => c.json(await progress(c.env, new D1Adapter(c.env.CORE_DB))));
+admin.get("/organised/:kind", requireUser("viewer"), async (c) => c.json({ venues: await sorted(new D1Adapter(c.env.CORE_DB), c.req.param("kind")) }));
+admin.post("/organised/:kind/accept", requireUser("reviewer"), async (c) => c.json(await acceptKind(new D1Adapter(c.env.CORE_DB), actorId(c.var.actor), c.req.param("kind"))));
+admin.post("/venues/:id/kind", requireUser("reviewer"), async (c) => {
+  await setKind(new D1Adapter(c.env.CORE_DB), actorId(c.var.actor), c.req.param("id"), str(await jsonBody(c), "kind", { required: true, max: 40 })!);
+  return c.json({ ok: true });
 });
 
 /** What the agent has read, is reading and has waiting. */

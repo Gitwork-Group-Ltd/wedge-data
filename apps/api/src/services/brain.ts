@@ -68,8 +68,8 @@ export function toQuery(q: string, any = false): string {
 export async function searchNotes(db: SqlDb, o: { q: string; shelf?: string; kind?: string; limit?: number }): Promise<{ hits: Hit[]; loose: boolean }> {
   const limit = Math.min(Math.max(Math.trunc(o.limit ?? 20) || 20, 1), 50);
   const run = (match: string) => db.all<Hit>(
-    `SELECT n.id, n.shelf, s.name AS shelf_name, n.kind, n.title, n.url, n.date, snippet(notes_fts, 1, char(2), char(3), ' … ', 40) AS passage
-     FROM notes_fts JOIN notes n ON n.n = notes_fts.rowid JOIN shelves s ON s.id = n.shelf
+    `SELECT n.id, n.shelf, s.name AS shelf_name, n.kind, n.title, n.url, n.date, snippet(notes_fts, 1, char(2), char(3), ' … ', 40) AS passage, a.summary
+     FROM notes_fts JOIN notes n ON n.n = notes_fts.rowid JOIN shelves s ON s.id = n.shelf LEFT JOIN note_ai a ON a.note_id = n.id AND a.hash = n.hash
      WHERE notes_fts MATCH ? AND (? = '' OR n.shelf = ?) AND (? = '' OR n.kind = ?) ORDER BY bm25(notes_fts, 6.0, 1.0), n.date DESC LIMIT ?`,
     [match, o.shelf ?? "", o.shelf ?? "", o.kind ?? "", o.kind ?? "", limit],
   );
@@ -80,7 +80,7 @@ export async function searchNotes(db: SqlDb, o: { q: string; shelf?: string; kin
 }
 
 export async function readNote(db: SqlDb, id: string) {
-  const n = await db.first("SELECT n.id, n.shelf, s.name AS shelf_name, n.kind, n.title, n.url, n.date, n.body, n.updated_at FROM notes n JOIN shelves s ON s.id = n.shelf WHERE n.id = ?", [id]);
+  const n = await db.first("SELECT n.id, n.shelf, s.name AS shelf_name, n.kind, n.title, n.url, n.date, n.body, n.updated_at, a.summary, a.topics FROM notes n JOIN shelves s ON s.id = n.shelf LEFT JOIN note_ai a ON a.note_id = n.id AND a.hash = n.hash WHERE n.id = ?", [id]);
   if (!n) throw notFound("Note not found");
   return n;
 }
@@ -96,4 +96,6 @@ export async function shelves(db: SqlDb) {
     "SELECT s.id, s.name, s.about, s.synced_at, COUNT(n.n) AS notes, MAX(n.date) AS newest, COALESCE(group_concat(DISTINCT n.kind), '') AS kinds FROM shelves s LEFT JOIN notes n ON n.shelf = s.id GROUP BY s.id ORDER BY notes DESC",
   );
 }
-export const recentNotes = (db: SqlDb) => db.all("SELECT n.id, n.shelf, s.name AS shelf_name, n.kind, n.title, n.url, n.date FROM notes n JOIN shelves s ON s.id = n.shelf WHERE n.date IS NOT NULL ORDER BY n.date DESC, n.title LIMIT 15");
+/** Notes on one topic, newest first. */
+export const notesOn = (db: SqlDb, topic: string) => db.all("SELECT n.id, n.shelf, s.name AS shelf_name, n.kind, n.title, n.url, n.date, a.summary FROM note_ai a JOIN notes n ON n.id = a.note_id JOIN shelves s ON s.id = n.shelf WHERE EXISTS (SELECT 1 FROM json_each(a.topics) t WHERE t.value = ?) ORDER BY n.date DESC, n.title LIMIT 100", [topic]);
+export const recentNotes = (db: SqlDb) => db.all("SELECT n.id, n.shelf, s.name AS shelf_name, n.kind, n.title, n.url, n.date, a.summary FROM notes n JOIN shelves s ON s.id = n.shelf LEFT JOIN note_ai a ON a.note_id = n.id AND a.hash = n.hash WHERE n.date IS NOT NULL ORDER BY n.date DESC, n.title LIMIT 15");

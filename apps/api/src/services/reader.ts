@@ -10,6 +10,7 @@ import { HttpError } from "../lib/errors.js";
 import { followLink, nextItem, skipItem, submitFindings } from "./agent.js";
 import { aiReady, askAi } from "./ai.js";
 import { matchRequests, sortRequests } from "./requests.js";
+import { organise } from "./organise.js";
 import { queueClubSites } from "./sites.js";
 
 const ME = "hub-reader";
@@ -43,5 +44,6 @@ export async function readerTurn(env: Env, db: SqlDb): Promise<void> {
   if (await readOne(env, db)) return;
   if (await queueClubSites(db)) return;
   if (await matchRequests(env, db)) return;
-  await sortRequests(env, db);
+  if (await sortRequests(env, db)) return;
+  await organise(env, db);
 }

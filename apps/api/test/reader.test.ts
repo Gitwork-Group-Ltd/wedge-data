@@ -113,7 +113,8 @@ describe("sorting requests", () => {
     const list = async (f = "") => (await h.json(`/admin/api/requests?found=${f}`, { as: VIEWER })).body;
     expect(await list("ai")).toMatchObject({ total: 1, suggestions: 1, requests: [{ id: "r1", found: "maybe", ai_venue_name: expect.stringContaining("Imaginary Heath") }] });
     await readerTurn(h.env, db);
-    expect(asked).toHaveLength(1);
+    // The request isn't asked about again. With nothing left to sort, the turn goes to the next job.
+    expect(asked.filter((a) => a.startsWith("Golfers typed"))).toHaveLength(1);
     expect((await admin("/requests/accept-suggestions", {}, VIEWER)).status).toBe(403);
     expect((await admin("/requests/accept-suggestions", {}, REVIEWER)).body).toEqual({ accepted: 1 });
     expect((await admin("/requests/r2/decide", { venue_id: null }, REVIEWER)).status).toBe(200);

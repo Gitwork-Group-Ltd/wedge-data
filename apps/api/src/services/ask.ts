@@ -19,7 +19,7 @@ export interface Seen { kind: string; id: string; name: string }
 export interface Answer { answer: string; from: Seen[]; looked_up: string[]; unsupported: string[] }
 
 /** Any record holding a value from a source that doesn't allow AI is taken out whole, before the model sees it. */
-async function notForAi(db: SqlDb, ids: string[]): Promise<{ sources: Set<string>; records: Set<string> }> {
+export async function notForAi(db: SqlDb, ids: string[]): Promise<{ sources: Set<string>; records: Set<string> }> {
   const sources = (await db.all<{ id: string }>("SELECT id FROM sources WHERE can_use_with_ai = 0")).map((r) => r.id);
   if (!sources.length || !ids.length) return { sources: new Set(sources), records: new Set() };
   const rows = await db.all<{ id: string }>(

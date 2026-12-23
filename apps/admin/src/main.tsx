@@ -17,7 +17,8 @@ import { Allow } from "./pages/Allow.js";
 import { Connect } from "./pages/Connect.js";
 import { ConnectNew } from "./pages/ConnectNew.js";
 import { Ask } from "./pages/Ask.js";
-import { Knowledge, Note } from "./pages/Knowledge.js";
+import { Organised } from "./pages/Organised.js";
+import { Knowledge, Note, Topic } from "./pages/Knowledge.js";
 import { Outputs } from "./pages/Outputs.js";
 import { Coverage } from "./pages/Coverage.js";
 import { Audit } from "./pages/Audit.js";
@@ -26,7 +27,7 @@ import "./styles.css";
 const NAV: [string, [path: string, label: string, icon: IconName][]][] = [
   ["Overview", [["", "Dashboard", "dashboard"], ["review", "Review", "check"], ["coverage", "Coverage", "globe"]]],
   ["Golf", [["courses", "Courses", "map"], ["equipment", "Equipment", "bag"], ["requests", "Requests", "golf-hole"]]],
-  ["Brain", [["ask", "Ask", "subscribe"], ["knowledge", "Knowledge", "search"]]],
+  ["Brain", [["ask", "Ask", "search"], ["organised", "AI sorting", "check"], ["knowledge", "Knowledge", "notes"]]],
   ["Data", [["sources", "Sources", "document"], ["connect", "Connect", "groups"], ["integrations", "Integrations", "subscribe"], ["api", "Data API", "globe"]]],
   ["Records", [["audit", "Audit", "notes"]]],
 ];
@@ -119,8 +120,9 @@ function App() {
           : section === "allow" && id ? <Allow key={id} query={decodeURIComponent(id)} me={me.data} />
           : section === "coverage" ? <Coverage />
           : section === "requests" ? <Requests me={me.data} />
+          : section === "organised" ? <Organised me={me.data} />
           : section === "ask" ? <Ask />
-          : section === "knowledge" ? (id ? <Note key={id} me={me.data} id={decodeURIComponent(id)} /> : <Knowledge />)
+          : section === "knowledge" ? (id?.startsWith("topic:") ? <Topic key={id} topic={decodeURIComponent(id.slice(6))} /> : id ? <Note key={id} me={me.data} id={decodeURIComponent(id)} /> : <Knowledge />)
           : section === "api" ? <Outputs me={me.data} />
           : section === "audit" ? <Audit />
           : <><Title>Page not found</Title><p><a href="#/">Go to the dashboard</a></p></>}
