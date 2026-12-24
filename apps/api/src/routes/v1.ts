@@ -15,6 +15,7 @@ import { ask } from "../services/ask.js";
 import { conditionsAt } from "../services/conditions.js";
 import { picturesOf } from "../services/photos.js";
 import { richnessOf } from "../services/richness.js";
+import { SOURCE, tournaments, tournamentsAt } from "../services/tournaments.js";
 import { KINDS } from "../services/organise.js";
 import { csv, matchVenues, parsePoint, parseWanted, venuesNear } from "../services/lookup.js";
 
@@ -235,6 +236,20 @@ v1.post("/match", async (c) => {
 v1.get("/venues/:id/conditions", async (c) => {
   c.header("Cache-Control", "private, max-age=600");
   return c.json(await conditionsAt(c.env, new D1Adapter(c.env.CORE_DB), c.req.param("id"), fixtureFilter(c.env, "v")));
+});
+
+/** Tournaments played at one venue, newest first. */
+v1.get("/venues/:id/tournaments", async (c) => {
+  const db = new D1Adapter(c.env.CORE_DB);
+  await head(c, db, "venue", c.req.param("id"));
+  const v = await db.first<{ id: string; name: string | null; latitude: number | null; longitude: number | null }>("SELECT id, name, latitude, longitude FROM venues WHERE id = ?", [c.req.param("id")]);
+  return send(c, { data: v ? await tournamentsAt(db, v) : [], source: SOURCE });
+});
+
+v1.get("/tournaments", async (c) => {
+  const limit = Math.min(Math.max(Math.trunc(Number(c.req.query("limit") ?? 50)) || 50, 1), 200), offset = Math.min(Math.max(Math.trunc(Number(c.req.query("cursor") ?? 0)) || 0, 0), 100_000);
+  const r = await tournaments(new D1Adapter(c.env.CORE_DB), { q: c.req.query("q"), series: c.req.query("series"), year: c.req.query("year"), country: c.req.query("country"), limit, offset });
+  return send(c, { ...r, next_cursor: offset + r.data.length < r.total ? String(offset + r.data.length) : null });
 });
 
 v1.get("/venues/:id", async (c) => {

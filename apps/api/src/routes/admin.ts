@@ -35,6 +35,7 @@ import { originOf } from "./signin.js";
 import { agentState, dataMap, integrationStatus } from "../services/layers.js";
 import { acceptKind, progress, setKind, sorted } from "../services/organise.js";
 import { autopilot, setAutopilot, venuesADay } from "../services/autopilot.js";
+import { tournaments, tournamentsAt } from "../services/tournaments.js";
 import { hidePhoto, picturesOf } from "../services/photos.js";
 import { richnessOf } from "../services/richness.js";
 import { ask } from "../services/ask.js";
@@ -534,6 +535,8 @@ admin.get("/equipment", requireUser("viewer"), async (c) => {
   return c.json({ ...held, equipment: withNamed(held.equipment, named, q) });
 });
 
+admin.get("/tournaments", requireUser("viewer"), async (c) => c.json(await tournaments(new D1Adapter(c.env.CORE_DB), {})));
+
 // ---------------------------------------------------------------- the guide
 admin.get("/guide", requireUser("viewer"), (c) => c.json({ edition: EDITION, note: GUIDE_NOTE, entries: GUIDE }));
 
@@ -563,10 +566,12 @@ admin.get("/:root{courses|venues|equipment}/:id", requireUser("viewer"), async (
   const [licensed, osm] = rootType === "venue" ? await Promise.all([licensedVenue(c.env, id), osmVenue(c.env, id)]) : [null, []];
   const kept = !head && rootType === "equipment" ? await keptBack(db, rootType, id) : null;
   if (!head && history.length === 0 && !licensed && !kept) throw notFound();
+  const where = rootType === "venue" ? (await db.first<{ name: string | null; latitude: number | null; longitude: number | null }>("SELECT name, latitude, longitude FROM venues WHERE id = ? AND status = 'published'", [id])) ?? (licensed ? { name: licensed.club.name, latitude: licensed.club.latitude, longitude: licensed.club.longitude } : { name: null, latitude: null, longitude: null }) : null;
   const more = rootType === "venue" ? {
     courses: await db.all(`SELECT c.id, c.name, c.holes_count, c.par_total, (SELECT p.version FROM published_heads h JOIN publications p ON p.id = h.publication_id WHERE h.root_type = 'course' AND h.root_id = c.id) AS version FROM courses c WHERE c.venue_id = ? ORDER BY c.normalised_name`, [id]),
     ids: await db.all("SELECT system, value, method FROM external_ids WHERE entity_type = 'venue' AND entity_id = ? AND status = 'linked' ORDER BY system", [id]),
     licensed, osm, richness: (await richnessOf(c.env, [id])).get(id), pictures: await picturesOf(db, id),
+    tournaments: await tournamentsAt(db, { id, ...where! }),
   } : {};
   return c.json({ ...more, kept, current: head, history, audit: await new AuditRepo(db).list({ entityType: rootType, entityId: id, limit: 50 }) });
 });

@@ -23,12 +23,13 @@ import { Outputs } from "./pages/Outputs.js";
 import { Coverage } from "./pages/Coverage.js";
 import { Business } from "./pages/Business.js";
 import { Guide } from "./pages/Guide.js";
+import { Tournaments } from "./pages/Tournaments.js";
 import { Audit } from "./pages/Audit.js";
 import "./styles.css";
 
 const NAV: [string, [path: string, label: string, icon: IconName][]][] = [
   ["Overview", [["", "Dashboard", "dashboard"], ["review", "Review", "check"], ["coverage", "Coverage", "globe"]]],
-  ["Golf", [["courses", "Courses", "map"], ["equipment", "Equipment", "bag"], ["requests", "Requests", "golf-hole"], ["guide", "Guide", "notes"]]],
+  ["Golf", [["courses", "Courses", "map"], ["equipment", "Equipment", "bag"], ["requests", "Requests", "golf-hole"], ["tournaments", "Tournaments", "groups"], ["guide", "Guide", "notes"]]],
   ["Brain", [["ask", "Ask", "search"], ["organised", "AI layer", "check"], ["knowledge", "Knowledge", "notes"]]],
   ["Data", [["sources", "Sources", "document"], ["connect", "Connect", "groups"], ["integrations", "Integrations", "subscribe"], ["api", "Data API", "globe"]]],
   ["Records", [["business", "Business", "dashboard"], ["audit", "Audit", "notes"]]],
@@ -126,6 +127,7 @@ function App() {
           : section === "ask" ? <Ask />
           : section === "knowledge" ? (id?.startsWith("topic:") ? <Topic key={id} topic={decodeURIComponent(id.slice(6))} /> : id ? <Note key={id} me={me.data} id={decodeURIComponent(id)} /> : <Knowledge />)
           : section === "api" ? <Outputs me={me.data} />
+          : section === "tournaments" ? <Tournaments />
           : section === "guide" ? <Guide />
           : section === "business" && me.data.role === "admin" ? <Business />
           : section === "audit" ? <Audit />

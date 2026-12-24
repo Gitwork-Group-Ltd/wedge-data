@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Conditions } from "./Conditions.js";
 import { fv, roleAtLeast, type CourseSnapshot, type VenueSnapshot } from "@hub/schema";
-import { api, useLoad, type ApiError, type Counts, type CourseDetail, type Licensed, type Me, type OsmCourse, type Place, type Picture, type Places, type Richness } from "../api.js";
+import { api, useLoad, type ApiError, type Counts, type CourseDetail, type Licensed, type Me, type OsmCourse, type Place, type Picture, type Places, type Richness, type Tournament } from "../api.js";
 import { Choose, Table, useKept, type Column, type Sort } from "../Table.js";
 import { countryName, Dialog, Empty, ErrorBox, fmtDate, fmtTime, fmtValue, Initials, Loaded, plural, Score, Search, Tag, Title, useSettled, WedgeMark } from "../ui.js";
 import { CourseMap } from "./CourseMap.js";
@@ -126,8 +126,24 @@ const DETAIL = [["address", "Address"], ["locality", "Town or city"], ["region",
 
 const FROM_PROVIDER = { address: "address", locality: "locality", region: "region", postcode: "postcode", country_code: "country_code", phone: "phone", website: "website", latitude: "latitude", longitude: "longitude" } as Record<string, keyof Licensed["club"] | undefined>;
 
+/** What a course has hosted. The latest few, with the rest behind a button. */
+function Hosted({ list }: { list: Tournament[] }) {
+  const [all, setAll] = useState(false);
+  if (!list.length) return null;
+  const first = Math.min(...list.map((t) => t.year));
+  return (
+    <section className="panel">
+      <div className="section-head"><div><h2>Tournaments played here</h2><p className="muted">{plural(list.length, "tournament")} since {first}. From Wikidata, so check anything you'd print.</p></div></div>
+      <ul className="rows">{(all ? list : list.slice(0, 8)).map((t) => (
+        <li key={t.id}><div><span className="row-title">{t.name}</span><span className="row-meta">{t.winners ? `Won by ${t.winners}` : "Winner not listed"}</span></div></li>
+      ))}</ul>
+      {list.length > 8 && <button aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show the latest 8" : `Show all ${list.length}`}</button>}
+    </section>
+  );
+}
+
 export function Venue({ id, me }: { id: string; me: Me }) {
-  const load = useLoad<CourseDetail & { courses: Place["courses"]; ids: { system: string; value: string; method: string }[]; licensed: Licensed | null; osm: OsmCourse[]; richness: Richness; pictures: Picture[] }>(`/venues/${id}`);
+  const load = useLoad<CourseDetail & { courses: Place["courses"]; ids: { system: string; value: string; method: string }[]; licensed: Licensed | null; osm: OsmCourse[]; richness: Richness; pictures: Picture[]; tournaments: Tournament[] }>(`/venues/${id}`);
   return (
     <Loaded load={load}>
       {(d) => {
@@ -166,6 +182,7 @@ export function Venue({ id, me }: { id: string; me: Me }) {
                 </ul>
               )}
             </section>
+            <Hosted list={d.tournaments} />
             <Conditions id={id} />
             {maps.map((o) => <section className="panel" key={o.id}><div className="section-head"><h2>{o.name ?? "Course map"}</h2></div><CourseMap course={o} /></section>)}
             <section className="panel">

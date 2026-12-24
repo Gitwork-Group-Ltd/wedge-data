@@ -161,3 +161,5 @@ export interface NoteHit { id: string; shelf: string; shelf_name: string; kind: 
 export interface Tally { same: number; of: number }
 /** One of our scorecards held against the provider's card for the same club. */
 export interface SecondOpinion { verdict: "agrees" | "differs" | "none"; course: string | null; pars: Tally; stroke_indexes: Tally; lengths: Tally; differences: string[]; ready: boolean; golfers: number }
+
+export interface Tournament { id: string; name: string; series: string | null; year: number; starts_on: string | null; ends_on: string | null; winners: string | null; place: string; country_code: string | null }
