@@ -29,7 +29,8 @@ export async function coverage(env: Env): Promise<Coverage> {
   // Blocking the provider has to take effect at once, so the kept answer is only for the state it was worked out in.
   const key = `coverage2:${provider ? "with" : "without"}`;
   const kept = await db.first<{ json: string; at: string }>("SELECT json, at FROM kept_answers WHERE k = ?", [key]);
-  if (kept && Date.now() - Date.parse(kept.at) < FRESH_MS) return JSON.parse(kept.json) as Coverage;
+  // Yesterday's answer never does for today, however recent: today's line in the history still has to be written.
+  if (kept && Date.now() - Date.parse(kept.at) < FRESH_MS && kept.at.slice(0, 10) === nowIso().slice(0, 10)) return JSON.parse(kept.json) as Coverage;
 
   // Only a map with at least nine greens on it could stand in for the provider's.
   const maps = provider && (await allowed(env, "osm")) ? (await new D1Adapter(env.OSM_DB).all<{ w: string }>("SELECT DISTINCT wedge_id AS w FROM osm_courses WHERE greens >= 9 AND wedge_id IS NOT NULL")).map((r) => r.w) : [];

@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { noteCoverage } from "../src/services/coverage.js";
 import { D1Adapter } from "../src/lib/db.js";
 import { ADMIN, fixtureSource, harness, post, put, VIEWER, type Harness } from "./helpers.js";
 
@@ -55,6 +56,15 @@ describe("our data taking over from the provider's", () => {
     expect(venue.current.snapshot.fields.name.value).toBe("Imaginary Links");
     expect(venue.osm[0].id).toBe("way/1");
     expect(Object.fromEntries((await lic.all<{ k: string; n: number }>("SELECT k, n FROM lic_totals")).map((t) => [t.k, t.n]))).toMatchObject({ clubs: 3, linked: 1, "country:GB": 2 });
+  });
+
+  it("writes today's line just after midnight, even with a fresh answer from yesterday, then lets the other jobs run", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime("2027-03-01T23:59:00Z"); expect(await noteCoverage(h.env)).toBe(true); expect(await noteCoverage(h.env)).toBe(false);
+      vi.setSystemTime("2027-03-02T00:03:00Z"); expect(await noteCoverage(h.env)).toBe(true); expect(await noteCoverage(h.env)).toBe(false);
+      expect(await h.db.first("SELECT 1 AS x FROM kept_answers WHERE k = 'coverage-day:2027-03-02'", [])).toEqual({ x: 1 });
+    } finally { vi.useRealTimers(); await h.db.run("DELETE FROM kept_answers WHERE k LIKE 'cover%' OR k LIKE 'standing%'", []); }
   });
 
   it("counts by country, and forgets the provider the moment it's blocked", async () => {
