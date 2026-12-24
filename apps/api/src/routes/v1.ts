@@ -10,6 +10,7 @@ import { badRequest, errorResponse, forbidden, notFound } from "../lib/errors.js
 import { sha256Hex, stableStringify } from "../lib/ids.js";
 import { normaliseName } from "../lib/normalise.js";
 import { openapi } from "../openapi.js";
+import { EDITION, findGuide, GUIDE, GUIDE_NOTE } from "../content/guide.js";
 import { ask } from "../services/ask.js";
 import { conditionsAt } from "../services/conditions.js";
 import { picturesOf } from "../services/photos.js";
@@ -282,6 +283,18 @@ v1.get("/equipment/:id", async (c) => {
     variants: s.variants.map((v) => ({ id: v.id, key: v.key, values: plain(v.fields), provenance: provenance(v.fields) })),
     attribution: await attributions(db, s),
   });
+});
+
+/** Rules, formats and golf words in plain English. Wedge's own writing, so it can be shown anywhere. */
+v1.get("/guide", (c) => {
+  const kind = c.req.query("kind") ?? "";
+  if (kind && !["rule", "format", "word"].includes(kind)) throw badRequest("invalid_field", "kind must be rule, format or word");
+  return send(c, { edition: EDITION, note: GUIDE_NOTE, data: findGuide((c.req.query("q") ?? "").slice(0, 200), kind) });
+});
+v1.get("/guide/:id", (c) => {
+  const entry = GUIDE.find((g) => g.id === c.req.param("id"));
+  if (!entry) throw notFound("No guide entry with that id");
+  return send(c, { edition: EDITION, note: GUIDE_NOTE, ...entry });
 });
 
 /** Handicap strokes, net score and Stableford for one round. Nothing is stored. */

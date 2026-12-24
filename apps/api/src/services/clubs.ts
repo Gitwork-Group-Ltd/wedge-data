@@ -1,12 +1,27 @@
 /** Every model and every club in it, for the Equipment page. What's live comes from its published version, the rest from what's waiting. */
 import type { SqlDb } from "../lib/db.js";
+import type { Named } from "./business.js";
 import { normaliseName } from "../lib/normalise.js";
 import { PUBLISHABLE } from "./triage.js";
 
 type Values = Record<string, string | number | null>;
 export interface Club { model_id: string; key: string; values: Values }
-export interface Model { id: string; brand: string | null; name: string | null; category: string | null; model_year: number | null; status: string; natural_key: string; family: string | null; version: number | null; published_at: string | null; variants: number; waiting: 0 | 1 }
+export interface Model { id: string; brand: string | null; name: string | null; category: string | null; model_year: number | null; status: string; natural_key: string; family: string | null; version: number | null; published_at: string | null; variants: number; waiting: 0 | 1; /** Only a name on Wedge's own list so far. */ named?: true }
 const MOST = 1000;
+
+/** Adds the clubs on Wedge's own list. Where we already hold the model, the list only fills in its year. */
+export function withNamed(held: Model[], named: Named[], q: string): Model[] {
+  const key = (brand: string | null, name: string | null) => normaliseName(`${brand ?? ""} ${name ?? ""}`);
+  const have = new Map(held.map((m) => [key(m.brand, m.name), m]));
+  const words = normaliseName(q).split(" ").filter(Boolean);
+  const extra: Model[] = [];
+  for (const n of named) {
+    const k = key(n.brand, n.name), m = have.get(k);
+    if (m) { m.model_year ??= n.year; continue; }
+    if (words.every((w) => k.includes(w))) extra.push({ id: `named:${n.id}`, brand: n.brand, name: n.name, category: n.category, model_year: n.year, status: "named", natural_key: n.id, family: null, version: null, published_at: null, variants: 0, waiting: 0, named: true });
+  }
+  return [...held, ...extra];
+}
 
 export async function listClubs(db: SqlDb, q: string): Promise<{ equipment: Model[]; clubs: Club[] }> {
   const words = normaliseName(q).split(" ").filter(Boolean).slice(0, 8);

@@ -14,6 +14,8 @@ import { RecordsRepo } from "../repo/records.js";
 import { SourcesRepo, type NewSource } from "../repo/sources.js";
 import { TokensRepo } from "../repo/tokens.js";
 import { UsersRepo } from "../repo/users.js";
+import { addCost, business, namedModels, removeCost, setFigures } from "../services/business.js";
+import { EDITION, GUIDE, GUIDE_NOTE } from "../content/guide.js";
 import { brainDb, keepOut, readNote, notesOn, recentNotes, searchNotes, shelves } from "../services/brain.js";
 import { getHook, latest, shown, signingKey, testHook, type HookRow } from "../services/hooks.js";
 import { look } from "../services/mapped.js";
@@ -21,7 +23,7 @@ import { checkUrl, secretFor } from "../services/fetcher.js";
 import { assertIntegrationAllowed, collect, testConnection } from "../services/integrations.js";
 import { assertSourceUsable } from "../services/guard.js";
 import { checkProposal } from "../services/check.js";
-import { listClubs } from "../services/clubs.js";
+import { listClubs, withNamed } from "../services/clubs.js";
 import { acceptAdvice, keptBack, PUBLISHABLE, waiting } from "../services/triage.js";
 import { coverage } from "../services/coverage.js";
 import { linkProvider } from "../services/link.js";
@@ -526,7 +528,26 @@ admin.post("/requests/:id/decide", requireUser("reviewer"), async (c) => {
   return c.json({ ok: true });
 });
 
-admin.get("/equipment", requireUser("viewer"), async (c) => c.json(await listClubs(new D1Adapter(c.env.CORE_DB), c.req.query("q") ?? "")));
+admin.get("/equipment", requireUser("viewer"), async (c) => {
+  const q = c.req.query("q") ?? "";
+  const [held, named] = await Promise.all([listClubs(new D1Adapter(c.env.CORE_DB), q), c.env.BRAIN_DB ? namedModels(brainDb(c.env)) : []]);
+  return c.json({ ...held, equipment: withNamed(held.equipment, named, q) });
+});
+
+// ---------------------------------------------------------------- the guide
+admin.get("/guide", requireUser("viewer"), (c) => c.json({ edition: EDITION, note: GUIDE_NOTE, entries: GUIDE }));
+
+// ---------------------------------------------------------------- Wedge's own money and usage, admins only
+admin.get("/business", requireUser("admin"), async (c) => { c.header("cache-control", "no-store"); return c.json(await business(c.env)); });
+admin.post("/business/costs", requireUser("admin"), async (c) => {
+  const b = await jsonBody(c, 5_000);
+  return c.json(await addCost(c.env, actorId(c.var.actor), { date: str(b, "date", { required: true, max: 10 })!, what: str(b, "what", { required: true, max: 200 })!, category: str(b, "category", { required: true, max: 20 })!, net: b.net, vat: b.vat }), 201);
+});
+admin.delete("/business/costs/:id", requireUser("admin"), async (c) => { await removeCost(c.env, actorId(c.var.actor), c.req.param("id")); return c.body(null, 204); });
+admin.put("/business/figures/:period", requireUser("admin"), async (c) => {
+  const b = await jsonBody(c, 30_000);
+  return c.json(await setFigures(c.env, actorId(c.var.actor), { period: c.req.param("period"), so_far: b.so_far === true, source: str(b, "source", { required: true, max: 80 })!, figures: b.figures }));
+});
 
 const ROOTS: Record<string, RootType> = { courses: "course", venues: "venue", equipment: "equipment" };
 

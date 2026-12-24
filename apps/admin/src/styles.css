@@ -538,3 +538,7 @@ mark { background: var(--colour-fairway-light); color: var(--colour-deep-rough);
 .course-map .seg button { min-inline-size: var(--tap); }
 .ratings { margin-block-start: var(--space-4); }
 @media (forced-colors: active) { .course-map svg { forced-color-adjust: none; } }
+
+/* Guide */
+.guide-group + .guide-group { margin-block-start: var(--space-8); }
+.guide-group > h2 { margin-block-end: var(--space-4); }

@@ -1,13 +1,14 @@
 import { useFresh, useLoad, type AuditEntry, type DataMapData, type ReviewData, type Source } from "../api.js";
 import { Empty, fmtDate, fmtTime, Loaded, StatCard, Title } from "../ui.js";
 import { Standing, type StandingData } from "./Standing.js";
+import { BusinessLine } from "./Business.js";
 import { actionLabel } from "./Audit.js";
 
 interface Row { n: number; state?: string; status?: string; review_status?: string }
 interface Data { waiting: number; proposals: Row[]; sources: Row[]; courses: Row[]; requests: Row[] }
 const count = (rows: Row[], key: string) => rows.find((r) => (r.state ?? r.status ?? r.review_status) === key)?.n ?? 0;
 
-export function Overview() {
+export function Overview({ admin }: { admin: boolean }) {
   const load = useLoad<Data>("/overview");
   const standing = useLoad<StandingData>("/coverage");
   const map = useLoad<DataMapData>("/map");
@@ -37,6 +38,7 @@ export function Overview() {
       </Loaded>
 
       <Loaded load={standing}>{(d) => <Standing d={d} link />}</Loaded>
+      {admin && <BusinessLine />}
 
       <div className="split">
         <section className="panel" aria-labelledby="queue">

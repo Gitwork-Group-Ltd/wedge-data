@@ -14,21 +14,22 @@ const least = (all: (number | null)[]) => { const n = all.filter((x): x is numbe
 /** The club as people say it: "7 iron", "PW", "2 hybrid". With only a loft to go on, it's the kind of club. */
 const clubName = (c: ClubRow, category: string | null) => { const said = String(c.values.club ?? "").replace(/^#/, ""); return /^\d$/.test(said) && category === "irons" ? `${said} iron` : said || (category && CATEGORY[category]) || c.key; };
 
-interface Filters { q: string; brand: string; type: string; family: string; club: string; hand: string }
-const NONE: Filters = { q: "", brand: "", type: "", family: "", club: "", hand: "" };
+interface Filters { q: string; brand: string; type: string; family: string; club: string; hand: string; year: string; specs: string }
+const NONE: Filters = { q: "", brand: "", type: "", family: "", club: "", hand: "", year: "", specs: "" };
 type Model = EquipmentSummary & { clubs: ClubRow[]; title: string };
 type Line = { c: ClubRow; m: Model; club: string };
 
 export function EquipmentList() {
   const load = useLoad<{ equipment: EquipmentSummary[]; clubs: ClubRow[] }>("/equipment");
-  const [f, setF] = useKept<Filters>("equipment:filters", NONE);
+  const [kept, setF] = useKept<Filters>("equipment:filters", NONE);
+  const f = { ...NONE, ...kept };
   const [view, setView] = useKept<"models" | "clubs">("equipment:view", "models");
   const [bySort, setSort] = useKept<Record<string, Sort>>("equipment:sort", {});
   const set = (k: keyof Filters) => (v: string) => setF({ ...f, [k]: v });
   const sort = bySort[view] ?? null;
 
-  const link = (m: Model, body: string) => <a href={`#/equipment/${m.id}`}>{body}</a>;
-  const status = (m: Model) => (m.version ? <Tag tone="good">Live</Tag> : m.waiting ? <Tag tone="warn">In Review</Tag> : <Tag>Wedge only</Tag>);
+  const link = (m: Model, body: string) => m.named ? body : <a href={`#/equipment/${m.id}`}>{body}</a>;
+  const status = (m: Model) => (m.named ? <Tag tone="warn">Specs to find</Tag> : m.version ? <Tag tone="good">Live</Tag> : m.waiting ? <Tag tone="warn">In Review</Tag> : <Tag>Wedge only</Tag>);
   const models: Column<Model>[] = [
     { key: "model", label: "Model", show: (m) => link(m, m.title), by: (m) => m.title },
     { key: "brand", label: "Brand", show: (m) => m.brand, by: (m) => m.brand },
@@ -38,7 +39,7 @@ export function EquipmentList() {
     { key: "clubs", label: "Clubs", show: (m) => m.clubs.length || null, by: (m) => m.clubs.length || null, end: true },
     { key: "loft", label: "Loft", show: (m) => range(m.clubs.map((c) => num(c, "loft_deg")), "°"), by: (m) => least(m.clubs.map((c) => num(c, "loft_deg"))), end: true },
     { key: "length", label: "Length", show: (m) => range(m.clubs.map((c) => num(c, "length_in")), " in"), by: (m) => least(m.clubs.map((c) => num(c, "length_in"))), end: true },
-    { key: "status", label: "Status", show: status, by: (m) => (m.version ? 0 : m.waiting ? 1 : 2) },
+    { key: "status", label: "Status", show: status, by: (m) => (m.named ? 3 : m.version ? 0 : m.waiting ? 1 : 2) },
   ];
   const spec = (key: string, label: string, unit: string): Column<Line> => ({ key, label, show: (l) => { const v = num(l.c, key); return v === null ? null : `${v}${unit}`; }, by: (l) => num(l.c, key), end: true });
   const lines: Column<Line>[] = [
@@ -51,7 +52,7 @@ export function EquipmentList() {
 
   return (
     <>
-      <Title sub="Clubs from the makers. Venues live under Courses.">Equipment</Title>
+      <Title sub="Clubs from the makers, and the models on Wedge's own list that still need their specs. Venues live under Courses.">Equipment</Title>
       <section className="panel">
         <Loaded load={load}>{(d) => {
           const held = new Map<string, ClubRow[]>();
@@ -61,7 +62,7 @@ export function EquipmentList() {
           const words = f.q.toLowerCase().split(/\s+/).filter(Boolean);
           const text = (m: Model) => `${m.brand} ${m.title} ${m.category && CATEGORY[m.category]} ${m.family ?? ""}`.toLowerCase();
           // Each list of choices is counted with the other filters on, so a choice never leads to nothing.
-          const fits = (m: Model, skip?: keyof Filters) => (skip === "brand" || !f.brand || m.brand === f.brand) && (skip === "type" || !f.type || m.category === f.type) && (skip === "family" || !f.family || m.family === f.family) && words.every((w) => text(m).includes(w));
+          const fits = (m: Model, skip?: keyof Filters) => (skip === "brand" || !f.brand || m.brand === f.brand) && (skip === "type" || !f.type || m.category === f.type) && (skip === "family" || !f.family || m.family === f.family) && (skip === "year" || !f.year || String(m.model_year) === f.year) && (skip === "specs" || !f.specs || (m.named ? "find" : "have") === f.specs) && words.every((w) => text(m).includes(w));
           const hands = (c: ClubRow) => !f.hand || c.values.handedness === f.hand || c.values.handedness === "both";
           const mine = all.filter((m) => fits(m) && (!f.hand || m.clubs.some(hands)));
           const every: Line[] = mine.flatMap((m) => m.clubs.filter(hands).map((c) => ({ c, m, club: clubName(c, m.category) })));
@@ -74,20 +75,19 @@ export function EquipmentList() {
           const lCols = lines.filter((c) => c.key === "club" || shown.some((l) => c.by!(l) !== null));
           return (
             <>
-              <div className="seg seg-gap" role="group" aria-label="Brand">
-                <button aria-pressed={!f.brand} onClick={() => set("brand")("")}>All brands</button>
-                {brands.map(([b, n]) => <button key={b} aria-pressed={f.brand === b} onClick={() => set("brand")(f.brand === b ? "" : b)}>{b} {n}</button>)}
-              </div>
               <Search label="Find a club" hint="Any part of the brand, model or type, in any order." value={f.q} onChange={set("q")} found={count ? plural(count, view === "models" ? "model" : "club") : ""}>
+                <Choose label="Brand" any={`All ${brands.length} brands`} value={f.brand} onChange={set("brand")} options={pairs(brands).sort((a, b) => a[0].localeCompare(b[0], "en-GB", { sensitivity: "base" }))} />
                 <Choose label="Type" any="All types" value={f.type} onChange={set("type")} options={pairs(tally(all.filter((m) => fits(m, "type")), (m) => m.category), (k) => CATEGORY[k] ?? k)} />
                 <Choose label="Range" any="All ranges" value={f.family} onChange={set("family")} options={pairs(tally(all.filter((m) => fits(m, "family")), (m) => m.family))} />
+                <Choose label="Year" any="Any year" value={f.year} onChange={set("year")} options={pairs(tally(all.filter((m) => fits(m, "year")), (m) => (m.model_year ? String(m.model_year) : null))).sort((a, b) => Number(b[0]) - Number(a[0]))} />
+                {view === "models" && <Choose label="Specs" any="With or without" value={f.specs} onChange={set("specs")} options={pairs(tally(all.filter((m) => fits(m, "specs")), (m) => (m.named ? "find" : "have")), (k) => (k === "find" ? "Specs to find" : "We have them"))} />}
                 {view === "clubs" && <Choose label="Club" any="Every club" value={f.club} onChange={set("club")} options={pairs(tally(every, (l) => l.club))} />}
                 <Choose label="Hand" any="Either hand" value={f.hand} onChange={set("hand")} options={[["right", "Right-handed"], ["left", "Left-handed"]]} />
               </Search>
               <div className="bar-row">
                 <div className="seg" role="group" aria-label="Show">
                   <button aria-pressed={view === "models"} onClick={() => { setView("models"); if (f.club) set("club")(""); }}>Models</button>
-                  <button aria-pressed={view === "clubs"} onClick={() => setView("clubs")}>Every club</button>
+                  <button aria-pressed={view === "clubs"} onClick={() => { setView("clubs"); if (f.specs) set("specs")(""); }}>Every club</button>
                 </div>
                 {on && <button onClick={() => setF(NONE)}>Clear filters</button>}
               </div>

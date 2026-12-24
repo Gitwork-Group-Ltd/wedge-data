@@ -260,7 +260,7 @@ describe("connections", () => {
       await publish((await run(c.id)).body.import_id);
       const list = async (token: string) => (await h.json("/mcp", { ...post({ jsonrpc: "2.0", id: 1, method: "tools/list" }), token })).body.result.tools as { name: string; annotations?: object }[];
       const tools = await list(h.tokens.read_api);
-      expect(tools.map((t) => t.name)).toEqual(["search_venues", "venues_near", "get_venue", "conditions_at_venue", "search_courses", "get_course", "get_scorecard", "search_equipment", "get_equipment", "most_requested_courses", "recent_changes"]);
+      expect(tools.map((t) => t.name)).toEqual(["search_venues", "venues_near", "get_venue", "conditions_at_venue", "search_courses", "get_course", "get_scorecard", "search_equipment", "get_equipment", "golf_guide", "most_requested_courses", "recent_changes"]);
       expect(tools.every((t) => (t.annotations as { readOnlyHint: boolean }).readOnlyHint)).toBe(true);
       expect((await list(h.tokens.agent)).map((t) => t.name)).toContain("submit_values");
       const { data } = await call(h.tokens.read_api, "search_venues", { query: "fictional" });

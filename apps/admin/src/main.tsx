@@ -21,15 +21,17 @@ import { Organised } from "./pages/Organised.js";
 import { Knowledge, Note, Topic } from "./pages/Knowledge.js";
 import { Outputs } from "./pages/Outputs.js";
 import { Coverage } from "./pages/Coverage.js";
+import { Business } from "./pages/Business.js";
+import { Guide } from "./pages/Guide.js";
 import { Audit } from "./pages/Audit.js";
 import "./styles.css";
 
 const NAV: [string, [path: string, label: string, icon: IconName][]][] = [
   ["Overview", [["", "Dashboard", "dashboard"], ["review", "Review", "check"], ["coverage", "Coverage", "globe"]]],
-  ["Golf", [["courses", "Courses", "map"], ["equipment", "Equipment", "bag"], ["requests", "Requests", "golf-hole"]]],
+  ["Golf", [["courses", "Courses", "map"], ["equipment", "Equipment", "bag"], ["requests", "Requests", "golf-hole"], ["guide", "Guide", "notes"]]],
   ["Brain", [["ask", "Ask", "search"], ["organised", "AI layer", "check"], ["knowledge", "Knowledge", "notes"]]],
   ["Data", [["sources", "Sources", "document"], ["connect", "Connect", "groups"], ["integrations", "Integrations", "subscribe"], ["api", "Data API", "globe"]]],
-  ["Records", [["audit", "Audit", "notes"]]],
+  ["Records", [["business", "Business", "dashboard"], ["audit", "Audit", "notes"]]],
 ];
 const ROLE = { viewer: "Viewer", reviewer: "Reviewer", admin: "Admin" } as const;
 
@@ -56,7 +58,7 @@ function Side({ section, me, waiting }: { section: string; me: Me | null; waitin
             <div key={group}>
               <p className="group" id={`nav-${group}`}>{group}</p>
               <ul aria-labelledby={`nav-${group}`}>
-                {links.map(([path, label, icon]) => (
+                {links.filter(([path]) => path !== "business" || me?.role === "admin").map(([path, label, icon]) => (
                   <li key={path}>
                     <a href={`#/${path}`} aria-current={(PARENT[section] ?? section) === path ? "page" : undefined} onClick={close}>
                       <Icon name={icon} />{label}
@@ -107,7 +109,7 @@ function App() {
         <div className="page">
         {me.error ? <ErrorBox error={me.error} retry={me.reload} />
           : !me.data ? <p className="loading" role="status">Loading…</p>
-          : section === "" ? <Overview />
+          : section === "" ? <Overview admin={me.data.role === "admin"} />
           : section === "review" ? (id ? <Review key={id} id={id} me={me.data} /> : <ReviewList me={me.data} />)
           : section === "courses" ? (id ? <Course key={id} id={id} me={me.data} /> : <Courses />)
           : section === "cards" && id ? <Card key={id} id={decodeURIComponent(id)} />
@@ -124,6 +126,8 @@ function App() {
           : section === "ask" ? <Ask />
           : section === "knowledge" ? (id?.startsWith("topic:") ? <Topic key={id} topic={decodeURIComponent(id.slice(6))} /> : id ? <Note key={id} me={me.data} id={decodeURIComponent(id)} /> : <Knowledge />)
           : section === "api" ? <Outputs me={me.data} />
+          : section === "guide" ? <Guide />
+          : section === "business" && me.data.role === "admin" ? <Business />
           : section === "audit" ? <Audit />
           : <><Title>Page not found</Title><p><a href="#/">Go to the dashboard</a></p></>}
         </div>

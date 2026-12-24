@@ -6,14 +6,13 @@
 
 | # | Item | Why | Until then |
 |---|---|---|---|
-| 23 | **Approve sources**, with "Approve several" on the Sources page. MET Norway asks that someone in authority reads its terms first | Photos, aerial views, weather, and more free course lists | None of them come in |
-| 24 | Nothing needed. **Autopilot is on by default**. Turn it off on the AI layer page if you ever want to press each button yourself | It publishes the waiting venue lists and what passes every check | Someone presses Publish on each list |
-| 25 | **Turn on the "Club websites" connection** | Opening times, scorecards and holes come from there | Most venues stay red |
+| 28 | **A golf person to check the Guide**, 45 rules, 16 formats and 42 words | It's written from the 2023 Rules, but no referee has read it | It says so wherever it's shown |
+| 29 | **Costs outside the invoices we have**: hosting, data and API fees, and anything after June 2026. Add them on the Business page | Without them there's no profit or loss for any month | Revenue and older costs only |
+| 30 | **Tee time partners**: GolfNow and Lightspeed Golf both need Wedge to apply | No booking company offers live tee times openly | No tee times |
 | 26 | **Permission to work out handicaps** under the World Handicap System | Its rules limit who may | Don't show `/v1/scoring` in the app |
 | 27 | **Free sign-ups:** Awin, Companies House and Korea's data.go.kr | Equipment, club details and Korean courses | Not included |
-| 4 | **Emails of anyone else who should review or approve** | Emails go into Access and D1, never Git. The first admin is known. | One admin |
 | 18 | **Send the permission emails** to Tour Edge, Lynx and Bridgestone | Their terms don't ban reuse but don't grant it | Their clubs are stored, not served |
-| 20 | **A WeatherKit key** from Wedge's Apple developer account | A second forecast | The free forecasts, once approved |
+| 20 | **A WeatherKit key** from Wedge's Apple developer account | A second forecast | The free forecasts |
 | 15 | **Real sources to start with**: a few club pages or feeds, each with its terms checked in the registry | The agent needs something permitted to read | Fictional pages only |
 | 16 | **API keys for any provider you connect**, set as Worker secrets named `INTEGRATION_...` | The hub never stores keys | Those connections can't be tested |
 | 21 | **Two Actions secrets in Foundry's GitHub repository**, listed under Connect. Its next deploy picks them up. A third, for sending, is only needed while Wedge's older notes are still copied over | The hub feeds Foundry's Golf Data console | Its console says "backend offline" |
@@ -33,7 +32,7 @@
 
 | # | Item | Why | Until then |
 |---|---|---|---|
-| 10 | **Approval for Workers Paid ($5/month)** | Containers for the agent. Also lifts the CPU and D1 caps, which loading venues worldwide needs. | Agent runs locally only. UK and Ireland venues only |
+| 10 | **Approval for Workers Paid ($5/month)** | Containers for the agent. Also lifts the daily write limit, which is what holds back the venue lists now. | About 3,500 new venues a day, so a week or more for the lists we hold |
 | 11 | **Model provider and monthly cap** | Hosted model for Hermes. I suggest a £20 cap for the evaluation. | Ollama on your Mac for testing |
 | 12 | **20 hand-checked courses** (can overlap item 6) | Agent accuracy baseline | None for the gate |
 
