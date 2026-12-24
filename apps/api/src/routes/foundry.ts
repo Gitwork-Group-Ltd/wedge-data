@@ -11,6 +11,7 @@ import { D1Adapter } from "../lib/db.js";
 import { unauthorised } from "../lib/errors.js";
 import { TokensRepo } from "../repo/tokens.js";
 import { licensedTotals, osmTotals } from "../services/layered.js";
+import { venueCounts } from "../services/search.js";
 import { v1 } from "./v1.js";
 
 export const foundry = new Hono<AppBindings>();
@@ -27,20 +28,20 @@ foundry.use("*", requireToken(["read_api"]));
 foundry.get("/stats/", async (c) => {
   const db = new D1Adapter(c.env.CORE_DB);
   const [own, countries, osm, lic] = await Promise.all([
-    db.first<{ courses: number; venues: number }>("SELECT (SELECT COUNT(*) FROM courses WHERE status = 'published') AS courses, (SELECT COUNT(*) FROM venues WHERE status = 'published') AS venues"),
-    db.all<{ country: string; count: number }>("SELECT country_code AS country, COUNT(*) AS count FROM venues WHERE status = 'published' GROUP BY country_code ORDER BY count DESC"),
+    db.first<{ courses: number; venues: number }>("SELECT (SELECT COUNT(*) FROM courses WHERE status = 'published') AS courses, (SELECT COALESCE(SUM(n), 0) FROM venue_counts WHERE status = 'published') AS venues"),
+    venueCounts(db, true),
     osmTotals(c.env), licensedTotals(c.env),
   ]);
   const courses = own!.courses + (lic.courses ?? 0);
   return c.json({
     courses, clubs: Math.max(own!.venues, lic.clubs ?? 0), with_gps: osm.courses ?? 0, gps_points: osm.greens ?? 0, holes: osm.holes ?? 0, tees: 0, countries: countries.length,
     missing_gps: Math.max(0, courses - (osm.courses ?? 0)), missing_tees: Math.max(0, courses - (lic.cards ?? 0)), with_image: 0, with_description: 0, with_architect: 0, with_year: 0, with_rating: lic.cards ?? 0, complete: lic.cards ?? 0,
-    by_country: countries.map((x) => ({ ...x, gps: 0 })), hole_distribution: {},
+    by_country: countries.map((x) => ({ country: x.code, count: x.n, gps: 0 })), hole_distribution: {},
   });
 });
 
 foundry.get("/sources/", async (c) => {
-  const [osm, lic, own] = await Promise.all([osmTotals(c.env), licensedTotals(c.env), new D1Adapter(c.env.CORE_DB).first<{ n: number }>("SELECT COUNT(*) AS n FROM venues WHERE status = 'published'")]);
+  const [osm, lic, own] = await Promise.all([osmTotals(c.env), licensedTotals(c.env), new D1Adapter(c.env.CORE_DB).first<{ n: number }>("SELECT COALESCE(SUM(n), 0) AS n FROM venue_counts WHERE status = 'published'")]);
   return c.json({ "golfapi.io": lic.courses ?? 0, openstreetmap: osm.courses ?? 0, wedge: own!.n, _total: (lic.courses ?? 0) || own!.n });
 });
 

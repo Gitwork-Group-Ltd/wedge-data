@@ -1,6 +1,7 @@
 /** Finding our venues from the outside: by place, by another system's id, and by matching someone else's list. */
 import { distanceM, keyWords, matchPlaces, nameScore } from "@hub/matching";
 import type { SqlDb } from "../lib/db.js";
+import { indexable, lookUp } from "./search.js";
 import { badRequest } from "../lib/errors.js";
 
 interface Row { id: string; name: string | null; country_code: string | null; region: string | null; locality: string | null; latitude: number; longitude: number }
@@ -62,8 +63,11 @@ export async function matchVenues(db: SqlDb, wanted: Wanted[], live: string) {
   return Promise.all(wanted.map(async (w, i) => {
     const show = (r: Row, score: number, reasons: string[]) => ({ venue_id: r.id, name: r.name, locality: r.locality, country_code: r.country_code, score, reasons });
     if (w.lat === null) {
-      const word = [...keyWords(w.name)].sort((a, b) => b.length - a.length)[0] ?? "";
-      const rows = await db.all<Row>(`SELECT ${COLS} FROM venues v WHERE v.country_code = ? AND v.normalised_name LIKE ? AND v.status = 'published' ${live} LIMIT 200`, [w.country, `%${word}%`]);
+      const words = keyWords(w.name).filter(indexable).sort((a, b) => b.length - a.length);
+      const having = (l: string[]) => db.all<Row>(`SELECT ${COLS} FROM venues v WHERE v.rowid IN (SELECT rowid FROM venues_fts WHERE venues_fts MATCH ? LIMIT 1500) AND v.country_code = ? AND v.status = 'published' ${live} LIMIT 200`, [`normalised_name : (${lookUp(l, " AND ")})`, w.country]);
+      // Every telling word first. Failing that, the longest, in case one is spelt another way.
+      let rows = words.length ? await having(words) : [];
+      if (!rows.length && words.length > 1) rows = await having(words.slice(0, 1));
       const hits = rows.map((r) => ({ r, s: Math.round(nameScore(w.name, r.name ?? "") * 100) / 100 })).filter((x) => x.s >= 0.7).sort((a, b) => b.s - a.s).slice(0, 3);
       return { ref: w.ref, verdict: hits.length ? "maybe" : "none", venue_id: null, candidates: hits.map((x) => show(x.r, x.s, [`names ${Math.round(x.s * 100)}% alike`])) };
     }

@@ -207,7 +207,7 @@ export async function progress(env: Env, db: SqlDb) {
   const brain = env.BRAIN_DB ? brainDb(env) : null;
   const [kinds, total, requests, pages, notes, topics, used] = await Promise.all([
     db.all<{ kind: Kind; n: number; accepted: number; parts: number }>("SELECT kind, COUNT(*) AS n, COUNT(accepted_at) AS accepted, COUNT(part_of) AS parts FROM venue_sorts GROUP BY kind ORDER BY n DESC"),
-    db.first<{ n: number }>("SELECT COUNT(*) AS n FROM venues WHERE status = 'published'"),
+    db.first<{ n: number }>("SELECT COALESCE(SUM(n), 0) AS n FROM venue_counts WHERE status = 'published'"),
     db.first<{ checked: number; matched: number }>("SELECT COUNT(ai_at) AS checked, COUNT(ai_venue_id) AS matched FROM course_requests"),
     db.first<{ waiting: number; done: number }>("SELECT COUNT(CASE WHEN state = 'queued' THEN 1 END) AS waiting, COUNT(CASE WHEN state <> 'queued' THEN 1 END) AS done FROM work_items"),
     brain?.first<{ n: number; done: number }>("SELECT COUNT(*) AS n, COUNT(a.note_id) AS done FROM notes n LEFT JOIN note_ai a ON a.note_id = n.id AND a.hash = n.hash"),

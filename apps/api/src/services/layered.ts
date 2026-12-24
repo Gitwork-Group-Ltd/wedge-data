@@ -9,7 +9,7 @@ import type { Env } from "../env.js";
 import { D1Adapter } from "../lib/db.js";
 import { normaliseName } from "../lib/normalise.js";
 import { inBand, type Band } from "./richness.js";
-import { PAGE, placesById, searchPlaces, type PlaceRow } from "./search.js";
+import { indexable, lookUp, PAGE, placesById, searchPlaces, venueCounts, type Count, type PlaceRow } from "./search.js";
 
 export interface LicCourse { id: string; name: string | null; holes_count: number | null; par_total: number | null; has_card: 0 | 1; greens: number; problems: string | null }
 export interface Card {
@@ -74,7 +74,6 @@ function dress(p: PlaceRow, licensed: boolean, f: Fact[]): LayeredPlace {
   };
 }
 const KIND = /^(course|range|indoor|mini_golf|shop_or_lessons|other|unsure)$/;
-type Count = { code: string; n: number };
 /** Ours and the clubs only the provider has, added up. */
 function together(ours: Count[], known: Record<string, number>): Count[] {
   const count = new Map(ours.map((c) => [c.code, c.n]));
@@ -106,7 +105,7 @@ export async function browse(env: Env, o: { q: string; country: string; band: st
   const [ours, facts, clubs, codes, known] = await Promise.all([
     placesById(db, ids), lic ? factsFor(lic, ids) : [],
     lic ? lic.all<{ wedge_id: string; name: string; country_code: string | null; region: string | null; locality: string | null }>("SELECT wedge_id, name, country_code, region, locality FROM lic_clubs WHERE linked = 0 AND wedge_id IN (SELECT value FROM json_each(?))", [JSON.stringify(ids)]) : [],
-    db.all<Count>("SELECT country_code AS code, COUNT(*) AS n FROM venues WHERE country_code IS NOT NULL GROUP BY country_code ORDER BY n DESC"), licensedTotals(env),
+    venueCounts(db, false).then((l) => l.filter((c) => c.code)), licensedTotals(env),
   ]);
   const mine = new Map(ours.map((p) => [p.id, p])), theirs = new Map(clubs.map((c) => [c.wedge_id, c]));
   const places = ids.flatMap((id) => {
@@ -122,7 +121,7 @@ export async function browse(env: Env, o: { q: string; country: string; band: st
 export async function tallyUp(env: Env) {
   const db = new D1Adapter(env.CORE_DB);
   const [mine, coming, lic, osm] = await Promise.all([
-    db.first<{ venues: number; cards: number }>("SELECT (SELECT COUNT(*) FROM venues WHERE status = 'published') AS venues, (SELECT COUNT(*) FROM courses WHERE status = 'published' AND par_total IS NOT NULL) AS cards"),
+    db.first<{ venues: number; cards: number }>("SELECT (SELECT COALESCE(SUM(n), 0) FROM venue_counts WHERE status = 'published') AS venues, (SELECT COUNT(*) FROM courses WHERE status = 'published' AND par_total IS NOT NULL) AS cards"),
     db.first<{ n: number }>("SELECT COALESCE(SUM(venues - published), 0) AS n FROM import_batches WHERE state IN ('needs_review','publishing')"),
     licensedTotals(env), allowed(env, "osm").then((ok) => (ok ? new D1Adapter(env.OSM_DB).first<{ n: number }>("SELECT COUNT(wedge_id) AS n FROM osm_courses") : null)),
   ]);
@@ -143,9 +142,9 @@ export async function searchEverything(env: Env, o: { q: string; country: string
   if (!env.LICENSED_DB || !(await allowed(env, "provider_reference"))) return { ...ours, places: ours.places.map((p) => dress(p, false, [])) };
   const db = new D1Adapter(env.LICENSED_DB);
   const words = normaliseName(o.q).split(" ").filter(Boolean).slice(0, 8);
-  const country = /^[A-Za-z]{2}$/.test(o.country) ? o.country.toUpperCase() : "";
-  const where = ["linked = 0", "(? = '' OR country_code = ?)", ...words.map(() => "(norm LIKE ? OR lower(locality) LIKE ? OR EXISTS (SELECT 1 FROM lic_courses c WHERE c.club_id = lic_clubs.id AND lower(c.name) LIKE ?))")].join(" AND ");
-  const params = [country, country, ...words.flatMap((w) => [`%${w}%`, `%${w}%`, `%${w}%`])];
+  const country = /^[A-Za-z]{2}$/.test(o.country) ? o.country.toUpperCase() : "", long = words.filter(indexable);
+  const where = ["linked = 0", "(? = '' OR country_code = ?)", ...(words.length ? [long.length ? "id IN (SELECT club_id FROM lic_search WHERE lic_search MATCH ?)" : "norm LIKE ?"] : [])].join(" AND ");
+  const params = [country, country, ...(words.length ? [long.length ? `words : (${lookUp(long, " AND ")})` : `${words.join(" ")}%`] : [])];
   const oursTotal = ours.suggested ? 0 : ours.total;
   const from = Math.max(0, (Math.max(ours.page, 1) - 1) * PAGE - oursTotal);
   const room = ours.suggested ? PAGE : Math.max(0, PAGE - ours.places.length);

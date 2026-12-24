@@ -82,7 +82,7 @@ export async function dataMap(env: Env) {
         (SELECT COUNT(*) FROM source_records WHERE created_at >= ?) AS records30,
         (SELECT COUNT(*) FROM proposals WHERE state = 'needs_review') AS open,
         (SELECT COUNT(*) FROM claims WHERE status = 'pending') AS pending,
-        (SELECT COUNT(*) FROM venues WHERE status = 'published') AS venues,
+        (SELECT COALESCE(SUM(n), 0) FROM venue_counts WHERE status = 'published') AS venues,
         (SELECT COUNT(*) FROM courses WHERE status = 'published') AS courses,
         (SELECT COUNT(*) FROM equipment_models WHERE status = 'published') AS equipment,
         (SELECT COUNT(*) FROM api_tokens WHERE scope = 'read_api' AND revoked_at IS NULL AND (expires_at IS NULL OR expires_at > ?)) AS keys,

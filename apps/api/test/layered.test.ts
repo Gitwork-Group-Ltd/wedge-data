@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 // @ts-expect-error plain JavaScript, no types
-import { cardProblems, toCard, wedgeId } from "../scripts/provider-file.mjs";
+import { cardProblems, SEARCH_SQL, toCard, wedgeId } from "../scripts/provider-file.mjs";
 // @ts-expect-error plain JavaScript, no types
 import { linkCourse } from "../scripts/osm-file.mjs";
 // @ts-expect-error plain JavaScript, no types
@@ -28,6 +28,7 @@ describe("the provider and map layers", () => {
     const club = "INSERT INTO lic_clubs (id, wedge_id, linked, maybe_id, name, norm, country_code, region, locality, latitude, longitude, detail_json, updated_at) VALUES (?, ?, 0, NULL, ?, ?, 'GB', NULL, 'Testham', 0.5, 0.5, ?, ?)";
     await lic.run(club, ["golfapi:1", "w-1", "Imaginary Links", "imaginary links", JSON.stringify({ address: "1 Test Road", postcode: null, website: null, phone: null }), NOW]);
     await lic.run("INSERT INTO lic_courses (id, club_id, name, holes_count, par_total, has_card, greens, card_json, points_json, problems, updated_at) VALUES ('golfapi:11', 'golfapi:1', 'Old', 9, 36, 1, 9, ?, '[[1,1,2,0,0.5,0.5]]', NULL, ?)", [JSON.stringify({ unit: "yards", par: { men: [4], women: [4] }, si: { men: [1], women: [1] }, tees: [] }), NOW]);
+    await lic.run(SEARCH_SQL);
     for (const [k, n] of Object.entries({ clubs: 1, linked: 0, courses: 1, cards: 1, greens: 1, "country:GB": 1 })) await lic.run("INSERT INTO lic_totals VALUES (?, ?)", [k, n]);
     await osm.run("INSERT INTO osm_courses (id, wedge_id, name, latitude, longitude, grade, holes, holes_par, holes_si, greens, tees, holes_json, shapes_json, data_date) VALUES ('way/1', 'w-1', 'Imaginary', 0.5, 0.5, 'A', 9, 9, 0, 9, 9, '[]', '{}', '2026-12-14')", []);
     await osm.run("INSERT INTO osm_totals VALUES ('courses', 1), ('holes', 9)", []);

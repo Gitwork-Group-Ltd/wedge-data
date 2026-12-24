@@ -16,6 +16,7 @@ import { conditionsAt } from "../services/conditions.js";
 import { picturesOf } from "../services/photos.js";
 import { richnessOf } from "../services/richness.js";
 import { SOURCE, tournaments, tournamentsAt } from "../services/tournaments.js";
+import { indexable, lookUp } from "../services/search.js";
 import { KINDS } from "../services/organise.js";
 import { csv, matchVenues, parsePoint, parseWanted, venuesNear } from "../services/lookup.js";
 
@@ -153,14 +154,16 @@ v1.get("/venues", async (c) => {
     if (!(km > 0 && km <= 200)) throw badRequest("invalid_field", "within_km must be more than 0 and at most 200");
     return send(c, { data: await venuesNear(db, parsePoint(near), km, limit, fixtureFilter(c.env, "v")), next_cursor: null });
   }
+  // One or two letters match the start of a name. Three or more match anywhere in it.
+  const named = !q ? "" : indexable(q) ? "AND v.rowid IN (SELECT rowid FROM venues_fts WHERE venues_fts MATCH ?)" : "AND v.normalised_name >= ? AND v.normalised_name < ?";
   const rows = await db.all<{ id: string }>(
     `SELECT v.id, v.name, v.country_code, v.region, v.locality, v.latitude, v.longitude, s.kind, s.part_of, p.version, p.published_at,
        (SELECT COUNT(*) FROM courses c WHERE c.venue_id = v.id AND c.status = 'published' ${fixtureFilter(c.env, "c")}) AS course_count
      FROM venues v JOIN published_heads h ON h.root_type = 'venue' AND h.root_id = v.id JOIN publications p ON p.id = h.publication_id
        LEFT JOIN venue_sorts s ON s.venue_id = v.id AND s.accepted_at IS NOT NULL
-     WHERE v.status = 'published' ${fixtureFilter(c.env, "v")} AND v.id > ? AND (? = '' OR v.country_code = ?) AND (? = '' OR v.normalised_name LIKE ?) AND (? = '' OR s.kind = ?)
+     WHERE v.status = 'published' ${fixtureFilter(c.env, "v")} AND v.id > ? AND (? = '' OR v.country_code = ?) ${named} AND (? = '' OR s.kind = ?)
      ORDER BY v.id LIMIT ?`,
-    [c.req.query("cursor") ?? "", country, country, q, `%${q}%`, kind, kind, limit + 1],
+    [c.req.query("cursor") ?? "", country, country, ...(q ? (indexable(q) ? [`normalised_name : ${lookUp([q])}`] : [q, `${q}\u{10ffff}`]) : []), kind, kind, limit + 1],
   );
   const page = rows.slice(0, limit);
   return send(c, { data: page, next_cursor: rows.length > limit ? page[page.length - 1]!.id : null });
@@ -360,8 +363,8 @@ v1.get("/changes", async (c) => {
   const cursor = c.req.query("cursor") ?? "";
   const rows = await db.all<{ id: string }>(
     `SELECT id, root_type, root_id, version, published_at, CASE WHEN rollback_of IS NULL THEN 'published' ELSE 'rolled_back' END AS change
-     FROM publications p WHERE published_at >= ? AND id > ? ${fixtureFilter(c.env, "p")} ORDER BY id LIMIT 201`,
-    [new Date(since).toISOString(), cursor],
+     FROM publications p WHERE (published_at, id) > (COALESCE((SELECT published_at FROM publications WHERE id = ?1), ?2), ?1) ${fixtureFilter(c.env, "p")} ORDER BY published_at, id LIMIT 201`,
+    [cursor, new Date(since).toISOString()],
   );
   const page = rows.slice(0, 200);
   return send(c, { data: page, next_cursor: rows.length > 200 ? page[page.length - 1]!.id : null });
