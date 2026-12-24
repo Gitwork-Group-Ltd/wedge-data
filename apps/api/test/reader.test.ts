@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { D1Adapter } from "../src/lib/db.js";
 import { aiUsed, firstJson, MODEL } from "../src/services/ai.js";
+import { setAutopilot } from "../src/services/autopilot.js";
 import { readerTurn } from "../src/services/reader.js";
 import { ownSite } from "../src/services/sites.js";
 import { ADMIN, fixtureSource, harness, post, REVIEWER, VIEWER, type Harness } from "./helpers.js";
@@ -56,6 +57,7 @@ describe("reading club websites", () => {
       "https://dunes.example.test/scorecard": () => page(card),
       "https://dunes.example.test/card.pdf": () => page("%PDF", "application/pdf"),
     };
+    await setAutopilot(db, "admin@example.test", false);
     const r = await roster();
     await r.on();
     await readerTurn(h.env, db);

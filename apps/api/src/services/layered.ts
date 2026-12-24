@@ -83,19 +83,26 @@ function together(ours: Count[], known: Record<string, number>): Count[] {
 }
 
 /** Sorted or narrowed by something other than the name. Length comes from the provider's cards, so it covers only venues with one. */
-export async function browse(env: Env, o: { q: string; country: string; band: string; kind: string; sort: string; page: number }) {
+export async function browse(env: Env, o: { q: string; country: string; band: string; kind: string; sort: string; who: string; page: number }) {
   const db = new D1Adapter(env.CORE_DB), page = Math.min(Math.max(Math.trunc(o.page) || 1, 1), 2000), country = /^[A-Za-z]{2}$/.test(o.country) ? o.country.toUpperCase() : "";
   const pick = { band: (["green", "amber", "red"].includes(o.band) ? o.band : "") as Band | "", kind: KIND.test(o.kind) ? o.kind : "", words: normaliseName(o.q).split(" ").filter(Boolean).slice(0, 8), country };
   const lic = env.LICENSED_DB && (await allowed(env, "provider_reference")) ? new D1Adapter(env.LICENSED_DB) : null;
   let ids: string[], total: number;
-  if ((o.sort === "long" || o.sort === "short") && lic) {
+  const byLength = o.sort === "long" || o.sort === "short", byScore = o.sort === "full" || o.sort === "empty";
+  const linked = async () => (await lic!.all<{ id: string }>("SELECT DISTINCT wedge_id AS id FROM lic_clubs WHERE linked = 1")).map((r) => r.id);
+  // A length only comes from a card, and only our own venues have a score, so each kind of order starts from the store that knows.
+  if (lic && (byLength || o.who === "only-paid" || (o.who === "paid" && !byScore))) {
     const only = pick.band || pick.kind ? JSON.stringify((await inBand(env, { ...pick, words: [], page: 1, size: 100_000 })).ids) : null;
     const rows = await lic.all<{ id: string; n: number }>(
-      `SELECT k.wedge_id AS id, MAX(c.yards) AS y, COUNT(*) OVER () AS n FROM lic_courses c JOIN lic_clubs k ON k.id = c.club_id WHERE c.yards IS NOT NULL AND c.holes_count >= 18 AND (?1 = '' OR k.country_code = ?1)
-         AND (?2 IS NULL OR k.wedge_id IN (SELECT value FROM json_each(?2)))${pick.words.map((_, i) => ` AND (k.norm LIKE ?${i + 5} OR lower(k.locality) LIKE ?${i + 5})`).join("")}
-       GROUP BY k.wedge_id ORDER BY y ${o.sort === "long" ? "DESC" : ""}, k.wedge_id LIMIT ?3 OFFSET ?4`, [country, only, PAGE, (page - 1) * PAGE, ...pick.words.map((w) => `%${w}%`)]);
+      `SELECT k.wedge_id AS id, MAX(c.yards) AS y, MIN(k.norm) AS name, COUNT(*) OVER () AS n FROM lic_clubs k ${byLength ? "" : "LEFT "}JOIN lic_courses c ON c.club_id = k.id AND c.yards IS NOT NULL AND c.holes_count >= 18
+       WHERE (?1 = '' OR k.country_code = ?1) AND (?2 IS NULL OR k.wedge_id IN (SELECT value FROM json_each(?2)))${o.who === "only-paid" ? " AND k.linked = 0" : o.who === "wedge" ? " AND k.linked = 1" : o.who === "only-wedge" ? " AND 0" : ""}
+         ${pick.words.map((_, i) => ` AND (k.norm LIKE ?${i + 5} OR lower(k.locality) LIKE ?${i + 5})`).join("")}
+       GROUP BY k.wedge_id ORDER BY ${byLength ? `y ${o.sort === "long" ? "DESC" : ""}, k.wedge_id` : "name"} LIMIT ?3 OFFSET ?4`, [country, only, PAGE, (page - 1) * PAGE, ...pick.words.map((w) => `%${w}%`)]);
     ids = rows.map((r) => r.id); total = rows[0]?.n ?? 0;
-  } else ({ ids, total } = await inBand(env, { ...pick, up: o.sort === "empty", page, size: PAGE }));
+  } else {
+    const among = lic && o.who === "only-wedge" ? { ids: await linked(), not: true } : lic && o.who === "paid" ? { ids: await linked(), not: false } : undefined;
+    ({ ids, total } = await inBand(env, { ...pick, up: o.sort === "empty", named: !!o.who && !byScore, ...(among && { among }), page, size: PAGE }));
+  }
   const [ours, facts, clubs, codes, known] = await Promise.all([
     placesById(db, ids), lic ? factsFor(lic, ids) : [],
     lic ? lic.all<{ wedge_id: string; name: string; country_code: string | null; region: string | null; locality: string | null }>("SELECT wedge_id, name, country_code, region, locality FROM lic_clubs WHERE linked = 0 AND wedge_id IN (SELECT value FROM json_each(?))", [JSON.stringify(ids)]) : [],
@@ -108,7 +115,26 @@ export async function browse(env: Env, o: { q: string; country: string; band: st
     return t ? [dress({ id, name: t.name, country_code: t.country_code, region: t.region, locality: t.locality, status: "licensed", version: null, courses: [] }, true, f)] : [];
   });
   // Only our own venues have a kind or a score, so the provider's are left out of the count there.
-  return { places, total, page, countries: o.sort === "long" || o.sort === "short" ? together(codes, known) : codes, suggested: false };
+  return { places, total, page, countries: byLength || o.who.endsWith("paid") ? together(codes, known) : codes, suggested: false };
+}
+
+/** How many venues and courses there are, and whose. Ours are the live ones. */
+export async function tallyUp(env: Env) {
+  const db = new D1Adapter(env.CORE_DB);
+  const [mine, coming, lic, osm] = await Promise.all([
+    db.first<{ venues: number; cards: number }>("SELECT (SELECT COUNT(*) FROM venues WHERE status = 'published') AS venues, (SELECT COUNT(*) FROM courses WHERE status = 'published' AND par_total IS NOT NULL) AS cards"),
+    db.first<{ n: number }>("SELECT COALESCE(SUM(venues - published), 0) AS n FROM import_batches WHERE state IN ('needs_review','publishing')"),
+    licensedTotals(env), allowed(env, "osm").then((ok) => (ok ? new D1Adapter(env.OSM_DB).first<{ n: number }>("SELECT COUNT(wedge_id) AS n FROM osm_courses") : null)),
+  ]);
+  // One of ours counts towards the total only where the provider has nothing at that venue.
+  const db2 = env.LICENSED_DB && lic.clubs ? new D1Adapter(env.LICENSED_DB) : null;
+  const [linked, unmatched] = db2 ? await Promise.all([
+    db2.all<{ id: string }>("SELECT DISTINCT wedge_id AS id FROM lic_clubs WHERE linked = 1"),
+    db2.first<{ n: number }>("SELECT COUNT(*) AS n FROM lic_courses c JOIN lic_clubs k ON k.id = c.club_id WHERE k.linked = 0"),
+  ]) : [[], null];
+  const mapped = osm?.n ?? 0, shared = osm && linked.length ? (await new D1Adapter(env.OSM_DB).first<{ n: number }>("SELECT COUNT(*) AS n FROM osm_courses WHERE wedge_id IN (SELECT value FROM json_each(?))", [JSON.stringify(linked.map((l) => l.id))]))!.n : 0;
+  const ours = mine!.venues, paid = lic.clubs ?? 0, both = Math.min(ours, lic.linked ?? 0);
+  return { all: ours + paid - both, wedge: ours, paid, both, only_wedge: ours - both, only_paid: paid - both, coming: coming!.n, courses: { all: (lic.courses ?? 0) + mapped - shared, wedge: mapped, paid: lic.courses ?? 0, only_wedge: mapped - shared, only_paid: unmatched?.n ?? 0 }, wedge_cards: mine!.cards, paid_cards: lic.cards ?? 0 };
 }
 
 /** Our own venues first, then the provider's clubs we hold nothing of our own on yet, as one list. */

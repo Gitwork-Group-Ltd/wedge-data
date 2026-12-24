@@ -23,6 +23,7 @@ describe("review sorts itself", () => {
   beforeAll(async () => {
     h = await harness({ AI: { run: async (_: string, i: { messages: { content: string }[] }) => { asked.push(i.messages[0]!.content); return { response: answer, usage: { prompt_tokens: 1, completion_tokens: 1 } }; } } as never });
     db = new D1Adapter(h.env.CORE_DB);
+    await setAutopilot(db, ADMIN, false);
     await source("Open maker"); await source("Second maker"); await source("Closed maker", { can_redistribute: false });
   });
   afterAll(() => h.stop());

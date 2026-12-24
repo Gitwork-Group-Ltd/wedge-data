@@ -39,7 +39,7 @@ import { ask } from "../services/ask.js";
 import { conditionsAt } from "../services/conditions.js";
 import { decideClaim, headSnapshot, proposalDetail, rejectProposal, submitProposal, type ClaimInput } from "../services/proposals.js";
 import { publishProposal, rollback, type WarningAck } from "../services/publish.js";
-import { licensedCourse, licensedTotals, licensedVenue, osmTotals, osmVenue, browse, searchEverything } from "../services/layered.js";
+import { licensedCourse, licensedTotals, licensedVenue, osmTotals, osmVenue, browse, tallyUp, searchEverything } from "../services/layered.js";
 
 export const admin = new Hono<AppBindings>();
 
@@ -490,10 +490,12 @@ admin.post("/proposals/:id/reject", requireUser("reviewer"), async (c) => {
 
 // ---------------------------------------------------------------- courses and venues
 /** Venues and their courses in one list. Every word has to match somewhere; if nothing does, near misses are offered. */
+admin.get("/places/counts", requireUser("viewer"), async (c) => c.json(await tallyUp(c.env)));
+
 admin.get("/places", requireUser("viewer"), async (c) => {
   const ask = (k: string) => c.req.query(k) ?? "";
-  const o = { q: ask("q"), country: ask("country"), page: Number(ask("page") || 1) || 1 }, more = { band: ask("band"), kind: ask("kind"), sort: ask("sort") };
-  const found = more.band || more.kind || more.sort ? await browse(c.env, { ...o, ...more }) : await searchEverything(c.env, o);
+  const o = { q: ask("q"), country: ask("country"), page: Number(ask("page") || 1) || 1 }, more = { band: ask("band"), kind: ask("kind"), sort: ask("sort"), who: ask("who") };
+  const found = more.band || more.kind || more.sort || more.who ? await browse(c.env, { ...o, ...more }) : await searchEverything(c.env, o);
   const rich = await richnessOf(c.env, found.places.map((p) => p.id));
   return c.json({ ...found, places: found.places.map((p) => { const r = rich.get(p.id)!; return { ...p, score: r.score, band: r.band, own: r.own }; }) });
 });

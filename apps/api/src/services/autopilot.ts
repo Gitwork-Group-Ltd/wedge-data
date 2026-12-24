@@ -1,5 +1,5 @@
 /**
- * One switch that lets the hub press its own safe buttons. Off until an admin turns it on.
+ * One switch that lets the hub press its own safe buttons. On unless an admin turns it off.
  *
  * On, it publishes waiting venue lists, anything in Review that passed every check, what each
  * venue is, matched requests, and what the AI decided about the rest: which of two answers to use, or whether a
@@ -28,7 +28,7 @@ export interface Autopilot { on: boolean; by: string | null; at: string | null }
 
 export async function autopilot(db: SqlDb): Promise<Autopilot> {
   const r = await db.first<{ json: string }>("SELECT json FROM kept_answers WHERE k = ?", [KEY]);
-  return r ? (JSON.parse(r.json) as Autopilot) : { on: false, by: null, at: null };
+  return r ? (JSON.parse(r.json) as Autopilot) : { on: true, by: null, at: null };
 }
 
 export async function setAutopilot(db: SqlDb, by: string, on: boolean): Promise<Autopilot> {

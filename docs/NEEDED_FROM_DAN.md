@@ -7,7 +7,7 @@
 | # | Item | Why | Until then |
 |---|---|---|---|
 | 23 | **Approve sources**, with "Approve several" on the Sources page. MET Norway asks that someone in authority reads its terms first | Photos, aerial views, weather, and more free course lists | None of them come in |
-| 24 | **Turn on Autopilot**, on the AI layer page, if you want the hub to publish by itself | It publishes the waiting venue lists and facts that fill a gap | Someone presses Publish on each list |
+| 24 | Nothing needed. **Autopilot is on by default**. Turn it off on the AI layer page if you ever want to press each button yourself | It publishes the waiting venue lists and what passes every check | Someone presses Publish on each list |
 | 25 | **Turn on the "Club websites" connection** | Opening times, scorecards and holes come from there | Most venues stay red |
 | 26 | **Permission to work out handicaps** under the World Handicap System | Its rules limit who may | Don't show `/v1/scoring` in the app |
 | 27 | **Free sign-ups:** Awin, Companies House and Korea's data.go.kr | Equipment, club details and Korean courses | Not included |

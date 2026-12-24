@@ -1,14 +1,14 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Conditions } from "./Conditions.js";
 import { fv, roleAtLeast, type CourseSnapshot, type VenueSnapshot } from "@hub/schema";
-import { api, useLoad, type ApiError, type CourseDetail, type Licensed, type Me, type OsmCourse, type Place, type Picture, type Places, type Richness } from "../api.js";
+import { api, useLoad, type ApiError, type Counts, type CourseDetail, type Licensed, type Me, type OsmCourse, type Place, type Picture, type Places, type Richness } from "../api.js";
 import { Choose, Table, useKept, type Column, type Sort } from "../Table.js";
 import { countryName, Dialog, Empty, ErrorBox, fmtDate, fmtTime, fmtValue, Initials, Loaded, plural, Score, Search, Tag, Title, useSettled, WedgeMark } from "../ui.js";
 import { CourseMap } from "./CourseMap.js";
 import { Scorecard } from "./Scorecard.js";
 
-interface Filters { q: string; country: string; band: string; kind: string; sort: string; page: number }
-const NONE: Filters = { q: "", country: "", band: "", kind: "", sort: "", page: 1 };
+interface Filters { q: string; country: string; band: string; kind: string; sort: string; who: string; page: number }
+const NONE: Filters = { q: "", country: "", band: "", kind: "", sort: "", who: "", page: 1 };
 /** Each heading's two orders, as the server names them. */
 const ORDER: Record<string, [up: string, down: string]> = { yards: ["short", "long"], full: ["empty", "full"] };
 
@@ -16,16 +16,19 @@ export function Courses() {
   const [f, setF] = useKept<Filters>("courses:filters", NONE);
   const set = (part: Partial<Filters>) => setF({ ...f, page: 1, ...part });
   const q = useSettled(f.q);
-  const load = useLoad<Places>(`/places?q=${encodeURIComponent(q)}&country=${f.country}&band=${f.band}&kind=${f.kind}&sort=${f.sort}&page=${f.page}`);
+  const load = useLoad<Places>(`/places?q=${encodeURIComponent(q)}&country=${f.country}&band=${f.band}&kind=${f.kind}&sort=${f.sort}&who=${f.who ?? ""}&page=${f.page}`);
   // Keep the last list on screen while the next one loads, so typing doesn't make the page jump.
   const last = useRef<Places | null>(null);
   if (load.data) last.current = load.data;
   const d = load.data ?? last.current;
   const pages = d ? Math.ceil(d.total / 50) : 1;
   const nothing = d && d.total === 0;
-  const on = !!(q || f.country || f.band || f.kind);
+  const on = !!(q || f.country || f.band || f.kind || f.who);
+  const counts = useLoad<Counts>("/places/counts");
   const byLength = f.sort === "long" || f.sort === "short";
-  const found = !d ? "Loading…" : nothing ? "" : d.suggested ? `No exact match for “${q}”. Did you mean:` : `${plural(d.total, byLength ? "venue with a full scorecard" : "venue", byLength ? "venues with a full scorecard" : "venues")}${on ? " found" : ""}`;
+  const scored = f.who === "paid" && (f.sort === "full" || f.sort === "empty");
+  const kind = byLength ? " with a full scorecard" : scored ? " we also hold ourselves" : "";
+  const found = !d ? "Loading…" : nothing ? "" : d.suggested ? `No exact match for “${q}”. Did you mean:` : `${plural(d.total, `venue${kind}`, `venues${kind}`)}${on ? " found" : ""}`;
   const heading = Object.entries(ORDER).find(([, o]) => o.includes(f.sort));
   const sort: Sort = heading ? { key: heading[0], dir: heading[1][0] === f.sort ? "ascending" : "descending" } : { key: "name", dir: "ascending" };
   const to = (p: Place) => { const live = p.courses.find((c) => c.version); return p.version || p.licensed ? `#/venues/${p.id}` : live ? `#/courses/${live.id}` : null; };
@@ -42,6 +45,7 @@ export function Courses() {
   return (
     <>
       <Title sub="Every golf venue the hub knows about, with its courses.">Courses</Title>
+      {counts.data && <Whose c={counts.data} who={f.who ?? ""} pick={(who) => set({ who, ...(who === "only-paid" && { band: "", kind: "" }), ...(who.startsWith("only") && { sort: "" }) })} />}
       <section className="panel">
         <Search label="Find a venue or course" hint="Any part of the name, course or town, in any order. Small spelling mistakes are fine." value={f.q} onChange={(v) => set({ q: v })} found={found}>
           <Choose label="Country" any="All countries" value={f.country} onChange={(country) => set({ country })} options={(d?.countries ?? []).map((c) => [c.code, `${countryName(c.code)} (${c.n.toLocaleString("en-GB")})`])} />
@@ -71,6 +75,20 @@ export function Courses() {
       </section>
     </>
   );
+}
+
+/** The totals: everything, what's ours, what we pay for, and where they don't overlap. */
+function Whose({ c, who, pick }: { c: Counts; who: string; pick: (who: string) => void }) {
+  const n = (x: number) => x.toLocaleString("en-GB");
+  const at = (x: number) => `at ${plural(x, "venue")}`;
+  const cards: [who: string, label: ReactNode, total: number, note: string][] = [
+    ["", "All courses", c.courses.all, `${at(c.all)}.${c.coming ? ` ${n(c.coming)} more venues on the way.` : ""}`],
+    ["wedge", <><WedgeMark /> Wedge Data</>, c.courses.wedge, `mapped, ${at(c.wedge)}. ${plural(c.wedge_cards, "scorecard")} of our own.`],
+    ["paid", "golfapi.io, paid", c.courses.paid, `${at(c.paid)}. ${plural(c.paid_cards, "scorecard")}.`],
+    ["only-wedge", "Only in Wedge", c.courses.only_wedge, `mapped, ${at(c.only_wedge)} golfapi.io doesn't have or we haven't matched.`],
+    ["only-paid", "Only in golfapi.io", c.courses.only_paid, `${at(c.only_paid)} we have nothing of our own on.`],
+  ];
+  return <div className="counts" role="group" aria-label="Whose venues to show">{cards.map(([w, label, total, note]) => <button key={w} aria-pressed={who === w} onClick={() => pick(who === w ? "" : w)}><span>{label}</span><strong>{n(total)}</strong><span className="note">{note}</span></button>)}</div>;
 }
 
 /** What we have on a venue, part by part, and where each part comes from. */

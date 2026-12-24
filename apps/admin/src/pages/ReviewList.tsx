@@ -128,7 +128,7 @@ function Running({ d }: { d: ReviewData }) {
       </section>
       <section className="panel" aria-labelledby="did">
         <h2 id="did">What it did last</h2>
-        {!d.done.length ? <p className="muted">Nothing yet. It starts within 15 minutes of being turned on.</p> : (
+        {!d.done.length ? <p className="muted">Nothing yet. It looks every 15 minutes.</p> : (
           <ul className="rows">{d.done.map((x) => <li key={x.id}><a href={`#/review/${x.id}`}><span className="row-title">{x.title}</span><span className="row-meta">{HOW(x).replace(/\.$/, "")}. {fmtDate(x.decided_at)}</span><Tag tone={x.state === "approved" ? "good" : "plain"}>{x.state === "approved" ? "Published" : "Turned down"}</Tag></a></li>)}</ul>
         )}
       </section>

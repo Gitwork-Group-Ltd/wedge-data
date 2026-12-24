@@ -80,6 +80,21 @@ describe("how complete each venue is", () => {
     expect(long.places.map((p: any) => [p.id, p.yards, p.licensed])).toEqual([["only", 7874, true], ["b", 6300, false]]);
     expect((await list("sort=short")).places.map((p: any) => p.id)).toEqual(["b", "only"]);
     expect((await list("sort=long&band=red")).places.map((p: any) => p.id)).toEqual(["b"]);
+    const who = async (w: string, more = "") => { const r = await list(`who=${w}${more}`); return [r.total, r.places.map((p: any) => p.id)]; };
+    expect(await who("wedge")).toEqual([2, ["a", "b"]]);
+    expect(await who("paid")).toEqual([3, expect.arrayContaining(["a", "b", "only"])]);
+    expect(await who("only-paid")).toEqual([1, ["only"]]);
+    expect(await who("only-paid", "&sort=long")).toEqual([1, ["only"]]);
+    expect(await who("only-wedge")).toEqual([0, []]);
+    await h.env.LICENSED_DB!.prepare("UPDATE lic_clubs SET linked = 0 WHERE id = 'c-a'").run();
+    expect(await who("only-wedge")).toEqual([1, ["a"]]);
+    await h.env.LICENSED_DB!.prepare("UPDATE lic_clubs SET linked = 1 WHERE id = 'c-a'").run();
+    await h.env.LICENSED_DB!.batch(["('clubs', 3)", "('linked', 2)", "('courses', 6)", "('cards', 5)"].map((v) => h.env.LICENSED_DB!.prepare(`INSERT INTO lic_totals VALUES ${v}`)));
+    expect((await h.json("/admin/api/places/counts", { as: VIEWER })).body).toMatchObject({ all: 3, wedge: 2, paid: 3, both: 2, only_wedge: 0, only_paid: 1, paid_cards: 5, wedge_cards: 0, courses: { all: 6, wedge: 0, paid: 6, only_wedge: 0, only_paid: 2 } });
+    await h.env.OSM_DB!.batch([["o1", "a"], ["o2", "a"], ["o3", "z"]].map(([id, w]) => h.env.OSM_DB!.prepare("INSERT INTO osm_courses (id, wedge_id, latitude, longitude, grade, holes, holes_par, holes_si, greens, tees, holes_json, shapes_json, data_date) VALUES (?, ?, 40, -100, 'C', 0, 0, 0, 0, 0, '[]', '{}', '2026-01-01')").bind(id, w)));
+    expect((await h.json("/admin/api/places/counts", { as: VIEWER })).body.courses).toEqual({ all: 7, wedge: 3, paid: 6, only_wedge: 1, only_paid: 2 });
+    await h.env.OSM_DB!.prepare("DELETE FROM osm_courses WHERE id IN ('o1','o2','o3')").run();
+    await h.env.LICENSED_DB!.prepare("DELETE FROM lic_totals").run();
     // Nine holes played twice isn't 3,600 yards of golf.
     expect((await list("q=fictional a")).places[0]).toMatchObject({ yards: 1800 });
     await h.env.LICENSED_DB!.prepare("DELETE FROM lic_courses WHERE id LIKE 'y-%'").run();
@@ -129,6 +144,9 @@ describe("how complete each venue is", () => {
     if (sent.status !== 200) throw new Error(JSON.stringify([start, sent.body]));
     expect(sent.body.state).toBe("needs_review");
     const state = async () => (await h.db.first<{ state: string }>("SELECT state FROM import_batches WHERE id = ?", [start.id]))!.state;
+    // On from the start, and it stays off once an admin says so.
+    expect((await h.json("/admin/api/autopilot", { as: VIEWER })).body).toEqual({ on: true, by: null, at: null });
+    expect((await h.json("/admin/api/autopilot", { ...post({ on: false }), as: ADMIN })).body).toMatchObject({ on: false, by: ADMIN });
     await autopilotTurn(h.env, db); expect(await state()).toBe("needs_review");
     expect((await h.json("/admin/api/autopilot", { ...post({ on: true }), as: REVIEWER })).status).toBe(403);
     expect((await h.json("/admin/api/autopilot", { ...post({ on: true }), as: ADMIN })).body).toMatchObject({ on: true, by: ADMIN });

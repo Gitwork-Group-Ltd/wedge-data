@@ -116,6 +116,7 @@ export interface Place {
 }
 export interface Richness { score: number; band: "green" | "amber" | "red"; own: boolean; with_provider: number; parts: { key: string; label: string; from: "wedge" | "provider" | null }[] }
 export interface Picture { id: string | null; kind: "photo" | "aerial"; url: string; title: string; credit: string; licence: string; licence_url: string | null; page_url: string | null }
+export interface Counts { all: number; wedge: number; paid: number; both: number; only_wedge: number; only_paid: number; coming: number; courses: { all: number; wedge: number; paid: number; only_wedge: number; only_paid: number }; wedge_cards: number; paid_cards: number }
 export interface Places { places: Place[]; total: number; page: number; countries: { code: string; n: number }[]; suggested: boolean }
 export interface ImportBatch {
   id: string; source_id: string; source_name: string; licence: string; attribution: string; title: string; state: "uploading" | "needs_review" | "publishing" | "done" | "rejected";
