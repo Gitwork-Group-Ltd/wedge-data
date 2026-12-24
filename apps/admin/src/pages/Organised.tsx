@@ -17,7 +17,7 @@ const num = (n: number) => n.toLocaleString("en-GB");
 export function Organised({ me }: { me: Me }) {
   const load = useLoad<Data>("/organised");
   useFresh(load);
-  const pilot = useLoad<{ on: boolean; by: string | null; at: string | null }>("/autopilot");
+  const pilot = useLoad<{ on: boolean; by: string | null; at: string | null; a_day: number }>("/autopilot");
   const [open, setOpen] = useState<Kind | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "good" | "bad"; text: string } | null>(null);
@@ -35,7 +35,7 @@ export function Organised({ me }: { me: Me }) {
           {pilot.data && <section className="panel" aria-labelledby="pilot">
             <div className="section-head"><div>
               <h2 id="pilot">Autopilot is {pilot.data.on ? "on" : "off"}</h2>
-              <p>{pilot.data.on ? "The hub publishes by itself:" : "Turn it on and the hub publishes by itself, instead of waiting for you to press each button:"} waiting venue lists, up to 3,500 new venues a day, anything in Review that passed every check, the AI's own decisions where it's sure (up to 100 a day), what each venue is, and matched requests.</p>
+              <p>{pilot.data.on ? "The hub publishes by itself:" : "Turn it on and the hub publishes by itself, instead of waiting for you to press each button:"} waiting venue lists, up to {pilot.data.a_day.toLocaleString("en-GB")} new venues a day, anything in Review that passed every check, the AI's own decisions where it's sure (up to 100 a day), what each venue is, and matched requests.</p>
               <p className="muted">It never approves a source's terms, renames or moves a live venue, or publishes something we have no right to. What the AI isn't sure of is left as it is, and nobody is asked.{pilot.data.on && pilot.data.by && ` Turned on by ${pilot.data.by}.`}</p>
             </div>{roleAtLeast(me.role, "admin") && <button className={pilot.data.on ? "" : "primary"} disabled={busy} onClick={async () => {
               setBusy(true); setMessage(null);

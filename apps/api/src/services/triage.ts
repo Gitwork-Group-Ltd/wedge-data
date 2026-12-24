@@ -13,7 +13,7 @@ import { badRequest, conflict } from "../lib/errors.js";
 import { nowIso } from "../lib/ids.js";
 import { AuditRepo, auditStmt } from "../repo/audit.js";
 import { aiReady, askAi } from "./ai.js";
-import { autopilot, PILOT } from "./autopilot.js";
+import { autopilot, PILOT, venuesADay } from "./autopilot.js";
 import { secondOpinion } from "./check.js";
 import { buildCandidate, claimsFor, getProposal, internalConflicts, proposalDetail, rejectProposal } from "./proposals.js";
 import { publishProposal } from "./publish.js";
@@ -140,7 +140,7 @@ export async function waiting(env: Env, db: SqlDb) {
   ]);
   const shown = rows.map(({ reasons_json, advice_json, ...r }) => ({ ...r, reasons: JSON.parse(reasons_json) as Reason[], advice: advice_json ? forPeople(JSON.parse(advice_json) as Advice) : null }));
   const look = shown.filter((r) => r.pile === "look");
-  return { pilot: pilot.on, done, look, ready: shown.filter((r) => r.pile === "ready"), kept, left: left!.n, also: also! };
+  return { pilot: pilot.on, done, look, ready: shown.filter((r) => r.pile === "ready"), kept, left: left!.n, also: { ...also!, a_day: venuesADay(env) } };
 }
 const forPeople = ({ verdict, why, picks }: Advice) => ({ verdict, why, picks });
 

@@ -63,7 +63,7 @@ function ToDo({ me }: { me: Me }) {
           <section className="panel" aria-labelledby="hand">
             <div className="section-head"><div>
               <h2 id="hand">Let the AI do all of this</h2>
-              <p>It publishes what passed every check, decides the rest where it's sure, and leaves alone what it isn't. That includes the waiting venue lists{d.also.list_venues > 0 && `, ${d.also.list_venues.toLocaleString("en-GB")} new venues at up to 3,500 a day`}. You won't be asked again, and you can turn it off any time.</p>
+              <p>It publishes what passed every check, decides the rest where it's sure, and leaves alone what it isn't. That includes the waiting venue lists{d.also.list_venues > 0 && `, ${d.also.list_venues.toLocaleString("en-GB")} new venues at up to ${d.also.a_day.toLocaleString("en-GB")} a day`}. You won't be asked again, and you can turn it off any time.</p>
             </div>{roleAtLeast(me.role, "admin") ? <button className="primary" disabled={!!busy} onClick={handOver}>{busy === "pilot" ? "Turning it on…" : "Turn on Autopilot"}</button> : <span className="muted">An admin can turn it on</span>}</div>
           </section>
           {left > 0 && <p className="muted">Checking {plural(left, "more")}…</p>}

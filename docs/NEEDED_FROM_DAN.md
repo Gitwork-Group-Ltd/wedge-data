@@ -32,7 +32,7 @@
 
 | # | Item | Why | Until then |
 |---|---|---|---|
-| 10 | **Approval for Workers Paid ($5/month)** | Containers for the agent. Also lifts the daily write limit, which is what holds back the venue lists now. | About 3,500 new venues a day, so a week or more for the lists we hold |
+| 10 | **Approval for Workers Paid ($5/month)** | Containers for the agent. Also lifts the daily write limit, which is what holds back the venue lists now. | About 2,500 new venues a day, so nearly two weeks for the lists we hold, and the paid provider's other 25,000 clubs go in over the same days |
 | 11 | **Model provider and monthly cap** | Hosted model for Hermes. I suggest a £20 cap for the evaluation. | Ollama on your Mac for testing |
 | 12 | **20 hand-checked courses** (can overlap item 6) | Agent accuracy baseline | None for the gate |
 

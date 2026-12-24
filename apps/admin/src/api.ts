@@ -91,7 +91,7 @@ export interface ReviewData {
   done: { id: string; title: string; state: "approved" | "rejected"; decided_at: string; note: string | null }[];
   look: Waiting[]; ready: Waiting[]; left: number;
   kept: { source: string; root_type: string; n: number; approved: number }[];
-  also: { lists: number; list_venues: number; sources: number; requests: number; kinds: number };
+  also: { lists: number; list_venues: number; a_day: number; sources: number; requests: number; kinds: number };
 }
 export interface ProposalSummary { id: string; root_type: string; title: string; created_via: string; created_at: string; claim_count: number; source_count: number; decided_by: string | null; decided_at: string | null; is_fixture: number }
 export interface Source {

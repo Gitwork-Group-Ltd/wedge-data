@@ -34,7 +34,7 @@ import { answer, ASKED, checkRequest } from "../services/signin.js";
 import { originOf } from "./signin.js";
 import { agentState, dataMap, integrationStatus } from "../services/layers.js";
 import { acceptKind, progress, setKind, sorted } from "../services/organise.js";
-import { autopilot, setAutopilot } from "../services/autopilot.js";
+import { autopilot, setAutopilot, venuesADay } from "../services/autopilot.js";
 import { hidePhoto, picturesOf } from "../services/photos.js";
 import { richnessOf } from "../services/richness.js";
 import { ask } from "../services/ask.js";
@@ -401,7 +401,7 @@ admin.post("/ask", requireUser("viewer"), async (c) => {
 });
 
 /** The switch that lets the hub press its own safe buttons. */
-admin.get("/autopilot", requireUser("viewer"), async (c) => c.json(await autopilot(new D1Adapter(c.env.CORE_DB))));
+admin.get("/autopilot", requireUser("viewer"), async (c) => c.json({ ...(await autopilot(new D1Adapter(c.env.CORE_DB))), a_day: venuesADay(c.env) }));
 admin.post("/autopilot", requireUser("admin"), async (c) => c.json(await setAutopilot(new D1Adapter(c.env.CORE_DB), actorId(c.var.actor), bool01(await jsonBody(c), "on") === 1)));
 admin.post("/photos/:id/hide", requireUser("reviewer"), async (c) => { await hidePhoto(new D1Adapter(c.env.CORE_DB), actorId(c.var.actor), c.req.param("id")); return c.json({ ok: true }); });
 
