@@ -1,0 +1,149 @@
+/** The hub's own reader and sorter, with a scripted model. Every club here is made up. */
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { D1Adapter } from "../src/lib/db.js";
+import { aiUsed, firstJson, MODEL } from "../src/services/ai.js";
+import { setAutopilot } from "../src/services/autopilot.js";
+import { readerTurn } from "../src/services/reader.js";
+import { ownSite } from "../src/services/sites.js";
+import { ADMIN, fixtureSource, harness, post, REVIEWER, VIEWER, type Harness } from "./helpers.js";
+
+const PARS = [4, 3, 5, 4, 4, 3, 4, 5, 4], WHITE = [391, 164, 512, 405, 367, 188, 422, 541, 378];
+const card = `<title>Card</title><p>All distances in yards.</p><table><tr><td>Hole</td><td>White</td><td>Par</td></tr>${PARS.map((p, i) => `<tr><td>${i + 1}</td><td>${WHITE[i]}</td><td>${p}</td></tr>`).join("")}</table>`;
+const page = (b: string, type = "text/html") => new Response(b, { headers: { "content-type": type } });
+
+let h: Harness, db: D1Adapter, asked: string[], answer: (prompt: string) => unknown, sites: Record<string, () => Response>, calls: string[];
+beforeEach(async () => {
+  asked = []; calls = []; answer = () => ({ facts: [] });
+  const AI = {
+    run: async (model: string, o: { messages: { content: string }[] }) => { expect(model).toBe(MODEL); asked.push(o.messages[0]!.content); return { choices: [{ message: { content: "```json\n" + JSON.stringify(answer(o.messages[0]!.content)) + "\n```" } }], usage: { prompt_tokens: 1000, completion_tokens: 100 } }; },
+    toMarkdown: async () => ({ id: "x", name: "page.pdf", mimeType: "application/pdf", format: "markdown", tokens: 1, data: `Distances in yards. secretary@club.example.test\n\n| Hole | White | Par |\n| --- | --- | --- |\n${PARS.map((p, i) => `| ${i + 1} | ${WHITE[i]} | ${p} |`).join("\n")}` }),
+  } as unknown as Ai;
+  h = await harness({ AI });
+  db = new D1Adapter(h.env.CORE_DB);
+  vi.stubGlobal("fetch", async (url: string) => { calls.push(url); return url.endsWith("/robots.txt") ? new Response("", { status: 404 }) : sites[url]?.() ?? new Response("", { status: 404 }); });
+});
+afterEach(async () => { vi.unstubAllGlobals(); await h.stop(); });
+
+const venue = (id: string, name: string, website: string | null, locality = "Madeup") => db.run(
+  "INSERT INTO venues (id, status, name, normalised_name, country_code, locality, website, is_fixture, created_at, updated_at) VALUES (?1, 'published', ?2, lower(?2), 'GB', ?4, ?3, 1, '2026-01-01', '2026-01-01')", [id, name, website, locality]);
+const admin = (path: string, body: object = {}, as = ADMIN) => h.json(`/admin/api${path}`, { ...post(body), as });
+async function roster(approve = true) {
+  const s = (await admin("/sources", { ...fixtureSource, name: "Fictional club sites" })).body.id;
+  if (approve) await admin(`/sources/${s}/review`, { status: "approved" });
+  const i = (await admin("/integrations", { name: "Club websites", kind: "page", roster: true, source_id: s, every_hours: 2160 })).body.id;
+  return { s, i, on: async () => { expect((await admin(`/integrations/${i}/test`)).body).toMatchObject({ ok: true }); expect((await admin(`/integrations/${i}/enabled`, { enabled: true })).status).toBe(200); } };
+}
+const work = () => db.all<{ url: string; state: string; detail: string | null; venue_id: string }>("SELECT url, state, detail, venue_id FROM work_items ORDER BY created_at, url");
+
+describe("answers and addresses", () => {
+  it("finds the data in an answer, however it's wrapped", () => {
+    expect(firstJson('Sure {not json} here: {"a":"}\\"{","b":[1]} done')).toEqual({ a: '}"{', b: [1] });
+    expect(() => firstJson("no idea")).toThrow();
+  });
+  it("only counts a club's own site", () => {
+    expect(ownSite("http://www.dunes.example.test/home")).toBe("https://www.dunes.example.test/home");
+    for (const u of ["https://www.facebook.com/dunes", "https://visitors.brsgolf.com/x", "https://forms.gle/x", "nonsense", "https://10.0.0.1/"]) expect(ownSite(u)).toBeNull();
+  });
+});
+
+describe("reading club websites", () => {
+  it("goes from the venues list to a scorecard in Review, without publishing or repeating itself", async () => {
+    await venue("a", "Fictional Dunes", "http://dunes.example.test/");
+    await venue("b", "Fictional Moor", "https://group.example.test/");
+    await venue("c", "Fictional Vale", "https://group.example.test/");
+    await venue("d", "Fictional Page", "https://www.facebook.com/x");
+    sites = {
+      "https://dunes.example.test/": () => page(`<h1>Fictional Dunes</h1><p>Welcome to the club, open to all.</p><a href="/scorecard">Scorecard</a><a href="/card.pdf">Course guide</a>`),
+      "https://dunes.example.test/scorecard": () => page(card),
+      "https://dunes.example.test/card.pdf": () => page("%PDF", "application/pdf"),
+    };
+    await setAutopilot(db, "admin@example.test", false);
+    const r = await roster();
+    await r.on();
+    await readerTurn(h.env, db);
+    expect((await work()).map((w) => [w.venue_id, w.state])).toEqual(expect.arrayContaining([["a", "queued"], ["b", "nothing"], ["c", "nothing"], ["d", "nothing"]]));
+    await readerTurn(h.env, db);
+    expect(asked).toHaveLength(0); // a home page with no scorecard costs nothing
+    await readerTurn(h.env, db);
+    await readerTurn(h.env, db);
+    // Sorting what the page gave it takes a turn of its own, then it carries on reading.
+    await readerTurn(h.env, db);
+    expect(asked.length).toBeGreaterThan(0);
+    const props = await db.all<{ root_id: string; state: string; created_via: string; created_by: string }>("SELECT root_id, state, created_via, created_by FROM proposals");
+    // The web page and the PDF are about the same course, so they mustn't make two.
+    expect(props).toHaveLength(2);
+    expect(new Set(props.map((p) => p.root_id)).size).toBe(1);
+    expect(props[0]).toMatchObject({ state: "needs_review", created_via: "agent", created_by: "token:hub-reader" });
+    expect((await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM claims WHERE entity_type = 'hole_tee' AND field = 'length'"))!.n).toBe(18);
+    expect((await db.first<{ venue_id: string }>("SELECT venue_id FROM courses"))!.venue_id).toBe("a");
+    expect((await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM publications"))!.n).toBe(0);
+    expect(await aiUsed(db)).toBe(asked.length * 10); // 1,000 in and 100 out, rounded up
+    const before = calls.length;
+    await readerTurn(h.env, db);
+    await readerTurn(h.env, db);
+    expect(calls.length).toBe(before);
+    expect((await h.json("/admin/api/integrations", { as: VIEWER })).body.integrations[0]).toMatchObject({ roster: 1, status: "Working" });
+  });
+
+  it("does nothing without an approved source, a model, or anything left of today's allowance", async () => {
+    await venue("a", "Fictional Dunes", "https://dunes.example.test/");
+    sites = { "https://dunes.example.test/": () => page(card) };
+    const r = await roster(false);
+    expect((await admin(`/integrations/${r.i}/test`)).status).toBe(403);
+    await readerTurn(h.env, db);
+    expect(await work()).toEqual([]);
+    await admin(`/sources/${r.s}/review`, { status: "approved" });
+    await r.on();
+    const seen = calls.length;
+    await readerTurn({ ...h.env, AI: undefined }, db);
+    await readerTurn({ ...h.env, AI_DAILY_NEURONS: "0" }, db);
+    expect(await work()).toEqual([]);
+    expect(calls.length).toBe(seen);
+  });
+});
+
+describe("sorting requests", () => {
+  it("suggests from our own venues only, and a person decides", async () => {
+    await venue("v1", "Imaginary Heath Golf Club", null, "Eastham");
+    await venue("v2", "Imaginary Heath Park", null, "Westham");
+    const add = (id: string, name: string, venueId: string, n: number) => db.run("INSERT INTO course_requests (id, requested_name, normalised_name, country_code, demand_count, status, first_requested_at, last_requested_at, found, venue_id, looked_at, created_at, updated_at) VALUES (?1, ?2, lower(?2), 'GB', ?4, 'pending', '2026-01-01', '2026-01-01', 'maybe', ?3, '2026-01-01', '2026-01-01', '2026-01-01')", [id, name, venueId, n]);
+    await add("r1", "Imaginary Heath West", "v1", 5);
+    await add("r2", "Provider Only Links", "lic-1", 4);
+    await add("r3", "Imaginary Heath", "v2", 3);
+    answer = () => ({ answers: [{ request: 1, venue: 2, sure: true }, { request: 3, venue: 1, sure: false }, { request: 9, venue: 1, sure: true }, { request: 2, venue: 1, sure: true }] });
+    await readerTurn(h.env, db);
+    expect(asked.filter((a) => a.startsWith("Golfers typed"))).toHaveLength(1);
+    expect(asked[0]).not.toContain("Provider Only");
+    const list = async (f = "") => (await h.json(`/admin/api/requests?found=${f}`, { as: VIEWER })).body;
+    expect(await list("ai")).toMatchObject({ total: 1, suggestions: 1, requests: [{ id: "r1", found: "maybe", ai_venue_name: expect.stringContaining("Imaginary Heath") }] });
+    await readerTurn(h.env, db);
+    // The request isn't asked about again. With nothing left to sort, the turn goes to the next job.
+    expect(asked.filter((a) => a.startsWith("Golfers typed"))).toHaveLength(1);
+    expect((await admin("/requests/accept-suggestions", {}, VIEWER)).status).toBe(403);
+    expect((await admin("/requests/accept-suggestions", {}, REVIEWER)).body).toEqual({ accepted: 1 });
+    expect((await admin("/requests/r2/decide", { venue_id: null }, REVIEWER)).status).toBe(200);
+    expect((await admin("/requests/r3/decide", { venue_id: "v1" }, REVIEWER)).status).toBe(200);
+    expect((await admin("/requests/r3/decide", { venue_id: "nope" }, REVIEWER)).status).toBe(404);
+    expect((await list()).counts).toEqual(expect.arrayContaining([expect.objectContaining({ found: "held", n: 2 }), expect.objectContaining({ found: "none", n: 1 })]));
+  });
+});
+
+describe("reading a club's own details", () => {
+  const read = async (text: string, facts: unknown, want = ["opening_hours", "phone", "designer", "opened_year", "holes_total"]) => {
+    let said = "";
+    const { readDetails } = await import("../../../agent/read.mjs");
+    return { out: await readDetails({ title: null, text }, async (p: string) => { said = p; return { facts }; }, want), said };
+  };
+  const PAGE = "Welcome to Imaginary Heath\nOur menu changes weekly\nThe restaurant has a lovely view\nThe course is open Monday to Sunday 7am to 8pm\nDesigned by Ada Fictional in 1923, when the club was founded\nCall 01234 567890";
+  it("keeps what the page says, word for word, and drops the rest", async () => {
+    const { out, said } = await read(PAGE, [
+      { fact: "opening_times", value: "Monday to Sunday 7am to 8pm", quote: "" }, { fact: "designer", value: "Ada Fictional", quote: "" }, { fact: "year_opened", value: "1923", quote: "" },
+      { fact: "phone", value: "09999 000000", quote: "" }, { fact: "number_of_holes", value: "18", quote: "" }]);
+    expect(out.map((v) => [v.field, v.value])).toEqual([["opening_hours", "Monday to Sunday 7am to 8pm"], ["designer", "Ada Fictional"], ["opened_year", 1923]]);
+    expect(said).not.toContain("Our menu changes weekly");
+  });
+  it("asks nothing when there's nothing missing, or nothing to read", async () => {
+    expect(await read(PAGE, [], [])).toEqual({ out: [], said: "" });
+    expect(await read("Welcome\nA lovely place", [])).toEqual({ out: [], said: "" });
+  });
+});

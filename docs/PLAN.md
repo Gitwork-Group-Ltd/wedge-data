@@ -61,7 +61,7 @@ Unchanged from v1:
                          │ JWT
  apps/admin (React, Vite, MapLibre) ──► apps/api (Hono Worker)
                                          ├─ /admin/*  Access JWT + D1 role
-                                         ├─ /mcp      agent token (6 research tools)
+                                         ├─ /mcp      agent token (5 research tools)
                                          ├─ /mcp-staff staff token (read + intake tools, replaces Foundry's)
                                          ├─ /v1/*     API keys, published data only
                                          ├─ /intake/* scoped tokens for request and scorecard intake
@@ -190,7 +190,7 @@ The core idea stays: claims come from source records, people approve them, and i
 | 1. Slice | Monorepo, CI (tests, secret scan, denylist scan), schema, Access, roles, tokens, source registry, claims, proposals, review, publish, rollback, `/v1` read API, basic admin | Fictional course end to end. Unauthorised approval fails. Rollback works. Secret scan clean. | Free |
 | 2a. Coverage | Wedge catalogue comparison (section 6), request import (direct API pull, PII stripped), equipment import, OSM pipeline (Geofabrik UK extract and osmium), matching with reasons, coverage dashboard, open OSM export | Real UK report with grades, demand and denominators. Match precision on 50+ hand-labelled courses. Cranham shows "exists, needs mapping". | Free |
 | 2b. Foundry takeover | Intake endpoints, `/mcp-staff`, equipment compatibility route, Slack alert, parallel run | One week of matching counts between Foundry and the hub. Your go-ahead for steps 2 to 4 of the cutover. | Free |
-| 3. Agent | `/mcp` (6 tools), Hermes container on cron, skills, caps, 20-course evaluation, Obsidian export to `vault/generated` | 10 real courses, every claim sourced, zero agent publications, spend caps tested | Workers Paid $5/month plus model spend (cap proposed at £20 for the evaluation) |
+| 3. Agent | `/mcp` (5 tools, built early in Phase 1), Hermes container on cron, skills, caps, 20-course evaluation, Obsidian export to `vault/generated` | 10 real courses, every claim sourced, zero agent publications, spend caps tested | Workers Paid $5/month plus model spend (cap proposed at £20 for the evaluation) |
 | 4. Pilot | 100 most-requested pending courses, scorecard intake live if data is ready, monitoring, backup restore drill | All 100 published, rejected, or marked not found/blocked. Acceptance rate, review time, errors, cost per course. | As Phase 3 |
 | 5. Handover | Runbook, integration proposal for the Wedge backend (and the community DB), paid-hosting plan with current prices, Foundry golf code removal pull request | Your sign-off | none |
 

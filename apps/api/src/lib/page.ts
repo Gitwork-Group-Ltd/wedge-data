@@ -1,0 +1,211 @@
+/** Turning web pages and feeds into plain text and links. Everything here handles untrusted input. */
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "-", mdash: "-", rsquo: "'", lsquo: "'", rdquo: '"', ldquo: '"', pound: "£", eacute: "é", hellip: "..." };
+
+export function decode(s: string): string {
+  return s.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi, (m, e: string) => {
+    if (e[0] !== "#") return ENTITIES[e.toLowerCase()] ?? m;
+    const n = e[1]!.toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
+    return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : "";
+  });
+}
+
+const tidy = (s: string) => s.replace(/[ \t\u00a0\u200b]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{2,}/g, "\n").trim();
+const line = (s: string) => tidy(s).replace(/\n/g, " ");
+
+/** People's contact details aren't golf data. They go before anything reads or keeps the text. */
+export const dropEmails = (s: string) => s.replace(/[\w.+-]{1,64}@[\w-]{1,63}(\.[\w-]{1,63})+/g, "[email removed]");
+
+export interface PageContent {
+  title: string | null;
+  text: string;
+  links: { url: string; text: string }[];
+}
+
+/** True for the same site, with or without www, and its subdomains. */
+export function sameSite(a: string, b: string): boolean {
+  const h = (u: string) => new URL(u).hostname.toLowerCase().replace(/^www\./, "");
+  const x = h(a), y = h(b);
+  return x === y || x.endsWith(`.${y}`) || y.endsWith(`.${x}`);
+}
+
+interface Handlers {
+  text: (text: string, raw: boolean) => void;
+  /** Return true to skip everything up to the matching closing tag. */
+  tag: (name: string, closing: boolean, attrs: string) => boolean | void;
+}
+
+/** One forward pass over markup, never looking back, so no page can make it slow. */
+function walk(src: string, on: Handlers): void {
+  let i = 0;
+  let gt = -1;
+  const findGt = (from: number) => { if (gt < from) gt = src.indexOf(">", from); return gt; };
+  while (i < src.length) {
+    const lt = src.indexOf("<", i);
+    if (lt < 0) return on.text(src.slice(i), false);
+    if (lt > i) on.text(src.slice(i, lt), false);
+    if (src.startsWith("<!--", lt)) {
+      const end = src.indexOf("-->", lt + 4);
+      if (end < 0) return;
+      i = end + 3;
+      continue;
+    }
+    if (src.startsWith("<![CDATA[", lt)) {
+      const end = src.indexOf("]]>", lt + 9);
+      if (end < 0) return;
+      on.text(src.slice(lt + 9, end), true);
+      i = end + 3;
+      continue;
+    }
+    if (findGt(lt) < 0) return;
+    const inner = src.slice(lt + 1, Math.min(gt, lt + 2000));
+    const m = /^(\/?)([a-z][a-z0-9:]*)/i.exec(inner);
+    if (!m) {
+      // "<" on its own is text. "<!doctype" and "<?xml" are not.
+      if (inner[0] === "!" || inner[0] === "?") i = gt + 1;
+      else { on.text("<", true); i = lt + 1; }
+      continue;
+    }
+    const name = m[2]!.toLowerCase();
+    i = gt + 1;
+    if (on.tag(name, m[1] === "/", inner.slice(m[0].length)) && !m[1]) {
+      const close = new RegExp(`</${name}`, "gi");
+      close.lastIndex = i;
+      const end = close.exec(src);
+      if (!end) return;
+      i = end.index;
+    }
+  }
+}
+
+function attr(attrs: string, name: string): string | null {
+  const m = new RegExp(`(?:^|\\s)${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i").exec(attrs);
+  return m ? decode(m[1] ?? m[2] ?? m[3] ?? "") : null;
+}
+
+const SKIP = new Set(["script", "style", "noscript", "svg", "template", "iframe"]);
+const BREAKS = new Set(["p", "div", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "section", "table", "dt", "dd"]);
+
+export function readHtml(html: string, base: string, maxText = 40_000): PageContent {
+  const links = new Map<string, string>();
+  const out: string[] = [];
+  let title = "";
+  let inTitle = false;
+  let link: string | null = null;
+  walk(html, {
+    text(t, raw) {
+      const s = raw ? t : decode(t);
+      if (inTitle) { if (title.length < 500) title += s; return; }
+      out.push(s.replace(/\s+/g, " "));
+      if (link !== null && links.get(link)!.length < 80) links.set(link, links.get(link)! + s);
+    },
+    tag(name, closing, attrs) {
+      if (SKIP.has(name)) return true;
+      if (name === "title") inTitle = !closing;
+      else if (name === "a") {
+        link = null;
+        const href = closing || links.size >= 60 ? null : attr(attrs, "href");
+        if (href) {
+          try {
+            const u = new URL(href, base);
+            u.hash = "";
+            if (u.protocol === "https:" && sameSite(u.href, base) && u.href !== base && !/\.(jpe?g|png|gif|webp|svg|css|js|zip|mp4|ics)$/i.test(u.pathname)) {
+              link = u.href;
+              if (!links.has(link)) links.set(link, "");
+            }
+          } catch { /* not a link we can use */ }
+        }
+      } else if (closing && (name === "td" || name === "th")) out.push(" | "); // a scorecard row stays on one line
+      else if (name === "br" || (closing && BREAKS.has(name))) out.push("\n");
+      else out.push(" ");
+    },
+  });
+  return {
+    title: title.trim() ? line(title).slice(0, 200) : null,
+    text: dropEmails(tidy(out.join(""))).slice(0, maxText),
+    links: [...links].map(([url, t]) => ({ url, text: line(t).slice(0, 80) })),
+  };
+}
+
+export interface FeedItem {
+  url: string;
+  title: string | null;
+}
+
+/** RSS 2.0, RSS 1.0 and Atom. Returns null when it isn't a feed. */
+export function readFeed(xml: string, base: string): FeedItem[] | null {
+  if (!/<(rss|feed|rdf:RDF)\b/i.test(xml.slice(0, 2000))) return null;
+  const out = new Map<string, FeedItem>();
+  let item: { title: string; link: string } | null = null;
+  let inside: "title" | "link" | null = null;
+  walk(xml, {
+    text(t, raw) {
+      if (item && inside && item[inside].length < 2000) item[inside] += (raw ? t : decode(t)).slice(0, 2000);
+    },
+    tag(name, closing, attrs) {
+      if (name === "item" || name === "entry") {
+        if (!closing) item = { title: "", link: "" };
+        else if (item && out.size < 50) {
+          try {
+            const u = new URL(item.link.trim(), base);
+            u.hash = "";
+            // Titles often hold escaped HTML, so strip tags once more.
+            const t = line(decode(item.title.slice(0, 500).replace(/<[^>]*>/g, " ")));
+            if (item.link.trim() && u.protocol === "https:") out.set(u.href, { url: u.href, title: t ? dropEmails(t).slice(0, 200) : null });
+          } catch { /* skip an entry without a usable link */ }
+        }
+        if (closing) item = null;
+        inside = null;
+      } else if (name === "title" || name === "link") {
+        inside = closing || attrs.endsWith("/") ? null : name;
+        const href = name === "link" && !closing ? attr(attrs, "href") : null;
+        if (href && item && !item.link && (attr(attrs, "rel") ?? "alternate") === "alternate") item.link = href;
+      }
+    },
+  });
+  return [...out.values()];
+}
+
+/** RFC 9309: the group for our name, or *, and the longest matching rule wins. */
+export function robotsAllows(robots: string, url: string, agent = "golf-data-hub"): boolean {
+  const groups: { agents: string[]; rules: { allow: boolean; path: string }[] }[] = [];
+  let open = false;
+  for (const line of robots.split(/\r?\n/)) {
+    const m = /^\s*(user-agent|allow|disallow)\s*:\s*([^#]*)/i.exec(line);
+    if (!m) continue;
+    const value = m[2]!.trim();
+    if (m[1]!.toLowerCase() === "user-agent") {
+      if (!open) groups.push({ agents: [], rules: [] });
+      groups[groups.length - 1]!.agents.push(value.toLowerCase());
+      open = true;
+    } else {
+      open = false;
+      if (value && groups.length) groups[groups.length - 1]!.rules.push({ allow: m[1]!.toLowerCase() === "allow", path: value });
+    }
+  }
+  const mine = groups.filter((g) => g.agents.includes(agent));
+  const rules = (mine.length ? mine : groups.filter((g) => g.agents.includes("*"))).flatMap((g) => g.rules);
+  const u = new URL(url);
+  const path = u.pathname + u.search;
+  let best = { len: -1, allow: true };
+  for (const r of rules) {
+    if (!matches(r.path, path)) continue;
+    if (r.path.length > best.len || (r.path.length === best.len && r.allow)) best = { len: r.path.length, allow: r.allow };
+  }
+  return best.allow;
+}
+
+/** Wildcard match without a regular expression, so a hostile robots.txt can't stall us. */
+function matches(rule: string, path: string): boolean {
+  const end = rule.endsWith("$");
+  const parts = (end ? rule.slice(0, -1) : rule).split("*");
+  if (!path.startsWith(parts[0]!)) return false;
+  let at = parts[0]!.length;
+  for (let i = 1; i < parts.length; i++) {
+    const last = i === parts.length - 1;
+    const found = last && end ? (path.length - parts[i]!.length >= at && path.endsWith(parts[i]!) ? path.length - parts[i]!.length : -1) : path.indexOf(parts[i]!, at);
+    if (found < 0) return false;
+    at = found + parts[i]!.length;
+  }
+  return !end || at === path.length;
+}

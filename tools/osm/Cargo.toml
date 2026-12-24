@@ -1,0 +1,11 @@
+[package]
+name = "golfplanet"
+version = "0.1.0"
+edition = "2021"
+[[bin]]
+name = "golfplanet"
+path = "src/main.rs"
+[dependencies]
+libdeflater = "1"
+[profile.release]
+opt-level = 3

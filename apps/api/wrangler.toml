@@ -1,0 +1,60 @@
+# Placeholder config. Real database ids, Access team and AUD come from Cloudflare
+# (dashboard vars/secrets) or a gitignored wrangler.local.toml. No secrets here.
+name = "golf-data-hub-api"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+# Previews get their own address, which the Access rule on /admin would not cover.
+preview_urls = false
+
+# The admin app is served by the same Worker, so sign-in and API share one origin.
+[assets]
+directory = "../admin/dist"
+
+[vars]
+ENVIRONMENT = "development"
+ACCESS_TEAM_DOMAIN = "example.cloudflareaccess.com"
+ACCESS_AUD = "replace-with-access-application-aud-tag"
+OSM_API_ENABLED = "false"
+# Used in links the hub sends to other platforms.
+PUBLIC_ORIGIN = "http://localhost:8787"
+
+[[d1_databases]]
+binding = "CORE_DB"
+database_name = "hub_core"
+database_id = "00000000-0000-0000-0000-000000000000"
+migrations_dir = "migrations/core"
+
+[[d1_databases]]
+binding = "OSM_DB"
+database_name = "hub_osm"
+database_id = "00000000-0000-0000-0000-000000000001"
+migrations_dir = "migrations/osm"
+
+[[d1_databases]]
+binding = "LICENSED_DB"
+database_name = "hub_licensed"
+database_id = "00000000-0000-0000-0000-000000000002"
+migrations_dir = "migrations/licensed"
+
+[[d1_databases]]
+binding = "BRAIN_DB"
+database_name = "hub_brain"
+database_id = "00000000-0000-0000-0000-000000000003"
+migrations_dir = "migrations/brain"
+
+[triggers]
+# Collecting, telling other platforms, then reading with AI. Free plan allows 5. Must match src/index.ts.
+crons = ["*/15 * * * *", "7,22,37,52 * * * *", "3-58/5 * * * *"]
+
+# Workers AI: 10,000 neurons a day are free, and the hub stops itself at AI_DAILY_NEURONS (9,000).
+# There's no local model, so this is switched on in the live config only.
+# [ai]
+# binding = "AI"
+
+
+# How often one address may ask to register an assistant.
+[[ratelimits]]
+name = "REGISTER_LIMIT"
+namespace_id = "1001"
+simple = { limit = 5, period = 60 }

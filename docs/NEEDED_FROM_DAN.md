@@ -2,13 +2,21 @@
 
 23 December 2026. Public, by Dan's decision.
 
-## Now (to start Phase 1)
+## Now
 
 | # | Item | Why | Until then |
 |---|---|---|---|
-| 1 | **Plan approval** | Gate 0 | Nothing built |
-| 3 | **Cloudflare access**: scoped API token (Workers, D1, R2, Queues edit; Access read) and which account and zone to use | Deploying anything | Local `wrangler dev` only |
-| 4 | **Access team name, plus reviewer and admin emails** | JWT verification and roles. Emails go into Access and D1, never Git. | Test signer, fictional users |
+| 28 | **A golf person to check the Guide**, 45 rules, 16 formats and 42 words | It's written from the 2023 Rules, but no referee has read it | It says so wherever it's shown |
+| 29 | **Costs outside the invoices we have**: hosting, data and API fees, and anything after June 2026. Add them on the Business page | Without them there's no profit or loss for any month | Revenue and older costs only |
+| 30 | **Tee time partners**: GolfNow and Lightspeed Golf both need Wedge to apply | No booking company offers live tee times openly | No tee times |
+| 26 | **Permission to work out handicaps** under the World Handicap System | Its rules limit who may | Don't show `/v1/scoring` in the app |
+| 27 | **Free sign-ups:** Awin, Companies House and Korea's data.go.kr | Equipment, club details and Korean courses | Not included |
+| 18 | **Send the permission emails** to Tour Edge, Lynx and Bridgestone | Their terms don't ban reuse but don't grant it | Their clubs are stored, not served |
+| 20 | **A WeatherKit key** from Wedge's Apple developer account | A second forecast | The free forecasts |
+| 15 | **Real sources to start with**: a few club pages or feeds, each with its terms checked in the registry | The agent needs something permitted to read | Fictional pages only |
+| 16 | **API keys for any provider you connect**, set as Worker secrets named `INTEGRATION_...` | The hub never stores keys | Those connections can't be tested |
+| 21 | **Two Actions secrets in Foundry's GitHub repository**, listed under Connect. Its next deploy picks them up. A third, for sending, is only needed while Wedge's older notes are still copied over | The hub feeds Foundry's Golf Data console | Its console says "backend offline" |
+| 22 | **A new golfapi.io key**, set as a Worker secret | The current one was shared in a screenshot | The current key still works |
 
 ## Phase 2
 
@@ -24,7 +32,7 @@
 
 | # | Item | Why | Until then |
 |---|---|---|---|
-| 10 | **Approval for Workers Paid ($5/month)** | Containers for the agent. Also lifts the CPU and D1 caps. | Agent runs locally only |
+| 10 | **Approval for Workers Paid ($5/month)** | Containers for the agent. Also lifts the daily write limit, which is what holds back the venue lists now. | About 3,500 new venues a day, so a week or more for the lists we hold |
 | 11 | **Model provider and monthly cap** | Hosted model for Hermes. I suggest a £20 cap for the evaluation. | Ollama on your Mac for testing |
 | 12 | **20 hand-checked courses** (can overlap item 6) | Agent accuracy baseline | None for the gate |
 
@@ -42,12 +50,17 @@
 | A | OK to publish the OSM-derived layer openly under ODbL? | Yes. It's what closes the share-alike risk. See PLAN section 9. |
 | B | Keep minimal reference rows of Wedge's catalogue (ID, name, country, rounded centre point, expiring), or match fully in memory each run? | Reference rows with expiry. Faster, and they never publish. |
 | C | Foundry's Care email classifier: keep in Foundry and forward to the hub? | Yes |
-| D | Wedge design tokens: use the Figma design system? | Yes, if you're happy for me to read the tokens from Figma |
+| D | `DESIGN.md` has no warning colour, and two of its badge pairings miss its contrast rule. Update it? | Yes. The hub uses Fairway Light and darker text until then |
+| F | Spend on Google Places, Mapbox, Algolia or Open-Meteo? | Not yet. The free venue directory, the hub's own search and WeatherKit cover the same ground |
+| G | Golfbert's $120,000 dataset? | Not yet. Check first that its terms allow storage, and see how far the free maps go |
 | E | `/v1/osm/*` go-live | Stays off until you say so |
 
 ## Answered already
 
+- Cloudflare account, API token, Zero Trust, first admin and first deploy (23 December 2026). **Done.**
+- Wedge design: `DESIGN.md` and the Figma Admin Portal. **Done.**
+- Plan v2 approved. **Yes.**
 - Build in the public repo, everything public for now, docs included. **Yes.**
-- GolfAPI course data is not stored. Compare only. **Yes.**
+- golfapi.io data is stored in its own database and never passed on. It replaces the earlier "compare only". **Yes.**
 - The hub takes over Foundry's golf data. **Yes.**
 - Oracle replaced, OSM risk designed out. **Proposed in PLAN v2.**

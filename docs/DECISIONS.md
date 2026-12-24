@@ -1,0 +1,118 @@
+# Decisions
+
+Small choices made while building. The larger ones are in `PLAN.md`.
+
+| Date | Decision | Why |
+|---|---|---|
+| 2026-12-23 | One Worker serves the admin app and the API | One origin, one sign-in |
+| 2026-12-23 | Conflicting values are never merged or averaged. A person picks one. | Keeps every value traceable |
+| 2026-12-23 | Rollback publishes a new version copied from an old one, and re-checks source rights | History stays intact, and withdrawn sources can't return |
+| 2026-12-23 | Reviewers' identities are kept in the hub but left out of `/v1` | API users don't need staff emails |
+| 2026-12-23 | Every connection belongs to a registry source | Terms decide what it may do |
+| 2026-12-23 | API keys for connections are Worker secrets named `INTEGRATION_*`. The hub stores only the name. | No secrets in the database or browser |
+| 2026-12-23 | A connection must pass a test before it can be switched on, and any edit switches it off | Nothing runs unchecked |
+| 2026-12-23 | The hub fetches pages, and the agent only reads what it is given | The agent can't be talked into visiting other sites |
+| 2026-12-23 | Every value from the agent needs a quote that the hub finds on the page | Stops invented data |
+| 2026-12-23 | Agent keys can't use `/pipeline` | It would skip the quote check |
+| 2026-12-23 | The Ollama reader has code copy scorecard numbers; the model only labels columns | Small models slip when copying tables |
+| 2026-12-23 | Feed entries on other sites are skipped | A source's terms cover its own site only |
+| 2026-12-23 | Women's par and stroke index are left out when a card also has a main set | The model can't yet hold both. A person can add them. |
+| 2026-12-23 | Four databases that never mix: ours, the paid provider's, OpenStreetMap's and Wedge's notes. Joined by Wedge ID only. | Each has its own terms, and any one can be dropped |
+| 2026-12-23 | golfapi.io data is stored, replacing "compare only" | Its terms allow it, and Dan asked for it. Phased out as our own data grows |
+| 2026-12-23 | An API or file with a field mapping is imported by code, not by the AI agent | Cheaper, exact, and works when a source doesn't allow AI |
+| 2026-12-23 | A later run fills gaps and updates its own source's values. It never overwrites another source's | A person settles disagreements |
+| 2026-12-23 | Messages to other platforms say what changed and where to read it, not the values | The reader's own key and the source's terms still apply |
+| 2026-12-23 | Signing keys are worked out from one Worker secret, never stored | Nothing to leak from the database |
+| 2026-12-23 | Notes need their own permission on a key. Keys that send notes can't read, and write to one shelf only | A golf-data key shouldn't open meeting notes |
+| 2026-12-23 | Course requests keep the course, country and running total. Everything else is dropped on arrival | No personal details reach the database |
+| 2026-12-23 | Fetched notes are searchable straight away, with no approval step. Their source must allow storing and AI use | They're private, never part of the golf data, and assistants can search them |
+| 2026-12-23 | Assistants connect to `/mcp` by signing in through Cloudflare Access and choosing Allow. Behind it is an ordinary read key, renewed every 8 hours | Nobody pastes keys into Claude, and each connection is revoked on its own |
+| 2026-12-23 | Any app may register to ask for sign-in, but gets nothing until a person allows it | The MCP specification expects it. The page shows where the app returns to |
+| 2026-12-23 | The timer collects from one connection at a time, up to three pages, every 15 minutes. Notifications have their own timer | Cloudflare's free plan allows 50 database statements a run. Pressing Run in the hub goes through every page straight away |
+| 2026-12-23 | A course request keeps a name, a country and a count. It's only marked as held when one venue in that country clearly stands out by name | People type all sorts, and a wrong match hides a course they still want |
+
+## Known gaps
+
+- Rejecting a source stops new imports, publishing and rollback. It does not take down values already live.
+- The agent can't read PDFs, images or JavaScript-only pages.
+- Compare-only connections can be tested, but comparing isn't built.
+- `scripts/elevation/heights.py` has never had a successful reply. The Environment Agency server answered 429 (too many requests) to all four height requests on 23 December 2026, including the first.
+- Mapped imports take venues and notes only. Courses, scorecards and equipment still come by file, the agent or a key.
+- The hub can fetch notes from RSS or an API that returns a list with the text in it. Tools that need several requests for each page (Foundry, Notion, Google Drive) have to send theirs to `/intake/notes`.
+- A note deleted at its source stays in the hub.
+- `/foundry/api/v1` answers the routes Foundry's Golf Data console calls today, so it can move over by changing three settings. Figures the hub doesn't hold are 0.
+- Venues held back from an import are listed, but there is no button yet to link or add one.
+- Rejecting an import deletes its waiting rows. The source record stays.
+- Equipment goes through the same claims, review, publish and rollback as courses. A model is the thing published; its clubs, lofts and lengths are variants of it.
+- Equipment specs keep one unit per field, named in the field (`loft_deg`, `length_in`, `offset_mm`), because makers publish them that way. 0 is a real value for loft, bounce and offset.
+- A model's identity is brand, category, year (if known) and name. Importing it again finds the same model.
+- Migration `0001` was edited to add equipment, because nothing had been deployed. From the first deploy, migrations only move forward.
+- The agent can't submit equipment yet. It comes in by file (`apps/api/scripts/import-equipment.mjs`), which is a dry run unless told to send.
+- Real equipment files stay in `data/`, which Git ignores.
+- R2 is not bound until something stores files. Nothing does yet, and it would need switching on in Cloudflare first.
+- Preview URLs are off, so the hub has one address and one sign-in rule.
+- API tests allow 20 seconds each. They run against real local databases, and one timed out at 5 seconds on a busy machine.
+- The live hub packs the admin app into the Worker (`scripts/embed-admin.mjs`) instead of uploading static files separately. It's one upload, and the admin files get strict security headers. Local `pnpm dev` still serves them as static files.
+- Access guards `/admin` only. `/v1`, `/pipeline`, `/agent` and `/mcp` need a hub token. `/health` and `/v1/openapi.json` are open.
+- Core migrations `0001` to `0003` are now live, so they can't be edited. Changes need a new migration.
+- The admin app follows `DESIGN.md`, laid out like the Admin Portal page in Figma. Where they differ, `DESIGN.md` wins: no amber or purple, 24px stat numbers, 8px and 15px corners, 44px controls.
+- Two badge pairings in `DESIGN.md` miss its own contrast rule: `#757575` on `#F6F6F6` (4.3:1) and `#6C241C` on `#D78076` (3.8:1). Those badges use `#313131` and `#1F1F1F` text instead.
+- `DESIGN.md` has no warning colour, so "needs attention" uses Fairway Light with Deep Rough text.
+- Dark mode is gone, because `DESIGN.md` doesn't define one.
+- Clash Display has 0.12em of extra word spacing. Its own space is so narrow that short button labels ran together.
+- Clash Display is downloaded from Fontshare at build time, not committed, until its licence is confirmed to allow sharing the file in a public repo. SF Pro can't be served to browsers, so non-Apple devices use the fallback stack.
+- Venue lists are approved as a list, not one by one. A person sees the counts and 25 rows from across the file, then publishes or rejects all of it. Every value still carries its source, date and approver.
+- A list publishes 40 venues at a time, so it fits the free Worker limits and can carry on after a dropped connection.
+- A venue that clearly matches one already here gains the new ID and has its gaps filled, never overwritten. One that might match is held back. Nothing is merged by guesswork.
+- The browser can add sources from an uploaded file, but always as unreviewed. An admin still has to approve each one.
+- Search is the hub's own: any word order, with near misses offered when nothing matches. It replaces the need for Algolia.
+- The hub works out course handicap and playing handicap, not a Handicap Index. Only golf unions may issue one.
+- Plays-like yardages use common rules of thumb and haven't been checked against real shots.
+- A very large page (over about 500 KB) can use more processing time than Cloudflare's free plan allows. The hub skips past it, but it won't finish until the page is made smaller or the plan is upgraded.
+- The hub now has its own AI, on Cloudflare Workers AI. The plan said that wasn't needed, but it saves running a separate machine for simple reading. The model is GLM 4.7 Flash (open weights). It stops at 9,000 neurons a day, under the free 10,000.
+- The AI says what a scorecard's columns mean and code copies the numbers. It works through the same checks as an outside agent, so it can propose and nothing else. Paid provider data is never shown to it.
+- "Every club's own website" is one connection that covers the venues list. It reads the home page and up to three linked pages, one page every five minutes across all sites, most requested clubs first, and again after 90 days. It follows robots.txt. Social pages, booking systems and addresses shared by several venues are left alone.
+- A PDF scorecard is turned into text by Cloudflare's converter, up to 3 MB. Pictures of scorecards aren't read yet.
+- When a page doesn't name its course and the club has one course, the values go to that one. With several, they're refused, so two pages can't create the same course twice or mix two up.
+- The AI may suggest which venue a request means. A person accepts them one by one or all together.
+- An admin can remove a note and keep it out. The list of kept-out notes is only in the live private database.
+- National lists loaded from open data: France (Data ES, Licence Ouverte 2.0), Finland (LIPAS, CC BY 4.0) and Wikidata (CC0). They fill gaps on venues we have, with number of holes, opening year, designer and driving range. Wikidata rows never create a venue, because many are events, closed courses or duplicates.
+- Looked at and left out: Canada's open recreation database (a patchwork of city licences, and only addresses), GeoNames (many closed or renamed courses) and OS Open Greenspace (outlines with almost no names, worth another look for maps we can own).
+- When one of our venues goes live, a paid-provider club nearby that clearly matches moves under our Wedge ID. No provider value is copied. Doubtful ones wait.
+- We can leave golfapi.io in a country once we hold at least 95% of its clubs, 95% as many scorecards of our own, and an open map with nine or more greens for 95% of the clubs it gives green positions for. The Coverage page works this out hourly and keeps one total a day. It counts what we hold. It doesn't check that the values agree.
+- Until then golfapi.io stays in use, and everything we collect is matched against it.
+- A new scorecard can be checked against golfapi.io's card for the same club. When every par agrees, with at least 90% of stroke indexes and lengths, a person can publish those together. Each still goes through the normal publish checks. Provider values are shown to the reviewer and never copied. A difference isn't treated as our mistake, because a club's own card is often newer.
+- `POST /v1/match` turns another platform's list of clubs into Wedge IDs. A name without a location is never better than "maybe", and two clubs that both fit are left for a person.
+- `/v1` never gives out provider ids or data, in exports included.
+- Bulk loads into the live hub wait as lists. The database itself refuses data from a source nobody has approved, and that check is never worked around.
+- `POST /intake/scorecards` takes one card at a time from an app. The key belongs to a connection, so it only works for an approved source and stops when the connection is switched off. Scores, names and round ids aren't read. A golfer is only counted, with a keyed hash that also covers the card, so it can't link one person's rounds.
+- The same card from many golfers is one review with a count. Nine holes sent might be half a course, so the course's hole count is only taken from a full 18 or when the sender says.
+- New lists read on 23 December 2026, licences checked on the publisher's own page: Utah (CC BY 4.0), British Columbia (Open Government Licence), Mexico's DENUE (free use, with a credit and a note that we changed it) and Victoria's sports facilities (CC BY 4.0, dated 2020, so it only adds to venues we already have).
+- Left out on purpose: Hawaii (copied from its golf association, no licence), Scotland's sports facilities (openly licensed, but its points were placed using Google Maps), Northern Ireland (its site refuses automated downloads).
+- When two lists first meet, a different postcode is no longer raised. Large sites often have more than one.
+- Weather comes from two government services: the US National Weather Service in the US and MET Norway everywhere else. Neither is asked until someone approves its terms on Sources. A forecast is kept for one hour (US) or three (MET Norway), and one up to 12 hours old is served if the service is down.
+- The best time to play is our own simple score of wind, rain and temperature. Lightning and frost rule an hour out. Carry is fitted to Titleist's published altitude rule and agrees with reported figures for temperature. Neither has been checked against real rounds.
+- Rain in the ground uses the Environment Agency's gauges, England only. A gauge missing over a tenth of its readings is ignored. We show millimetres and don't guess at "wet" or "dry".
+- Ask lets the AI use only the lookups an outside assistant gets. Any record holding a value from a source that doesn't allow AI is removed before the model sees it. Links come from what was looked up, not from the model, and any figure that wasn't in the data is flagged. Questions and answers aren't stored.
+- The AI sorts by itself on the timer: what kind of place each venue is, whether it's part of a club next door, and a one-line summary and topics for each note. It works through venues once, 30 at a time, and stops at two thirds of the day's allowance. Kinds stay suggestions until a person accepts them, and only then does the Data API give them, apart from the venue's sourced values. A note's summary is dropped if it holds a figure the note doesn't.
+- Every venue gets a completeness score out of 100 across ten parts, shown as a percentage with red, amber or green. Only free and Wedge's own data counts, so it measures how far we've got by ourselves. The W shows when the paid provider has nothing on a venue that we lack. Working it out compares yes or no answers only, so no provider value leaves its own database, and the Data API's figure leaves out both the provider and OpenStreetMap.
+- Pictures are links, never copies: Wikimedia Commons photos with a licence that allows any use, and aerial photos the US, France, the Netherlands, Spain and Switzerland publish. Each is shown with its credit and licence, and only once its source is approved. Commons photos appear without a person checking each one, and a reviewer can hide any that are wrong.
+- Opening times, phone, designer, year and holes are read from a club's own website, copied word for word, and only when we don't have them.
+- Autopilot is one switch, on by default (Dan, 24 December 2026) and an admin's to turn off. It publishes waiting venue lists, facts that only fill a gap, what each venue is and matched requests. It never approves a source, settles a disagreement, changes a published value or takes a doubtful match. This loosens the brief's "a person approves everything" only while an admin has it on. An agent's key still can't approve or publish.
+- Amber is a new colour, used only for the completeness score. It isn't in DESIGN.md yet.
+- The hub is a Wedge product. Foundry is Gitwork's, and it is fed by the hub: it is never a source of golf data, never in the source registry and never credited on a value. Until Wedge's older notes and course request totals have a home of their own they are copied from Foundry, and that copy ends once they do. Nothing in the hub may stop working if Foundry is switched off.
+- Review sorts itself. Rules put each change in one of three piles: passed every check, needs a decision, or can't be published because its source doesn't allow it. The last pile isn't a job for anyone, so it doesn't count as waiting. People who sign in can still open those records.
+- Nobody should have to sort anything (Dan, 23 December 2026). With autopilot on, the AI settles disagreements and replaces live values where it's sure, up to 100 a day, and what it isn't sure of is left as it is without asking. This replaces the earlier rule that autopilot never chooses between two answers. Every decision is recorded with its reason and can be rolled back.
+- Three things stay out of its reach: agreeing to a source's terms, publishing without the right to, and renaming or moving a live venue. A new venue within about two kilometres of a live one is also left, because it may be the same place. An AI agent's key still can't approve or publish: only the hub's own switch can.
+- The AI is never told what golfapi.io's card says. A scorecard that differs from it is left alone.
+- Courses and Equipment are tables you can sort by their headings and filter. Equipment also lists every single club, so the 7 irons from each maker sit side by side. Filters are remembered while the tab is open.
+- We don't hold how far a club hits the ball. Makers publish loft and length, not carry, so the hub shows those and never estimates.
+- Yards on the Courses list is the longest course from its longest tees, on golfapi.io's card. It's shown only to people who sign in, like the rest of that data, and isn't in `/v1`.
+- The AI puts equipment models into ranges from their names. A range is kept only if its words are in the model's name, and it isn't published.
+- The AI sums up three notes a run instead of one. On its first evening it used about 600 of its 9,000 daily neurons, so the timer was the limit, not the allowance.
+- The AI sorting a venue is overruled when its name is plain: a "Golf Club" is a course, and a "Golf Centre" is unsure unless the name says range. A place can only belong to a course, and one course to another only if they share a name.
+- The Courses page opens with how many courses there are and whose: all, Wedge Data, golfapi.io, and what only one side has. Each count also filters the list. A course of ours adds to the total only where golfapi.io has nothing at that venue, so nothing is counted twice.
+- The Guide is Wedge's own wording, because the Rules of Golf are the R&A's and USGA's copyright. It gives the rule number, not the official text, and says no referee has checked it yet. It's in `/v1/guide`, and Ask and assistants use it for rules questions.
+- Wedge's money and usage figures sit with its private notes. Only admins can open them, no key can reach them, and no AI reads them. The audit log says a cost was added, not how much. A month shows what's left over only when both its revenue and its costs are recorded.
+- Clubs on Wedge's own list show in Equipment as "Specs to find". They aren't in `/v1`, because where the list came from isn't confirmed. The AI says what type each is and leaves blank what it isn't sure of.
+- On 24 December 2026 Dan approved every source with its terms filled in, and read and accepted MET Norway's. The Wedge app's scorecards stay off until the app's own terms are confirmed.

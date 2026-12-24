@@ -1,0 +1,111 @@
+/**
+ * Turns Overture golf places into a file the hub's Upload button takes.
+ *   npx tsx scripts/venues-file.mjs places.jsonl out.json "UK and Ireland" 2026-12-16
+ * Anything that doesn't look like somewhere to play golf is left out, and counted.
+ */
+import { readFileSync, writeFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { distanceM, matchPlaces, nameScore, normaliseName } from "@hub/matching";
+
+const NOT_A_VENUE = /\b(travel|tours?|holidays?|union|society|societies|trolleys?|repairs?|shop|store|superstore|lessons?|coach(ing)?|tuition|pga|professional|simulators?|indoor|crazy|mini|miniature|adventure|foot ?golf|disc golf|frisbee|equipment|clothing|apparel|fitting|studio|magazine|swing|company|wedding|supplies|services?|consult\w*|construction|design|architects?|buggies|buggy|carts?|museum|american golf|association|charity|podcast|insurance|recruitment|car park|bus stop|junction|cottages?|caravans?)\b/i;
+/** Fine as part of a course's name, but not on their own: "Toft Golf Course and Driving Range" is a course. */
+const ONLY_PRACTICE = /\b(driving range|academy|events?)\b/i;
+/** A golf website is enough when the name is at least a place, not a person. */
+const PLACE = /\b(park|club|course|resort|hotel|castle|hall|manor|heath|downs|common|hill)\b/i;
+const COURSE = /golf (course|club|links|centre|resort)/i;
+const GOLF = /golf|\blinks\b|\bg\.?c\.?\b|pitch\s*(and|&|n|'n')\s*putt|\bpar ?3\b|country club|ゴルフ|カントリー|倶楽部|골프|컨트리|[가-힣] ?CC\b|[぀-ヿ一-鿿]CC\b|高爾夫|高尔夫|กอล์ฟ|гольф|جولف/i;
+/** The same as NOT_A_VENUE and ONLY_PRACTICE in the languages that need it: ranges, screen golf, shops, schools, mini golf. */
+const NOT_A_VENUE_LOCAL = /練習場|スクール|スタジオ|ショップ|センター|ガーデン|レンジ|インドア|パーク|パター|工房|プラザ|パートナー|ゴルフ5|ゴルフ[５5]|アカデミー|シミュ|レッスン|ドーム|管理事務所|스크린|연습장|아카데미|골프존|존파크|스튜디오|레슨|골프랜드|지점|練習|练习|室內|教學|ฝึกซ้อม|สนามไดร์ฟ|\b(minigolf\w*|mini-golf|adventure\w*|äventyrsgolf|discgolf\w*|fu(ß|ss)ballgolf|swingolf|golfstudio|golfshop|golfschule|golfakademie|golfsim\w*|x-golf|gmbh|assoc|practice cent(er|re)|your golf|golf ?51|screen ?golf|golfzon|friends screen|virtual|topgolf|top golf|drive shack|puttshack|club champion|pga tour superstore|golf galaxy|golf town|simulat\w*|promotions|verkehrswacht|e-?golf)\b/i;
+const SOCIAL = /(^|\.)(facebook|instagram|twitter|x|youtube|tiktok|linkedin|linktr|google|goo|booking|tripadvisor)\.[a-z.]+$/i;
+const names = (cc, list) => Object.fromEntries(list.split("|").map((x) => { const [k, v] = x.split("="); return [`${cc}-${k}`, v]; }));
+/** Region codes we can name. Any other code is left out, not guessed. */
+const REGION = {
+  ...names("GB", "ENG=England|SCT=Scotland|WLS=Wales|NIR=Northern Ireland"),
+  ...names("AU", "NSW=New South Wales|VIC=Victoria|QLD=Queensland|SA=South Australia|WA=Western Australia|TAS=Tasmania|NT=Northern Territory|ACT=Australian Capital Territory"),
+  ...names("CA", "ON=Ontario|QC=Quebec|BC=British Columbia|AB=Alberta|MB=Manitoba|SK=Saskatchewan|NS=Nova Scotia|NB=New Brunswick|NL=Newfoundland and Labrador|PE=Prince Edward Island|YT=Yukon|NT=Northwest Territories|NU=Nunavut"),
+  ...names("ZA", "GP=Gauteng|WC=Western Cape|KZN=KwaZulu-Natal|EC=Eastern Cape|FS=Free State|MP=Mpumalanga|LP=Limpopo|NW=North West|NC=Northern Cape"),
+  ...names("US", "AL=Alabama|AK=Alaska|AZ=Arizona|AR=Arkansas|CA=California|CO=Colorado|CT=Connecticut|DE=Delaware|DC=District of Columbia|FL=Florida|GA=Georgia|HI=Hawaii|ID=Idaho|IL=Illinois|IN=Indiana|IA=Iowa|KS=Kansas|KY=Kentucky|LA=Louisiana|ME=Maine|MD=Maryland|MA=Massachusetts|MI=Michigan|MN=Minnesota|MS=Mississippi|MO=Missouri|MT=Montana|NE=Nebraska|NV=Nevada|NH=New Hampshire|NJ=New Jersey|NM=New Mexico|NY=New York|NC=North Carolina|ND=North Dakota|OH=Ohio|OK=Oklahoma|OR=Oregon|PA=Pennsylvania|RI=Rhode Island|SC=South Carolina|SD=South Dakota|TN=Tennessee|TX=Texas|UT=Utah|VT=Vermont|VA=Virginia|WA=Washington|WV=West Virginia|WI=Wisconsin|WY=Wyoming"),
+};
+/** How mobile numbers start, by country. In the US and Canada they look like any other number. */
+const MOBILE = { GB: /^(\+?447|07)/, IE: /^(\+?3538|08)/, AU: /^(\+?614|04)/, NZ: /^(\+?642|02)/, ZA: /^(\+?27[678]|0[678])/,
+  FR: /^(\+?33[67]|0[67])/, DE: /^(\+?491[567]|01[567])/, ES: /^(\+?34[67]|[67])/, PT: /^(\+?3519|9)/, IT: /^(\+?393|3)/, NL: /^(\+?316|06)/, BE: /^(\+?324|04)/, CH: /^(\+?417|07)/, AT: /^(\+?436|06)/, SE: /^(\+?467|07)/, FI: /^(\+?358(4|50)|04|050)/, NO: /^(\+?47)?[49]\d{7}$/, PL: /^(\+?48)?[4-8]\d{8}$/, CZ: /^(\+?420)?[67]\d{8}$/, TR: /^(\+?905|05)/, AE: /^(\+?9715|05)/, JP: /^(\+?81[789]0|0[789]0)/, KR: /^(\+?8210|010)/, TH: /^(\+?66[689]|0[689])/, MY: /^(\+?601|01)/, ID: /^(\+?628|08)/, IN: /^(\+?91)?[6-9]\d{9}$/, PH: /^(\+?639|09)/, VN: /^(\+?84[35789]|0[35789])/, CN: /^(\+?86)?1\d{10}$/, TW: /^(\+?8869|09)/, SG: /^(\+?65)?[89]\d{7}$/, HK: /^(\+?852)?[569]\d{7}$/ };
+
+const clean = (s) => { const t = (s ?? "").replace(/\s+/g, " ").replace(/^[\s,]+|[\s,]+$/g, ""); return t && t === t.toUpperCase() && /[A-Z]{4}/.test(t) ? t.toLowerCase().replace(/(^|[\s\-'/(])([a-z])/g, (_, a, b) => a + b.toUpperCase()).replace(/'S\b/g, "'s") : t; };
+
+export function website(u) {
+  try {
+    const x = new URL(u);
+    return /^https?:$/.test(x.protocol) && x.hostname.includes(".") && !SOCIAL.test(x.hostname) && !x.username && x.href.length <= 300 ? x.origin + (x.pathname === "/" ? "/" : x.pathname) : null;
+  } catch { return null; }
+}
+/** A mobile number is more likely to be a person's than a club's, so it's left out. */
+export function phone(p, country) {
+  const d = (p ?? "").replace(/[^\d+]/g, "");
+  if (d.replace(/\D/g, "").length < 8 || d.length > 16) return null;
+  return MOBILE[country]?.test(d) ? null : d;
+}
+
+export function choose(rows, countries) {
+  const left = {};
+  const out = (why) => { left[why] = (left[why] ?? 0) + 1; return false; };
+  const good = rows.filter((r) => {
+    if (countries && !countries.includes(r.country)) return out("in another country");
+    if (r.status === "permanently_closed") return out("closed for good");
+    if (r.from.includes("BrightQuery") && !r.from.some((d) => ["meta", "Foursquare", "Microsoft"].includes(d))) return out("only on a company register");
+    if (!r.name || !(GOLF.test(r.name) || (PLACE.test(r.name) && /golf/i.test(website(r.website) ?? "")))) return out("no golf in the name");
+    if (NOT_A_VENUE.test(r.name) || NOT_A_VENUE_LOCAL.test(r.name) || (ONLY_PRACTICE.test(r.name) && !COURSE.test(r.name.replace(/driving range|academy/gi, "")))) return out("a shop, coach, society or similar");
+    if (r.confidence < 0.6) return out("Overture isn't sure it exists");
+    return true;
+  }).sort((a, b) => b.confidence - a.confidence || (b.from.length - a.from.length) || (a.id < b.id ? -1 : 1));
+
+  // The same club is often listed twice. Keep the entry Overture is surest of.
+  const grid = new Map();
+  const cell = (la, lo) => `${la},${lo}`;
+  // Some are pinned kilometres apart, so the same name with the same postcode or website counts too.
+  const host = (r) => { const w = website(r.website); return w && new URL(w).hostname.replace(/^www\./, ""); };
+  const byKey = new Map();
+  const kept = good.filter((r) => {
+    const keys = [r.postcode && `p:${r.country}${r.postcode.replace(/\s/g, "").toUpperCase()}`, host(r) && `w:${host(r)}`].filter(Boolean);
+    if (keys.some((key) => (byKey.get(key) ?? []).some((o) => nameScore(r.name, o.name) >= 0.9 && distanceM(r, o) < 40_000))) return out("listed twice");
+    const [a, b] = [Math.floor(r.lat / 0.03), Math.floor(r.lon / 0.05)];
+    for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (const k of grid.get(cell(a + i, b + j)) ?? []) if (matchPlaces(r, k).verdict === "same" || (distanceM(r, k) < 3500 && normaliseName(r.name) === normaliseName(k.name))) return out("listed twice");
+    grid.set(cell(a, b), [...(grid.get(cell(a, b)) ?? []), r]);
+    for (const key of keys) byKey.set(key, [...(byKey.get(key) ?? []), r]);
+    return true;
+  });
+  // Map order, so neighbours are uploaded and checked together.
+  kept.sort((a, b) => Math.floor(a.lat * 4) - Math.floor(b.lat * 4) || a.lon - b.lon);
+  return { kept, left };
+}
+
+export function toRow(r) {
+  const values = { name: clean(r.name).slice(0, 200), country_code: r.country, latitude: Number(r.lat.toFixed(6)), longitude: Number(r.lon.toFixed(6)) };
+  const locality = clean(r.locality);
+  const add = (k, v) => { if (v && v.length <= 300) values[k] = v; };
+  add("address", clean(r.address)); add("locality", / ED$/i.test(r.locality ?? "") ? null : locality); add("region", REGION[r.region]); add("postcode", (r.postcode ?? "").trim().toUpperCase());
+  add("phone", phone(r.phone, r.country)); add("website", website(r.website));
+  return { id: { system: "overture", value: r.id }, values };
+}
+
+const common = { kind: "open_data", terms_url: "https://docs.overturemaps.org/attribution", can_store: true, can_redistribute: true, can_use_with_ai: true, share_alike: false, max_cache_days: null };
+export const SOURCES = [
+  { ...common, name: "Overture Maps places", licence: "CDLA-Permissive-2.0", attribution: "Overture Maps Foundation, overturemaps.org", notes: "Built from Meta and Microsoft listings. Holds no OpenStreetMap data." },
+  { ...common, name: "Overture Maps places (Foursquare)", licence: "Apache-2.0", attribution: "Overture Maps Foundation, overturemaps.org. Includes Foursquare OS Places, © Foursquare Labs, Inc., changed by Wedge.", notes: "Rows that use Foursquare's open listings. A copy of the Apache 2.0 licence has to go with any bulk copy." },
+];
+
+export function hubFile(rows, { area, release, checked, countries }) {
+  const { kept, left } = choose(rows, countries);
+  const fsq = (r) => r.from.includes("Foursquare");
+  const url = `https://overturemaps-us-west-2.s3.amazonaws.com/?prefix=release/${release}`;
+  const list = (source, some) => ({ source, title: `${area} golf venues, ${source.replace("Overture Maps places", "Overture")}`, url, fetched_at: `${release.slice(0, 10)}T00:00:00Z`, rows: some.map(toRow) });
+  const venues = [list(SOURCES[0].name, kept.filter((r) => !fsq(r))), list(SOURCES[1].name, kept.filter(fsq))].filter((v) => v.rows.length);
+  return { file: { hub_file: 1, title: `${area} golf venues`, sources: SOURCES.filter((s) => venues.some((v) => v.source === s.name)).map((s) => ({ ...s, date_checked: checked })), venues }, left };
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  const [src, dst, area, release, only] = process.argv.slice(2);
+  const rows = readFileSync(src, "utf8").trim().split("\n").map((l) => JSON.parse(l));
+  const { file, left } = hubFile(rows, { area, release, checked: new Date().toISOString().slice(0, 10), countries: only?.split(",") });
+  writeFileSync(dst, JSON.stringify(file));
+  console.log(`${rows.length} read. ${file.venues.map((v) => `${v.source}: ${v.rows.length}`).join(". ")}. Left out:`, left);
+}
