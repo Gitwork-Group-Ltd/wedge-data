@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { roleAtLeast } from "@hub/schema";
 import { api, useLoad, type ApiError, type ApiKey, type Me, type Platforms } from "../api.js";
-import { Dialog, fmtDate, fmtTime, Icon, Loaded, Snippet, Tag, Title, type IconName } from "../ui.js";
+import { Dialog, fmtDate, fmtTime, Icon, Loaded, Snippet, Tag, Title, useCopy, type IconName } from "../ui.js";
 import { Hooks } from "./Hooks.js";
 
 type Key = { label: string; name: string; scope: "read_api" | "intake"; says: string; notes?: boolean; shelf?: string };
@@ -125,7 +125,7 @@ export function PlatformPage({ platform: p, me }: { platform: Platform; me: Me }
   const admin = roleAtLeast(me.role, "admin"), at = location.origin;
   const [ask, setAsk] = useState<Key | null>(null);
   const [made, setMade] = useState<{ id: string; token: string; says: string; reads: boolean } | null>(null);
-  const [said, setSaid] = useState("");
+  const [said, copy] = useCopy();
   const [version, setVersion] = useState(0);
   // Only a key that reads goes into the examples. One for sending is shown on its own.
   const key = made?.reads ? made.token : HELD;
@@ -144,7 +144,7 @@ export function PlatformPage({ platform: p, me }: { platform: Platform; me: Me }
       <p className="back"><a href="#/integrations">All integrations</a></p>
       <section className="panel" aria-labelledby="setup">
         <div className="section-head"><div><h2 id="setup">Set it up</h2></div>
-          <div className="head-actions"><span role="status" className="muted">{said}</span><button onClick={async () => { try { await navigator.clipboard.writeText(handover(p, at)); setSaid("Copied. The key isn't in it."); } catch { setSaid("Couldn't copy."); } }}>Copy for a developer</button></div>
+          <div className="head-actions"><span role="status" className="muted">{said}</span><button onClick={() => copy(handover(p, at), "Copied. The key isn't in it.")}>Copy for a developer</button></div>
         </div>
         <ol className="steps">{p.id !== "assistants" && makeKey}{steps(p.steps)}</ol>
       </section>
