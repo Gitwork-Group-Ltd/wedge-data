@@ -74,7 +74,7 @@ pnpm --filter @hub/admin font
 
 ## Connecting other platforms
 
-Open **Connect** in the hub. It has the lines to copy for Foundry, Claude and other assistants, the Wedge app, Zapier, Slack and Google Sheets, and it makes the key for each.
+Open **Integrations** in the hub and choose a platform: the Wedge app, Foundry, Claude and other assistants, Google Sheets, Slack, Zapier or your own code. Each has a page that makes its key, writes out the steps and shows when it's working.
 
 ## Loading data
 

@@ -152,7 +152,9 @@ export interface Integration {
   every_hours: number; mapping_json: string | null; roster: 0 | 1; course_id: string | null; course_name: string | null; waiting: number; last_run_at: string | null; last_run_ok: 0 | 1 | null; last_run_detail: string | null;
   enabled: 0 | 1; tone: MapTone; status: string; last_check_at: string | null; last_check_ok: 0 | 1 | null; last_check_detail: string | null; records: number; last_record_at: string | null;
 }
-export interface ApiKey { id: string; name: string; scope: string; expires_at: string | null; revoked_at: string | null; last_used_at: string | null; created_at: string; signed_in: 0 | 1 }
+export interface ApiKey { id: string; name: string; scope: string; expires_at: string | null; revoked_at: string | null; last_used_at: string | null; created_at: string; signed_in: 0 | 1; platform: string | null }
+/** Who has a key and who is told about changes, without naming keys or addresses. */
+export interface Platforms { keys: { platform: string; keys: number; last_used_at: string | null }[]; hooks: { style: "events" | "slack"; on: number; failing: number; last_at: string | null }[] }
 export interface WorkItem { id: string; url: string; title: string | null; state: "queued" | "reading" | "done" | "nothing" | "failed"; detail: string | null; updated_at: string; integration: string }
 
 export interface Hook { id: string; name: string; site: string; style: "events" | "slack"; roots: string[]; enabled: 0 | 1; sent: number; last_at: string | null; last_ok: 0 | 1 | null; last_detail: string | null }

@@ -542,3 +542,24 @@ mark { background: var(--colour-fairway-light); color: var(--colour-deep-rough);
 /* Guide */
 .guide-group + .guide-group { margin-block-start: var(--space-8); }
 .guide-group > h2 { margin-block-end: var(--space-4); }
+
+/* Platforms: the whole card opens its setup page. */
+.platform { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-4); align-items: start; }
+.platform .tile { margin: 0; }
+.platform h3 a { color: var(--green-500); }
+.platform h3 a::after { content: ""; position: absolute; inset: 0; border-radius: var(--radius-lg); }
+.platform:hover { background: var(--green-50); }
+.platform:hover .muted { color: var(--grey-900); }
+.platform:has(a:focus-visible) { outline: 3px solid var(--green-500); outline-offset: 2px; }
+.platform h3 a:focus-visible { outline: none; }
+.back { margin: 0 0 var(--space-4); }
+.steps { list-style: none; counter-reset: step; margin: 0; padding: 0; display: grid; gap: var(--space-6); }
+.steps > li { counter-increment: step; position: relative; padding-inline-start: calc(32px + var(--space-4)); min-width: 0; }
+.steps > li::before { content: counter(step) / ""; position: absolute; inset: 0 auto auto 0; display: grid; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-full); background: var(--green-50); color: var(--green-500); font: var(--weight-head, 700) var(--text-body-s)/1 var(--font-body); }
+.steps h3 { margin: 0; padding-block-start: 5px; line-height: 1.3; }
+.steps p { margin-block: var(--space-1) var(--space-3); }
+.ideas { list-style: none; margin: 0; padding: 0 0 var(--space-6); display: grid; gap: var(--space-4) var(--space-6); grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr)); }
+.ideas h3 { margin: 0; font-size: var(--text-h4); letter-spacing: 0.07em; line-height: 1.4; }
+.recipe summary::after { margin-inline-end: var(--space-1); }
+.head-actions > [role="status"]:empty { display: none; }
+.ideas p { margin: var(--space-1) 0 0; }

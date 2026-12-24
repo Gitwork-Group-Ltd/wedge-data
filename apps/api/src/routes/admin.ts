@@ -626,6 +626,11 @@ admin.post("/signin", requireUser("viewer"), async (c) => {
 
 admin.get("/venues/:id/conditions", requireUser("viewer"), async (c) => c.json(await conditionsAt(c.env, new D1Adapter(c.env.CORE_DB), c.req.param("id"), "")));
 
+admin.get("/platforms", requireUser("viewer"), async (c) => {
+  const db = new D1Adapter(c.env.CORE_DB);
+  const [keys, hooks] = await Promise.all([new TokensRepo(db).platforms(), db.all<{ style: string; on: number; failing: number; last_at: string | null }>("SELECT style, SUM(enabled) AS \"on\", SUM(enabled = 1 AND last_ok = 0) AS failing, MAX(CASE WHEN last_ok = 1 THEN last_at END) AS last_at FROM hooks GROUP BY style")]);
+  return c.json({ keys, hooks });
+});
 admin.get("/tokens", requireUser("admin"), async (c) => c.json({ tokens: await new TokensRepo(new D1Adapter(c.env.CORE_DB)).list() }));
 
 admin.post("/tokens", requireUser("admin"), async (c) => {
@@ -637,8 +642,10 @@ admin.post("/tokens", requireUser("admin"), async (c) => {
   const notes = scope === "read_api" && b.notes === true;
   const shelf = scope === "intake" ? str(b, "shelf", { max: 31 }) : null;
   if (shelf && !/^[a-z][a-z0-9_-]{1,30}$/.test(shelf)) throw badRequest("invalid_field", "shelf must be a short name in lower case, such as foundry");
-  const { id, token } = await new TokensRepo(db).create(str(b, "name", { required: true, max: 100 })!, scope as TokenScope, by, isoDate(b, "expires_at", false), null, { notes, shelf });
-  await new AuditRepo(db).log(by, "token.created", "token", id, { scope, ...(notes ? { notes } : {}), ...(shelf ? { shelf } : {}) });
+  const platform = str(b, "platform", { max: 31 }) ?? null;
+  if (platform && !/^[a-z][a-z-]{1,30}$/.test(platform)) throw badRequest("invalid_field", "platform must be a short name in lower case, such as foundry");
+  const { id, token } = await new TokensRepo(db).create(str(b, "name", { required: true, max: 100 })!, scope as TokenScope, by, isoDate(b, "expires_at", false), null, { notes, shelf, platform });
+  await new AuditRepo(db).log(by, "token.created", "token", id, { scope, ...(notes ? { notes } : {}), ...(shelf ? { shelf } : {}), ...(platform ? { platform } : {}) });
   return c.json({ id, token, note: "Shown once. Store it in a secret manager." }, 201);
 });
 

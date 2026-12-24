@@ -27,6 +27,8 @@ export interface Env {
   /** This hub's own address, for links in messages sent by the timer. */
   PUBLIC_ORIGIN?: string;
   HOOK_GRACE_MS?: string;
+  /** Stops one key using up the day's free reads for everyone. */
+  KEY_LIMIT?: { limit(o: { key: string }): Promise<{ success: boolean }> };
   /** Slows down anyone registering assistants over and over. */
   REGISTER_LIMIT?: { limit(o: { key: string }): Promise<{ success: boolean }> };
 }

@@ -80,7 +80,7 @@ export function Requests({ me }: { me: Me }) {
           )}
         </Search>
         {load.error ? <ErrorBox error={load.error} retry={load.reload} /> : !d ? null : d.total === 0
-          ? (q || country || found ? <Empty title="No matches">Try fewer words, or show all requests.</Empty> : <Empty title="No requests yet"><a href="#/connect">Connect the Wedge app</a> and what people ask for appears here.</Empty>)
+          ? (q || country || found ? <Empty title="No matches">Try fewer words, or show all requests.</Empty> : <Empty title="No requests yet"><a href="#/integrations/app">Connect the Wedge app</a> and what people ask for appears here.</Empty>)
           : (
             <ul className="rows">
               {d.requests.map((r) => {

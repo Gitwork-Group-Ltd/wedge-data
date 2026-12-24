@@ -287,6 +287,22 @@ describe("connections", () => {
       expect(JSON.stringify(rows)).not.toContain("@");
     });
 
+    it("knows which platforms are connected without naming a key, and slows a key that won't stop", async () => {
+      const made = await h.json("/admin/api/tokens", { ...post({ name: "Fictional app", scope: "read_api", platform: "app" }), as: ADMIN });
+      const app = async () => (await h.json("/admin/api/platforms", { as: VIEWER })).body.keys.find((k: { platform: string }) => k.platform === "app");
+      expect(await app()).toEqual({ platform: "app", keys: 1, last_used_at: null });
+      expect((await h.json("/v1/venues", { token: made.body.token })).status).toBe(200);
+      expect((await app()).last_used_at).toMatch(/^20/);
+      expect(JSON.stringify((await h.json("/admin/api/platforms", { as: VIEWER })).body)).not.toMatch(/Fictional|ghub_/);
+      expect((await h.json("/admin/api/tokens", { ...post({ name: "x", scope: "read_api", platform: "Not a name" }), as: ADMIN })).status).toBe(400);
+      h.env.KEY_LIMIT = { limit: async ({ key }) => ({ success: key !== made.body.id }) };
+      const slowed = await h.fetch("/v1/venues", { token: made.body.token });
+      expect(slowed.status).toBe(429); expect(slowed.headers.get("retry-after")).toBe("60");
+      expect((await h.json("/v1/venues", { token: h.tokens.read_api })).status).toBe(200);
+      delete h.env.KEY_LIMIT;
+      await h.json(`/admin/api/tokens/${made.body.id}`, { method: "DELETE", as: ADMIN }); expect(await app()).toBeUndefined();
+    });
+
     it("answers Foundry's golf console on the routes it already uses", async () => {
       const login = (password: string) => h.json("/foundry/api/v1/auth/token/", post({ username: "foundry", password }));
       expect((await login("wrong")).status).toBe(401);
