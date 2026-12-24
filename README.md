@@ -54,14 +54,10 @@ Ask Dan first. Every deploy goes to the live hub.
    - `PUBLIC_ORIGIN` to the hub's address
    - add `BOOTSTRAP_ADMIN_EMAIL`, only needed while there are no users
    Set `WEBHOOK_KEY` once with `wrangler secret put`: any random text of 32 characters or more.
-2. Apply any new migrations, then deploy:
+2. Build, apply any new migrations, then deploy. It stops if a database can't be updated, so new code never runs without its tables:
 
    ```bash
-   cd apps/api && npx wrangler d1 migrations apply CORE_DB --remote -c wrangler.local.toml && npx wrangler d1 migrations apply OSM_DB --remote -c wrangler.local.toml && npx wrangler d1 migrations apply LICENSED_DB --remote -c wrangler.local.toml && npx wrangler d1 migrations apply BRAIN_DB --remote -c wrangler.local.toml
-   ```
-
-   ```bash
-   pnpm --filter @hub/admin font && pnpm --filter @hub/admin build && cd apps/api && node scripts/embed-admin.mjs && npx wrangler deploy -c wrangler.local.toml
+   pnpm --filter @hub/admin font && pnpm --filter @hub/admin build && pnpm --filter ./apps/api release
    ```
 
 3. Check that `/admin/` sends a signed-out browser to the Cloudflare sign-in page, and that `/v1/courses` answers 401 without a key.
