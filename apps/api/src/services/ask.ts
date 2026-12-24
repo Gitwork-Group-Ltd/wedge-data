@@ -48,9 +48,12 @@ export async function screen(db: SqlDb, found: unknown): Promise<unknown> {
   return slim(found);
 }
 
+/** Digits that aren't facts: ids, and the seconds of a timestamp. "72" inside an id mustn't back up "72 holes". */
+const NOT_FACTS = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f-]{0,22}|(?<=T\d\d:\d\d):\d\d(?:\.\d+)?/gi;
+
 /** Numbers in an answer that were never in the question or anything looked up. Small counts are fine, and so is rounding. */
 export function unsupported(answer: string, evidence: string): string[] {
-  const numbers = (s: string) => (s.match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((x) => x.replace(/,+$/, ""));
+  const numbers = (s: string) => (s.replace(NOT_FACTS, " ").match(/\d[\d,]*(?:\.\d+)?/g) ?? []).map((x) => x.replace(/,+$/, ""));
   const held = new Set(numbers(evidence).flatMap((x) => { const v = Number(x.replace(/,/g, "")); return [v, Math.round(v), Math.round(v * 10) / 10]; }));
   return [...new Set(numbers(answer))].filter((x) => { const v = Number(x.replace(/,/g, "")); return v > 10 && !held.has(v); });
 }
