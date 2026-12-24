@@ -192,12 +192,14 @@ ${next.map((m, i) => `${i + 1}. ${JSON.stringify(m.name)} by ${JSON.stringify(m.
 }
 
 /** Called by the timer when there's nothing more pressing. */
-export async function organise(env: Env, db: SqlDb): Promise<void> {
+export async function organise(env: Env, db: SqlDb): Promise<boolean> {
   const room = async () => (await aiReady(env, db)) && (await aiUsed(db)) < aiLimit(env) * SHARE;
-  if ((await room()) && (await sortModels(env, db))) return;
-  if ((await room()) && (await sortNamed(env, db)) > 30) return;
-  for (let n = 0; n < NOTES; n++) if (!(await room()) || !(await sumUpNote(env, db))) break;
-  for (let n = 0; n < 2; n++) if (!(await room()) || !(await sortVenues(env, db))) return;
+  if ((await room()) && (await sortModels(env, db))) return true;
+  if ((await room()) && (await sortNamed(env, db))) return true;
+  let did = false;
+  for (let n = 0; n < NOTES; n++) { if (!(await room()) || !(await sumUpNote(env, db))) break; did = true; }
+  for (let n = 0; n < 2; n++) { if (!(await room()) || !(await sortVenues(env, db))) break; did = true; }
+  return did;
 }
 
 /** Everything the AI has done and has left to do. */

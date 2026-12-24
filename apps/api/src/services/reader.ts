@@ -50,14 +50,20 @@ export async function readOne(env: Env, db: SqlDb): Promise<boolean> {
   return true;
 }
 
-/** Called by its own timer. One page or one round of sorting a run, to stay inside the free plan's limits. */
-export async function readerTurn(env: Env, db: SqlDb): Promise<void> {
+/**
+ * Called by its own timer. One page or one round of sorting a run, to stay inside the free plan's limits.
+ * There are thousands of pages to read, so every third run sorts first or the sorting would never get a turn.
+ */
+export async function readerTurn(env: Env, db: SqlDb, sortFirst = false): Promise<void> {
   if (!(await aiReady(env, db))) return void (await matchRequests(env, db));
   if (await adviseNext(env, db)) return;
-  if (await readOne(env, db)) return;
-  if (await queueClubSites(db)) return;
-  if (await matchRequests(env, db)) return;
-  // Side by side, so a long list of requests doesn't hold up the sorting, or the other way round.
-  try { await sortRequests(env, db); } catch (e) { console.error("requests not sorted", e instanceof Error ? e.message : "unknown"); }
-  await organise(env, db);
+  const read = async () => (await readOne(env, db)) || (await queueClubSites(db)) > 0;
+  const sort = async () => {
+    if (await matchRequests(env, db)) return true;
+    // Side by side, so a long list of requests doesn't hold up the sorting, or the other way round.
+    let did = 0;
+    try { did = await sortRequests(env, db); } catch (e) { console.error("requests not sorted", e instanceof Error ? e.message : "unknown"); }
+    return (await organise(env, db)) || did > 0;
+  };
+  for (const job of sortFirst ? [sort, read] : [read, sort]) if (await job()) return;
 }

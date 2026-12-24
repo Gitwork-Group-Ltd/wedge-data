@@ -47,6 +47,18 @@ describe("answers and addresses", () => {
 });
 
 describe("reading club websites", () => {
+  it("sorts first when it's sorting's turn, even with pages waiting", async () => {
+    await venue("a", "Fictional Dunes", "https://dunes.example.test/");
+    sites = { "https://dunes.example.test/": () => page("<p>Welcome to the club.</p>") };
+    await (await roster()).on();
+    await readerTurn(h.env, db);
+    answer = () => ({ venues: [{ n: 1, kind: "course", part_of: "" }] });
+    await readerTurn(h.env, db, true);
+    expect(await db.first("SELECT COUNT(*) AS n FROM venue_sorts")).toEqual({ n: 1 });
+    expect((await work()).map((w) => w.state)).toEqual(["queued"]);
+    await readerTurn(h.env, db, true); // nothing left to sort, so the turn isn't wasted
+    expect((await work())[0]!.state).not.toBe("queued");
+  });
   it("keeps the booking link without asking the model, and serves it once published", async () => {
     const { venueId } = await seedVenue(h);
     await db.run("UPDATE venues SET website = 'https://dunes.example.test/' WHERE id = ?", [venueId]);
