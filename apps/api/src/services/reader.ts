@@ -7,7 +7,7 @@ import { findTables, readDetails, readPage, usefulLinks } from "../../../../agen
 import type { Env } from "../env.js";
 import type { SqlDb } from "../lib/db.js";
 import { HttpError } from "../lib/errors.js";
-import { followLink, nextItem, skipItem, submitFindings } from "./agent.js";
+import { BOOKING_LINE, followLink, nextItem, skipItem, submitFindings } from "./agent.js";
 import { autopilot, publishIfSafe } from "./autopilot.js";
 import { adviseNext } from "./triage.js";
 import { aiReady, askAi } from "./ai.js";
@@ -16,7 +16,7 @@ import { organise } from "./organise.js";
 import { queueClubSites } from "./sites.js";
 
 const ME = "hub-reader";
-const GAPS = ["opening_hours", "phone", "designer", "opened_year", "holes_total"];
+const GAPS = ["opening_hours", "phone", "designer", "opened_year", "holes_total", "booking_url"];
 
 /** The facts a website could add to this item's venue: ones it doesn't have, and that aren't already waiting in Review. */
 async function missing(db: SqlDb, item: string): Promise<string[]> {
@@ -36,7 +36,11 @@ export async function readOne(env: Env, db: SqlDb): Promise<boolean> {
   }
   const ask = (prompt: string, schema: unknown) => askAi(env, db, prompt, schema as Record<string, unknown>);
   // We already know where a listed club is. What's worth the model's time is a scorecard, and whatever we're still missing.
-  const useful = known ? await readDetails(item, ask, await missing(db, item.id)) : [];
+  const want = known ? await missing(db, item.id) : [];
+  const useful = known ? await readDetails(item, ask, want.filter((f) => f !== "booking_url")) : [];
+  // The hub found this one itself, so there's nothing to ask the model. It's always the last line.
+  const last = item.text.slice(item.text.lastIndexOf("\n") + 1);
+  if (want.includes("booking_url") && last.startsWith(BOOKING_LINE)) useful.push({ type: "venue", field: "booking_url", value: last.slice(BOOKING_LINE.length), quote: last });
   if (!known || findTables(item.text).length) useful.push(...(await readPage(item, ask)).filter((v) => !known || v.type !== "venue"));
   // A course name alone isn't worth anyone's time to review.
   if (useful.some((v) => v.type !== "course" || v.field !== "name")) {

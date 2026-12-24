@@ -54,6 +54,16 @@ describe("reading pages, feeds and robots.txt", () => {
     expect(p.text).not.toMatch(/999|secretary@/);
     expect(p.links).toEqual([{ url: "https://dunes.example.test/scorecard", text: "Scorecard" }]);
   });
+  it("finds where to book a tee time, and nothing else you can book", () => {
+    const at = (html: string) => readHtml(html, "https://dunes.example.test/").booking;
+    const golf = `<a href="https://book.example.test/dunes?club=7&utm_source=site&PHPSESSID=x"><b>Book a</b> tee time</a>`;
+    expect(at(`<a href="/login">Member login</a><a href="https://tables.example.test/">Book a table</a><a href="https://lessons.example.test/">Book golf lessons</a>${golf}`)).toBe("https://book.example.test/dunes?club=7");
+    expect(at(`<a href="/tee-times">Tee Times</a>`)).toBe("https://dunes.example.test/tee-times");
+    expect(at(`<a href="https://visitors.brsgolf.com/dunes">Book</a>`)).toBe("https://visitors.brsgolf.com/dunes");
+    // The booking company's own address beats a page about booking.
+    expect(at(`<a href="/visitors">Book a round</a><a href="https://visitors.brsgolf.com/dunes">Book a tee time</a>`)).toBe("https://visitors.brsgolf.com/dunes");
+    for (const no of [`<a href="https://hotel.example.test/">Book</a>`, `<a href="https://visitors.brsgolf.com/dunes">Members</a>`, `<a href="http://plain.example.test/">Book a tee time</a>`, `<a href="javascript:alert(1)">Book a tee time</a>`, `<a href="https://a:b@x.example.test/">Book a tee time</a>`, "<p>Book a tee time by phone</p>"]) expect(at(no), no).toBeNull();
+  });
   it("reads RSS and Atom, and says when something is neither", () => {
     expect(readFeed(RSS, "https://dunes.example.test/")![0]).toEqual({ url: "https://dunes.example.test/news/1", title: "New tees & holes" });
     const atom = `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>A</title><link rel="edit" href="/e"/><link href="/a"/></entry></feed>`;

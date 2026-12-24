@@ -46,6 +46,7 @@ export const FIELDS: Record<EntityType, Record<string, FieldDef>> = {
     // Only "yes" is ever claimed. A list that doesn't mention one hasn't said there isn't one.
     driving_range: { kind: "enum", options: ["yes"], label: "Driving range" },
     opening_hours: { kind: "text", label: "Opening times" },
+    booking_url: { kind: "url", label: "Book a tee time" },
   },
   course: {
     name: { kind: "text", label: "Name" },

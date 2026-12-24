@@ -22,8 +22,8 @@ import type { NewVenue } from "./link.js";
 /** Small enough for one request's CPU and query limits. The upload page cuts files to this size. */
 export const PART_SIZE = 40;
 const MAX_PARTS = 2500;
-const FACTS = ["holes_total", "opened_year", "designer", "driving_range", "opening_hours"];
-const WORDING = new Set(["name", "address", "locality", "region", "latitude", "longitude", "website", "postcode", "opening_hours"]);
+const FACTS = ["holes_total", "opened_year", "designer", "driving_range", "opening_hours", "booking_url"];
+const WORDING = new Set(["name", "address", "locality", "region", "latitude", "longitude", "website", "postcode", "opening_hours", "booking_url"]);
 const SYSTEM_RE = /^[a-z][a-z0-9_]{1,30}$/;
 
 export interface VenueRow {

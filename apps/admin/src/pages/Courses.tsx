@@ -122,7 +122,7 @@ function Pictures({ list, me, reload }: { list: Picture[]; me: Me; reload: () =>
   );
 }
 
-const DETAIL = [["address", "Address"], ["locality", "Town or city"], ["region", "County or region"], ["postcode", "Postcode"], ["country_code", "Country"], ["phone", "Phone"], ["website", "Website"], ["holes_total", "Holes"], ["opened_year", "Opened"], ["designer", "Designed by"], ["driving_range", "Driving range"], ["opening_hours", "Opening times"], ["latitude", "Latitude"], ["longitude", "Longitude"]] as const;
+const DETAIL = [["address", "Address"], ["locality", "Town or city"], ["region", "County or region"], ["postcode", "Postcode"], ["country_code", "Country"], ["phone", "Phone"], ["website", "Website"], ["holes_total", "Holes"], ["opened_year", "Opened"], ["designer", "Designed by"], ["driving_range", "Driving range"], ["opening_hours", "Opening times"], ["booking_url", "Book a tee time"], ["latitude", "Latitude"], ["longitude", "Longitude"]] as const;
 
 const FROM_PROVIDER = { address: "address", locality: "locality", region: "region", postcode: "postcode", country_code: "country_code", phone: "phone", website: "website", latitude: "latitude", longitude: "longitude" } as Record<string, keyof Licensed["club"] | undefined>;
 
@@ -175,7 +175,7 @@ export function Venue({ id, me }: { id: string; me: Me }) {
                   const [theirs, fact] = [FROM_PROVIDER[f], !(f in FROM_PROVIDER)];
                   const v = (s && fv(s.fields, f)) ?? (theirs ? p?.club[theirs] : null) ?? null;
                   if (fact && v === null) return null;
-                  return <div key={f}><dt>{label}</dt><dd>{v === null ? <span className="muted">Not set</span> : f === "country_code" ? countryName(String(v)) : f === "website" && /^https?:/.test(String(v)) ? <a href={String(v)} target="_blank" rel="noreferrer noopener">{String(v).replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}<span className="visually-hidden"> (opens in a new tab)</span></a> : v === "yes" ? "Yes" : String(v)}</dd></div>;
+                  return <div key={f}><dt>{label}</dt><dd>{v === null ? <span className="muted">Not set</span> : f === "country_code" ? countryName(String(v)) : (f === "website" || f === "booking_url") && /^https?:/.test(String(v)) ? <a href={String(v)} target="_blank" rel="noreferrer noopener">{String(v).replace(/^https?:\/\/(www\.)?/, "").replace(/\/$/, "")}<span className="visually-hidden"> (opens in a new tab)</span></a> : v === "yes" ? "Yes" : String(v)}</dd></div>;
                 })}
               </dl>
               <p className="muted">{from.length > 0 && `From ${from.join(", ")}. `}{gaps.length > 0 && `${s ? `${gaps.map(([, l]) => l).join(", ")} filled in` : "All"} from golfapi.io, for use inside Wedge only.`}</p>

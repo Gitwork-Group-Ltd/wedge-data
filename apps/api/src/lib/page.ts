@@ -20,6 +20,8 @@ export interface PageContent {
   title: string | null;
   text: string;
   links: { url: string; text: string }[];
+  /** Where the page sends golfers to book a tee time. Often on a booking company's site, so it's kept apart from the links worth reading. */
+  booking: string | null;
 }
 
 /** True for the same site, with or without www, and its subdomains. */
@@ -86,30 +88,47 @@ function attr(attrs: string, name: string): string | null {
 const SKIP = new Set(["script", "style", "noscript", "svg", "template", "iframe"]);
 const BREAKS = new Set(["p", "div", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "section", "table", "dt", "dd"]);
 
+const BOOK = /\btee[-\s]?(times?|off times?|bookings?|reservations?)\b|\b(book|reserve)\b.{0,20}\b(tee|golf|round|visitor|green ?fee)|^book (online|now)$/i;
+const NOT_GOLF = /lesson|coach|table|restaurant|event|wedding|room|hotel|stay|simulator|society|venue hire|member|log ?in|competition|voucher|range|foot ?golf|mini ?golf|adventure/i;
+/** Companies whose sites do nothing but take golf bookings. A plain "Book" is enough for these. */
+const BOOKERS = /(^|\.)(brsgolf\.com|golfnow\.[a-z.]+|teeofftimes\.co\.uk|chronogolf\.[a-z.]+|teesnap\.net|foreupsoftware\.com|ezlinksgolf\.com|cps\.golf|quick18\.com|miclub\.com\.au|teeitup\.(com|golf)|nexxchange\.com)$/i;
+function bookingLink(found: { url: string; text: string }[]): string | null {
+  const score = (l: { url: string; text: string }) => { const known = BOOKERS.test(new URL(l.url).hostname); return NOT_GOLF.test(l.text) ? 0 : BOOK.test(l.text) ? (known ? 3 : 2) : known && /\bbook/i.test(l.text) ? 1 : 0; };
+  const best = found.map((l) => ({ l, n: score(l) })).filter((x) => x.n).sort((a, b) => b.n - a.n)[0];
+  if (!best) return null;
+  const u = new URL(best.l.url);
+  for (const k of [...u.searchParams.keys()]) if (/^utm_|^(fbclid|gclid|_ga|_gl|phpsessid|session|sid|token)$/i.test(k)) u.searchParams.delete(k);
+  return u.username || u.password || u.href.length > 500 ? null : u.href;
+}
+
 export function readHtml(html: string, base: string, maxText = 40_000): PageContent {
   const links = new Map<string, string>();
   const out: string[] = [];
   let title = "";
   let inTitle = false;
   let link: string | null = null;
+  const all: { url: string; text: string }[] = [];
+  let here: { url: string; text: string } | null = null;
   walk(html, {
     text(t, raw) {
       const s = raw ? t : decode(t);
       if (inTitle) { if (title.length < 500) title += s; return; }
       out.push(s.replace(/\s+/g, " "));
+      if (here && here.text.length < 80) here.text += s;
       if (link !== null && links.get(link)!.length < 80) links.set(link, links.get(link)! + s);
     },
     tag(name, closing, attrs) {
       if (SKIP.has(name)) return true;
       if (name === "title") inTitle = !closing;
       else if (name === "a") {
-        link = null;
-        const href = closing || links.size >= 60 ? null : attr(attrs, "href");
+        link = null; here = null;
+        const href = closing || all.length >= 300 ? null : attr(attrs, "href");
         if (href) {
           try {
             const u = new URL(href, base);
             u.hash = "";
-            if (u.protocol === "https:" && sameSite(u.href, base) && u.href !== base && !/\.(jpe?g|png|gif|webp|svg|css|js|zip|mp4|ics)$/i.test(u.pathname)) {
+            if (u.protocol === "https:") all.push((here = { url: u.href, text: "" }));
+            if (links.size < 60 && u.protocol === "https:" && sameSite(u.href, base) && u.href !== base && !/\.(jpe?g|png|gif|webp|svg|css|js|zip|mp4|ics)$/i.test(u.pathname)) {
               link = u.href;
               if (!links.has(link)) links.set(link, "");
             }
@@ -124,6 +143,7 @@ export function readHtml(html: string, base: string, maxText = 40_000): PageCont
     title: title.trim() ? line(title).slice(0, 200) : null,
     text: dropEmails(tidy(out.join(""))).slice(0, maxText),
     links: [...links].map(([url, t]) => ({ url, text: line(t).slice(0, 80) })),
+    booking: bookingLink(all.map((l) => ({ url: l.url, text: line(l.text) }))),
   };
 }
 

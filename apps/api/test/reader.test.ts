@@ -5,7 +5,7 @@ import { aiUsed, firstJson, MODEL } from "../src/services/ai.js";
 import { setAutopilot } from "../src/services/autopilot.js";
 import { readerTurn } from "../src/services/reader.js";
 import { ownSite } from "../src/services/sites.js";
-import { ADMIN, fixtureSource, harness, post, REVIEWER, VIEWER, type Harness } from "./helpers.js";
+import { ADMIN, fixtureSource, harness, post, REVIEWER, seedVenue, VIEWER, type Harness } from "./helpers.js";
 
 const PARS = [4, 3, 5, 4, 4, 3, 4, 5, 4], WHITE = [391, 164, 512, 405, 367, 188, 422, 541, 378];
 const card = `<title>Card</title><p>All distances in yards.</p><table><tr><td>Hole</td><td>White</td><td>Par</td></tr>${PARS.map((p, i) => `<tr><td>${i + 1}</td><td>${WHITE[i]}</td><td>${p}</td></tr>`).join("")}</table>`;
@@ -47,6 +47,23 @@ describe("answers and addresses", () => {
 });
 
 describe("reading club websites", () => {
+  it("keeps the booking link without asking the model, and serves it once published", async () => {
+    const { venueId } = await seedVenue(h);
+    await db.run("UPDATE venues SET website = 'https://dunes.example.test/' WHERE id = ?", [venueId]);
+    sites = { "https://dunes.example.test/": () => page(`<p>Welcome to the club.</p><a href="https://visitors.brsgolf.com/dunes">Book a tee time</a>`) };
+    await setAutopilot(db, "admin@example.test", false);
+    await (await roster()).on();
+    await readerTurn(h.env, db); await readerTurn(h.env, db);
+    expect(asked).toHaveLength(0);
+    const claim = await db.first<{ field: string; value_json: string }>("SELECT field, value_json FROM claims WHERE entity_type = 'venue' AND status = 'pending'");
+    expect(claim).toMatchObject({ field: "booking_url", value_json: '"https://visitors.brsgolf.com/dunes"' });
+    const { id } = (await db.first<{ id: string }>("SELECT id FROM proposals WHERE state = 'needs_review'"))!;
+    const done = await h.json(`/admin/api/proposals/${id}/publish`, { ...post({ approve_all: true }), as: REVIEWER });
+    expect(done.status, JSON.stringify(done.body)).toBe(201);
+    expect((await db.first<{ booking_url: string }>("SELECT booking_url FROM venues"))!.booking_url).toBe("https://visitors.brsgolf.com/dunes");
+    const served = (await h.json(`/v1/venues/${venueId}`, { token: h.tokens.read_api })).body;
+    expect(JSON.stringify(served)).toContain("visitors.brsgolf.com/dunes"); expect(JSON.stringify(served)).toContain("Fictional Links Golf Club");
+  });
   it("goes from the venues list to a scorecard in Review, without publishing or repeating itself", async () => {
     await venue("a", "Fictional Dunes", "http://dunes.example.test/");
     await venue("b", "Fictional Moor", "https://group.example.test/");

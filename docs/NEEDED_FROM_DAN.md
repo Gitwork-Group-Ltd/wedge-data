@@ -8,7 +8,7 @@
 |---|---|---|---|
 | 28 | **A golf person to check the Guide**, 45 rules, 16 formats and 42 words | It's written from the 2023 Rules, but no referee has read it | It says so wherever it's shown |
 | 29 | **Costs outside the invoices we have**: hosting, data and API fees, and anything after June 2026. Add them on the Business page | Without them there's no profit or loss for any month | Revenue and older costs only |
-| 30 | **Tee time partners**: GolfNow and Lightspeed Golf both need Wedge to apply | No booking company offers live tee times openly | No tee times |
+| 30 | **Tee time partners**: GolfNow and Lightspeed Golf both need Wedge to apply | No booking company offers live tee times openly | A link to each club's own booking page, no live times or prices |
 | 26 | **Permission to work out handicaps** under the World Handicap System | Its rules limit who may | Don't show `/v1/scoring` in the app |
 | 27 | **Free sign-ups:** Awin, Companies House and Korea's data.go.kr | Equipment, club details and Korean courses | Not included |
 | 18 | **Send the permission emails** to Tour Edge, Lynx and Bridgestone | Their terms don't ban reuse but don't grant it | Their clubs are stored, not served |

@@ -186,7 +186,7 @@ v1.get("/export/courses", async (c) => {
   });
 });
 
-const VENUE_CSV = ["id", "name", "country_code", "region", "locality", "address", "postcode", "latitude", "longitude", "website", "phone", "holes_total", "opened_year", "designer", "driving_range", "opening_hours", "version", "published_at"];
+const VENUE_CSV = ["id", "name", "country_code", "region", "locality", "address", "postcode", "latitude", "longitude", "website", "phone", "holes_total", "opened_year", "designer", "driving_range", "opening_hours", "booking_url", "version", "published_at"];
 
 /** Every venue with everything held on it, and its id in each source it came from. JSON, or CSV for a spreadsheet. */
 v1.get("/export/venues", async (c) => {
