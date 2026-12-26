@@ -42,6 +42,11 @@ describe("venue file", () => {
     const { file } = build([only("1", "Golf Club D'inventé E.v."), only("2", "Fictional Links Golf Club", { confidence: 0.9 }), only("3", "Madeup Golf Club", { website: null }), only("4", "Imaginary Golf Holdings")]);
     expect(names(file)).toEqual(["Golf Club d'Inventé e.V."]);
   });
+  it("believes a company register sooner when the club has a website of its own, and prefers any other listing", () => {
+    const only = (id: string, name: string, more: object = {}) => v(id, name, { from: ["BrightQuery", "Overture"], kind: "sports_and_recreation", confidence: 0.92, ...more });
+    expect(names(build([only("1", "Imaginary Downs Golf Club, Inc", { website: "https://imaginarydowns.example/" }), only("2", "Fictional Links Golf Club", { website: "https://accountants.example/" }), only("3", "Madeup Country Club Retirement Plan", { website: "https://madeupgolf.example/", country: "US" })]).file)).toEqual(["Imaginary Downs Golf Club"]);
+    expect(build([only("1", "Fictional Heath Golf Club", { website: "https://fictionalheath.example/", confidence: 0.99, postcode: "TE1 1ST" }), v("2", "Fictional Heath Golf Club", { confidence: 0.8, postcode: "TE1 1ST" })]).file.venues[0].rows.map((r: any) => r.id.value)).toEqual(["2"]);
+  });
   it("joins the same club pinned twice, but not two clubs with one postcode", () => {
     const { file } = build([v("1", "Fictional Heath Golf Club", { postcode: "TE1 1ST" }), v("2", "Fictional Heath GC", { postcode: "te11st", confidence: 0.7 }), v("3", "Imaginary Downs Golf Club", { postcode: "TE1 1ST" })]);
     expect(names(file)).toEqual(["Fictional Heath Golf Club", "Imaginary Downs Golf Club"]);
