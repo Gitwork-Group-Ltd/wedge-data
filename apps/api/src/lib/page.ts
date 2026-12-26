@@ -1,10 +1,14 @@
 /** Turning web pages and feeds into plain text and links. Everything here handles untrusted input. */
+import { hoursInEnglish, NOT_COURSE_HOURS } from "../../../../agent/abroad.mjs";
 
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "-", mdash: "-", rsquo: "'", lsquo: "'", rdquo: '"', ldquo: '"', pound: "£", eacute: "é", hellip: "..." };
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", ndash: "-", mdash: "-", rsquo: "'", lsquo: "'", rdquo: '"', ldquo: '"', pound: "£", hellip: "...", szlig: "ß", aelig: "æ", AElig: "Æ", oslash: "ø", Oslash: "Ø", aring: "å", Aring: "Å", ccedil: "ç", Ccedil: "Ç", oelig: "œ", copy: "©", euro: "€", middot: "·", bull: "•", laquo: "«", raquo: "»" };
+const ACCENTS: Record<string, string> = { acute: "\u0301", grave: "\u0300", circ: "\u0302", uml: "\u0308", tilde: "\u0303", caron: "\u030c" };
+/** &uuml; and the rest of the accented letters, without listing every one. */
+const accented = (e: string) => { const m = /^([a-z])(acute|grave|circ|uml|tilde|caron)$/i.exec(e); return m ? (m[1]! + ACCENTS[m[2]!.toLowerCase()]!).normalize("NFC") : null; };
 
 export function decode(s: string): string {
   return s.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi, (m, e: string) => {
-    if (e[0] !== "#") return ENTITIES[e.toLowerCase()] ?? m;
+    if (e[0] !== "#") return ENTITIES[e] ?? accented(e) ?? ENTITIES[e.toLowerCase()] ?? m;
     const n = e[1]!.toLowerCase() === "x" ? parseInt(e.slice(2), 16) : parseInt(e.slice(1), 10);
     return n > 0 && n <= 0x10ffff && !(n >= 0xd800 && n <= 0xdfff) ? String.fromCodePoint(n) : "";
   });
@@ -172,7 +176,8 @@ function clock(all: string, h?: string, m?: string, half?: string): string | nul
  * A week of opening times written out a day at a time. Only a full seven days counts, and only when nothing
  * above it says it's the restaurant's. Two different weeks on a page means the one headed as the course's, or neither.
  */
-export function weekOnPage(text: string): string | null {
+export const weekOnPage = (text: string): string | null => weekIn(text) ?? weekIn(text.split("\n").map((l) => hoursInEnglish(l) ?? l).join("\n"), NOT_COURSE_HOURS);
+function weekIn(text: string, not: RegExp | null = null): string | null {
   const lines = text.split("\n").map((l) => l.replace(/[\u2010-\u2015]/g, "-").trim()).filter(Boolean);
   const weeks: { said: string; golf: boolean }[] = [];
   for (let i = 0; i < lines.length; i++) {
@@ -193,7 +198,7 @@ export function weekOnPage(text: string): string | null {
     const said = good && [0, 1, 2, 3, 4, 5, 6].every((d) => day[d]) ? asWeek(day) : null;
     if (!said) continue;
     const above = lines.slice(Math.max(0, i - 4), i).filter((l) => l.length < 120).join(" ");
-    if (!/restaurant|\bbar\b|kitchen|food|dining|caf[eé]|bistro|brasserie|office|\bspa\b|\bgym\b|\bpool\b|simulator|range|christmas|holiday|winter|summer/i.test(above)) weeks.push({ said, golf: /course|golf|tee|shop/i.test(above) });
+    if (!not?.test(above) && !/restaurant|\bbar\b|kitchen|food|dining|caf[eé]|bistro|brasserie|office|\bspa\b|\bgym\b|\bpool\b|simulator|range|christmas|holiday|winter|summer/i.test(above)) weeks.push({ said, golf: /course|golf|tee|shop/i.test(above) });
     i = j - 1;
   }
   const one = (w: typeof weeks) => (new Set(w.map((x) => x.said)).size === 1 ? w[0]!.said : null);

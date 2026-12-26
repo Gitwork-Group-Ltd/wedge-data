@@ -67,16 +67,24 @@ export async function get(url: string, headers: Record<string, string>): Promise
   }
 }
 
+/** Older sites, Japanese ones above all, aren't in UTF-8. They say so in a header or at the top of the page. */
+export function decoderFor(type: string, start: Uint8Array): TextDecoder {
+  const said = /charset\s*=\s*["']?([\w-]{2,20})/i;
+  const name = said.exec(type)?.[1] ?? said.exec(new TextDecoder("latin1").decode(start.subarray(0, 2048)))?.[1];
+  try { return new TextDecoder(name ?? "utf-8"); } catch { return new TextDecoder(); }
+}
+
 async function readCapped(res: Response, max: number): Promise<{ text: string; cut: boolean }> {
   if (!res.body) return { text: "", cut: false };
   const reader = res.body.getReader();
-  const decoder = new TextDecoder();
+  let decoder: TextDecoder | null = null;
   let text = "";
   let size = 0;
   for (;;) {
     const { done, value } = await reader.read();
-    if (done) return { text: text + decoder.decode(), cut: false };
+    if (done) return { text: text + (decoder?.decode() ?? ""), cut: false };
     size += value.byteLength;
+    decoder ??= decoderFor(res.headers.get("content-type") ?? "", value);
     text += decoder.decode(value, { stream: true });
     if (size > max) {
       await reader.cancel();

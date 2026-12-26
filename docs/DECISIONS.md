@@ -160,3 +160,5 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - Phone numbers come from a site's own "tap to call" links, when there's only one, so the AI is no longer asked for them.
 - A booking link has to lead somewhere a golfer can book. Front pages, logins, price lists, contact forms, crazy golf and shortened links are dropped.
 - A venue whose name plainly says it's a golf club or course, in any of the languages we cover, is sorted without the AI unless there's another place right beside it. That's about two thirds of them.
+- Club websites in French, German, Spanish, Italian, Portuguese, Dutch, Swedish, Danish, Norwegian and Japanese are read with words and patterns, not the AI. It costs nothing and can't make anything up. Tee names stay as the club writes them.
+- A scorecard that doesn't give its unit is taken as yards in Britain, the US, Canada and Japan, and as metres in Austria, Australia, Belgium, Czechia, Denmark, Finland, France, Germany, Italy, the Netherlands, Norway, Sweden and Switzerland. Anywhere else it has no lengths we can use, and a page that mentions the other unit is left alone.

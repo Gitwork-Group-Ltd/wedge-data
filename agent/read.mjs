@@ -6,10 +6,12 @@
  * reads prose. The hub then checks every value against the page again before anything is used.
  */
 
+import { COURSE_WORD, DESIGNED_BY, designerJa, holesAbroad, word, yearsAbroad } from "./abroad.mjs";
+
 const cells = (line) => line.split("|").map((c) => c.trim());
 const whole = (s) => (/^\d{1,3}(,\d{3})+$|^\d+$/.test(s ?? "") ? Number(s.replace(/,/g, "")) : null);
 /** "1", "1st" and "Hole 1" are all hole 1. */
-const holeNo = (s) => { const n = Number(/^(?:hole\s*)?(?:no\.?\s*)?#?(\d{1,2})(?:st|nd|rd|th)?\.?$/i.exec(s ?? "")?.[1] ?? 0); return n >= 1 && n <= 18 ? n : null; };
+const holeNo = (s) => { const n = Number(/^(?:(?:hole|loch|bahn|trou|hoyo|buca|buraco|hål|hull|hul)\s*)?(?:no\.?\s*)?#?(\d{1,2})(?:st|nd|rd|th)?\.?$/i.exec(s ?? "")?.[1] ?? 0); return n >= 1 && n <= 18 ? n : null; };
 /** A figure on its own, with or without its unit. */
 const figure = (s) => { const m = /^(\d{1,2},\d{3}|\d{1,4})\s*(?:yds?|yards?|m|metres?|meters?)?\.?$/i.exec(s ?? ""); return m ? Number(m[1].replace(",", "")) : null; };
 const part = (line, from, to) => line.split("|").slice(from, to).join("|").trim();
@@ -118,17 +120,18 @@ export function addsUp(text) {
   }));
 }
 
-const LADIES = /\b(ladies|lady|women|womens|female|girls|red)\b/i;
-const COLOUR = /\b(white|yellow|red|blue|black|gold|green|silver|purple|orange|bronze|brown|grey|pink|copper)\b/i;
+const LADIES = word("ladies|lady|women|womens|female|girls|red|damen|dames|damas|señoras|signore|donne|damer|dam|rot|rouges?|roj[oa]s?|rosse|rossi|röd|rød|rood|レディース?|赤");
+/** Tee names in other languages are kept as the club writes them: "Gelb" is what's on the sign. */
+const COLOUR = new RegExp("(?<!\\p{L})(white|yellow|red|blue|black|gold|green|silver|purple|orange|bronze|brown|grey|pink|copper|weiß|weiss|gelb|rot|blau|schwarz|blancs?|jaunes?|rouges?|bleus?|noirs?|blanc[oa]s?|amarill[oa]s?|azul(?:es)?|roj[oa]s?|negr[oa]s?|bianc(?:o|hi|he)|giall[oi]|blu|ross[oie]|ner[oi]|vit|gul|blå|röd|rød|svart|hvit|hvid|wit|geel|blauw|rood)(?!\\p{L})", "iu");
 const title = (w) => w[0].toUpperCase() + w.slice(1).toLowerCase();
-const words = (raw) => raw.replace(/['\u2019]s\b/g, "s").replace(/[^a-z ]/gi, " ").replace(/\s+/g, " ").trim();
+const words = (raw) => raw.replace(/['\u2019]s\b/g, "s").replace(/[^\p{L} ]/gu, " ").replace(/\s+/g, " ").trim();
 
 /** What a row or column is, from its numbers and its label together. Null for totals, names and anything unclear. */
 export function meaningOf(label, values) {
   const v = values.filter((x) => x !== null), l = words(label);
   if (v.length < 2 || v.length < values.length / 2) return null;
   if (v.every((x, i) => i === 0 || x === v[i - 1] + 1)) return null; // the hole numbers again
-  const si = /\b(s i|si|index|stroke|str|hcp|hcap|handicap|hdcp|hc)\b/i.test(l), par = /\bpar\b/i.test(l);
+  const si = /\b(s i|si|index|stroke|str|hcp|hcap|handicap|hdcp|hc|vorgabe|vg|slagindex)\b/i.test(l), par = /\bpar\b/i.test(l);
   if (!si && v.every((x) => x >= 3 && x <= 6) && (par || !l || !COLOUR.test(l))) return "par";
   if (!par && v.every((x) => x >= 1 && x <= 18) && new Set(v).size === v.length && (si || v.length >= 9)) return "stroke_index";
   if (!par && !si && v.every((x) => x >= 40 && x <= 800) && v.reduce((a, b) => a + b, 0) / v.length >= 80) return "length";
@@ -169,7 +172,7 @@ function readTable(card, text, usual) {
   const add = (type, field, s, more = {}) => { for (const { hole, value, ...proof } of s.cells) if (value !== null) out.push({ type, field, hole, value, ...more, ...proof }); };
   if (main) add("hole", "par", main);
   for (const t of lengths) {
-    const tee = teeName(t.label, lengths.length === 1), unit = oneUnit(t.label) ?? near ?? (usual && stated !== "metres" ? usual : usual ? null : stated);
+    const tee = teeName(t.label, lengths.length === 1), unit = oneUnit(t.label) ?? near ?? (!usual ? stated : !stated || stated === usual ? usual : null);
     // Two columns for one tee would be a guess either way.
     if (!tee || tees.has(tee)) continue;
     tees.add(tee);
@@ -316,9 +319,9 @@ export function wholeWeek(s) {
 
 const TITLES = /^(mr|dr|major|colonel|col|captain|capt|messrs)\.?$/i;
 /** Capitalised words that sit in front of a name without being part of it. */
-const NOT_NAME = new Set("the our this a an open champion champions championship winner golf golfer course courses club links architect architects designer designers professional pro pga usga u.s. us uk ryder cup captain masters major world famous renowned legendary designed design original twice former founder both".split(" "));
+const NOT_NAME = new Set("the our this a an open champion champions championship winner golf golfer course courses club links architect architects designer designers professional pro pga usga u.s. us uk ryder cup captain masters major world famous renowned legendary designed design original twice former founder both architecte architekt golfplatzarchitekt platzarchitekt golfarchitekt arquitecto architetto arkitekt banarkitekt herr monsieur señor".split(" "));
 /** A web agency, a building standard or a committee isn't a course architect. */
-const NOT_PERSON = /\b(digital|online|media|web|website|websites|studios?|ltd|limited|inc|llc|agency|marketing|creative|designs|solutions|standards?|specifications?|committee|council|members|company|group|host(ed|ing)?|software|nature|promotions?|print(ing)?|technolog(y|ies)|systems)\b/i;
+const NOT_PERSON = /\b(digital|online|media|web|website|websites|studios?|ltd|limited|inc|llc|agency|marketing|creative|designs|solutions|standards?|specifications?|committee|council|members|company|group|host(ed|ing)?|software|webseite|agentur|gmbh|agence|nature|promotions?|print(ing)?|technolog(y|ies)|systems)\b/i;
 /** The people named in some words, as the page writes them: "legendary Open Champion Sir Henry Cotton" is Sir Henry Cotton. */
 export function peopleIn(text) {
   const out = [];
@@ -350,10 +353,12 @@ const BY = /\b(?:designed(?:\s+and\s+(?:built|constructed|laid out))?|laid out|c
 /** Who designed the course, from one line that says so. Null when it names nobody, or it's about something else. */
 export function designerIn(line, said = null) {
   const hit = said === null ? null : line.toLowerCase().indexOf(said.toLowerCase());
+  const ja = designerJa(line);
+  if (ja && (said === null || ja.value === said)) return { value: ja.value, quote: line.slice(Math.max(0, ja.at - 20), ja.at + 80).trim() };
   const tries = said !== null ? [[hit, said]] : [];
   if (said === null) {
-    const by = BY.exec(line);
-    if (by) tries.push([by.index + by[0].length, line.slice(by.index + by[0].length, by.index + by[0].length + 110).split(/(?<=[a-z]{3})[.;]\s|\b(?:who|in (?=\d))/)[0]]);
+    const by = BY.exec(line) ?? DESIGNED_BY.exec(line);
+    if (by) tries.push([by.index + by[0].length, line.slice(by.index + by[0].length, by.index + by[0].length + 110).split(/(?<=[a-z]{3})[.;]\s|\b(?:who|in (?=\d)|en (?=\d)|im |und (?=\p{Ll})|et (?=\p{Ll})|y (?=\p{Ll}))/u)[0]]);
     for (const m of line.matchAll(/(?:golf|course)\s+(?:course\s+)?architect,?\s+/gi)) tries.push([m.index + m[0].length, line.slice(m.index + m[0].length, m.index + m[0].length + 40)]);
     const own = /([A-Z][\w.'’-]*(?:\s+[A-Z][\w.'’-]*){1,3})[\s-]+designed\b/.exec(line);
     if (own) tries.push([own.index, own[1]]);
@@ -363,7 +368,8 @@ export function designerIn(line, said = null) {
   for (const [at, words] of tries) {
     if (at < 0) continue;
     const near = line.slice(Math.max(0, at - 130), at + words.length + 60);
-    if (!/design|architect|laid out|crafted|created/i.test(near) || !(KNOWN.test(words) || /\b(course|courses|links|holes?|layout|champion|architect|in 1[89]\d\d)\b/i.test(near))) continue;
+    const said_so = /design|architect|laid out|crafted|created/i.test(near) || DESIGNED_BY.test(near);
+    if (!said_so || !(KNOWN.test(words) || /\b(course|courses|links|holes?|layout|champion|architect|in 1[89]\d\d)\b/i.test(near) || COURSE_WORD.test(near))) continue;
     if (/©|copyright|proudly|website|\blogo\b|re-?design|influence|inspir|styled|\b(greens|bunkers|clubhouse) (were|was) /i.test(near)) continue;
     const people = peopleIn(words);
     if (!people.length) continue;
@@ -384,6 +390,11 @@ export function plainFacts(text, want) {
     const hits = lines.flatMap((l) => find(l));
     if (hits.length && new Set(hits.map((h) => h.value)).size === 1) out.push({ type: "venue", field, ...(hits.find((h) => h.quote) ?? hits[0]) });
   };
+  const abroad = (field, find) => {
+    if (!want.includes(field) || out.some((o) => o.field === field)) return;
+    const hits = lines.flatMap((l) => find(l).map((h) => ({ value: h.value, quote: h.value === null ? "" : near(l, h.at, h.len) })));
+    if (hits.length && new Set(hits.map((h) => h.value)).size === 1 && hits[0].value !== null) out.push({ type: "venue", field, ...hits[0] });
+  };
   const near = (l, i, len) => l.slice(Math.max(0, i - 100), i + len + 100).trim();
   // "Two 18-hole courses" is 36, and "18 holes £30" is a price that says nothing about how many there are.
   only("holes_total", (l) => [...l.matchAll(HOLES)].flatMap((m) => {
@@ -394,6 +405,8 @@ export function plainFacts(text, want) {
     return /^[^.|]{0,45}\b(course|links|layout)\b/i.test(after) ? [{ value: Number(m[1]), quote: near(l, m.index, m[0].length) }] : /\b(9|27|36|45|54)/.test(m[1]) ? [{ value: Number(m[1]), quote: "" }] : [];
   }));
   only("opened_year", (l) => YEARS.flatMap((re) => [...l.matchAll(re)]).filter((m) => !NOT_START.test(m[0]) && yearIn(l, m[1])).map((m) => ({ value: Number(m[1]), quote: near(l, m.index, m[0].length) })));
+  abroad("holes_total", holesAbroad);
+  abroad("opened_year", yearsAbroad);
   const found = out.filter((f) => typeof f.value === "number" && f.quote);
   const people = want.includes("designer") ? lines.map((l) => designerIn(l)).filter(Boolean) : [];
   // Named twice is fine. Two different people could be two courses, or a later change.
@@ -447,12 +460,12 @@ export async function readPage(item, ask, maxChars = 12_000) {
 }
 
 /** Plain word matching, so the page can't steer which links are read. */
-const CARDS = /score-?\s?card|course[-\s]?(guide|info|tour|layout)|the-course|our-course|hole-by-hole|yardage/i, ABOUT = /contact|visitor|opening|about[-\s]us|history/i;
-const PLAN = /score-?\s?card|hole-by-hole|yardage/i, PICTURE = /\.(jpe?g|png|webp)$/i;
+const CARDS = /score-?\s?card|scorek[ao]rt|carte-(de-)?score|tarjeta|スコアカード|course[-\s]?(guide|info|tour|layout)|the-course|our-course|hole-by-hole|yardage/i, ABOUT = /contact|visitor|opening|about[-\s]us|history/i;
+const PLAN = /score-?\s?card|scorek[ao]rt|carte[-\s](de[-\s])?(score|parcours)|tarjeta|carta[-\s]score|スコアカード|hole-by-hole|yardage/i, PICTURE = /\.(jpe?g|png|webp)$/i;
 /** Pictures that may be a scorecard, for a page that has no scorecard in words. */
 export const cardPictures = (links) => links.filter((l) => PICTURE.test(new URL(l.url).pathname)).slice(0, 2);
 /** Where each missing fact is usually kept, best first. */
-const WHERE = { opening_hours: /opening|contact|visitor|find[-\s]us/i, booking_url: /visitor|green[-\s]?fees?|tee[-\s]?times?|book/i, phone: /contact/i, holes_total: /the[-\s]course|our[-\s]course|course[-\s]?(info|guide|tour)/i, designer: /history|heritage|the[-\s]course|about/i, opened_year: /history|heritage|about/i };
+const WHERE = { opening_hours: /opening|contact|visitor|find[-\s]us|horaire|öffnungszeit|oeffnungszeit|kontakt|horario|contacto|orari|contatti|öppettider|åbningstider|openingstijden|利用案内/i, booking_url: /visitor|réserv|reserv|startzeit|prenota|boka|bestil|予約|green[-\s]?fees?|tee[-\s]?times?|book/i, phone: /contact/i, holes_total: /parcours|golfplatz|der-platz|el-campo|recorrido|il-campo|percorso|banan|banen|de-baan|コース|the[-\s]course|our[-\s]course|course[-\s]?(info|guide|tour)/i, designer: /histoire|geschichte|chronik|historia|storia|história|historie|geschiedenis|parcours|沿革|コース|history|heritage|the[-\s]course|about/i, opened_year: /histoire|geschichte|chronik|historia|storia|história|historie|geschiedenis|clubinfo|沿革|概要|history|heritage|about/i };
 /** Links worth reading next. With `want`, only a scorecard and the pages most likely to hold what's still missing. */
 export const usefulLinks = (links, want = null) => {
   const fits = (re) => links.filter((l) => !PICTURE.test(new URL(l.url).pathname) && re.test(`${l.text} ${l.url}`));

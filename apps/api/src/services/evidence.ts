@@ -27,10 +27,11 @@ const unitError = (f: Finding, kind: string, page: string, usual: string | null)
   kind === "length" && !(usual && f.unit === usual) && !(f.unit === "metres" ? /\b(metres?|meters?|mtrs?|m)\b/i : /\b(yards?|yds?|yardage)\b/i).test(page) ? `The page doesn't say the length is in ${f.unit}` : null;
 
 /**
- * Scorecards in Britain and the United States are in yards, and most don't bother to say so. Everywhere else,
- * a page that doesn't give its unit has no lengths we can use.
+ * Scorecards in some countries are always in yards, and in others always in metres, and most don't bother to say so.
+ * Where both are used, such as Ireland, Spain and Portugal, a page that doesn't give its unit has no lengths we can use.
  */
-export const usualUnit = (country: string | null | undefined) => (country === "GB" || country === "US" ? "yards" : null);
+const YARDS = new Set(["GB", "US", "CA", "JP"]), METRES = new Set(["AT", "AU", "BE", "CH", "CZ", "DE", "DK", "FI", "FR", "IT", "NL", "NO", "SE"]);
+export const usualUnit = (country: string | null | undefined) => (!country ? null : YARDS.has(country) ? "yards" : METRES.has(country) ? "metres" : null);
 
 /** Returns why a finding can't be trusted, or null when it checks out. */
 export function checkEvidence(f: Finding, pageText: string, usual: string | null = null): string | null {
