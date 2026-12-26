@@ -13,7 +13,7 @@ import { AuditRepo } from "../repo/audit.js";
 import { IntegrationsRepo, type IntegrationRow } from "../repo/integrations.js";
 import { RecordsRepo } from "../repo/records.js";
 import { SourcesRepo } from "../repo/sources.js";
-import { checkEvidence, type Finding } from "./evidence.js";
+import { checkEvidence, type Finding, usualUnit } from "./evidence.js";
 import { checkUrl, fetchFor } from "./fetcher.js";
 import { assertIntegrationAllowed, queueWork } from "./integrations.js";
 import { submitProposal, type ClaimInput, type ClaimTarget } from "./proposals.js";
@@ -104,8 +104,10 @@ async function pdfText(env: Env, pdf: ArrayBuffer): Promise<string> {
 
 async function about(db: SqlDb, item: WorkItem, i: IntegrationRow) {
   const id = i.course_id ?? item.course_id;
-  if (!id) return item.venue_id ? db.first<{ course: string | null; venue: string | null }>("SELECT NULL AS course, name AS venue FROM venues WHERE id = ?", [item.venue_id]) : null;
-  return db.first<{ course: string | null; venue: string | null }>("SELECT c.name AS course, v.name AS venue FROM courses c JOIN venues v ON v.id = c.venue_id WHERE c.id = ?", [id]);
+  const row = id
+    ? await db.first<{ course: string | null; venue: string | null; country_code: string | null }>("SELECT c.name AS course, v.name AS venue, v.country_code FROM courses c JOIN venues v ON v.id = c.venue_id WHERE c.id = ?", [id])
+    : item.venue_id ? await db.first<{ course: string | null; venue: string | null; country_code: string | null }>("SELECT NULL AS course, name AS venue, country_code FROM venues WHERE id = ?", [item.venue_id]) : null;
+  return row && { course: row.course, venue: row.venue, usual_unit: usualUnit(row.country_code) };
 }
 
 async function mine(db: SqlDb, id: string, tokenId: string): Promise<WorkItem> {
@@ -185,11 +187,12 @@ export async function submitFindings(db: SqlDb, tokenId: string, id: string, raw
   const text = item.page_text!;
   const hash = await sha256Hex(text);
 
+  const usual = (await about(db, item, integration))?.usual_unit ?? null;
   const refused: FindingsResult["refused"] = [];
   const good: Finding[] = [];
   raw.forEach((r, index) => {
     const f = parseFinding(r);
-    const reason = typeof f === "string" ? f : checkEvidence(f, text);
+    const reason = typeof f === "string" ? f : checkEvidence(f, text, usual);
     if (typeof f === "string" || reason) refused.push({ index, field: `${(r as Finding)?.type ?? "?"}.${(r as Finding)?.field ?? "?"}`, reason: reason ?? (f as string) });
     else good.push(f);
   });

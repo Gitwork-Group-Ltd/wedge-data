@@ -23,11 +23,17 @@ const WORDS: Record<string, string[]> = { men: ["men", "gents", "male"], women: 
 const PLACES: Record<string, string[]> = { GB: ["united kingdom", "uk", "great britain", "england", "scotland", "wales", "northern ireland"], US: ["united states", "usa", "u.s."], AE: ["uae"] };
 const hasWord = (text: string, word: string) => new RegExp(`(^|[^a-z])${word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^a-z])`).test(text);
 
-const unitError = (f: Finding, kind: string, page: string) =>
-  kind === "length" && !(f.unit === "metres" ? /\b(metres?|meters?|mtrs?|m)\b/i : /\b(yards?|yds?|yardage)\b/i).test(page) ? `The page doesn't say the length is in ${f.unit}` : null;
+const unitError = (f: Finding, kind: string, page: string, usual: string | null) =>
+  kind === "length" && !(usual && f.unit === usual) && !(f.unit === "metres" ? /\b(metres?|meters?|mtrs?|m)\b/i : /\b(yards?|yds?|yardage)\b/i).test(page) ? `The page doesn't say the length is in ${f.unit}` : null;
+
+/**
+ * Scorecards in Britain and the United States are in yards, and most don't bother to say so. Everywhere else,
+ * a page that doesn't give its unit has no lengths we can use.
+ */
+export const usualUnit = (country: string | null | undefined) => (country === "GB" || country === "US" ? "yards" : null);
 
 /** Returns why a finding can't be trusted, or null when it checks out. */
-export function checkEvidence(f: Finding, pageText: string): string | null {
+export function checkEvidence(f: Finding, pageText: string, usual: string | null = null): string | null {
   if (typeof f.quote !== "string" || f.quote.trim().length < 1) return "No quote given";
   if (f.quote.length > 300) return "The quote is over 300 characters";
   const quote = norm(f.quote);
@@ -40,11 +46,11 @@ export function checkEvidence(f: Finding, pageText: string): string | null {
       if (f.type !== "hole" && f.type !== "hole_tee") return "Only hole values can use a header row";
       if (typeof f.header !== "string" || f.header.length > 300 || !norm(f.header) || !norm(pageText).includes(norm(f.header))) return "The header row isn't on the page";
       const top = f.header.split("|").map(norm), row = f.quote.split("|").map(norm);
-      const at = top.indexOf(String(f.hole));
+      const at = top.findIndex((t) => t === String(f.hole) || (/^(hole\s*)?(no\.?\s*)?#?\d{1,2}(st|nd|rd|th)?\.?$/.test(t) && numbers(t)[0] === f.hole));
       if (at < 0 || top.length !== row.length) return "The rows don't line up";
       const cell = numbers(row[at]!);
       if (cell.length !== 1 || cell[0] !== f.value) return "The value isn't under that hole";
-      return unitError(f, def.kind, pageText);
+      return unitError(f, def.kind, pageText, usual);
     }
     const found = numbers(quote);
     if (!found.includes(f.value)) return "The value isn't in the quote";
@@ -54,7 +60,7 @@ export function checkEvidence(f: Finding, pageText: string): string | null {
       if (at < 0) return "The quote doesn't show which hole it is";
       if (!found.some((n, i) => i !== at && n === f.value)) return "The value isn't in the quote";
     }
-    return unitError(f, def.kind, pageText);
+    return unitError(f, def.kind, pageText, usual);
   }
   const value = String(f.value);
   if (def.kind === "country") {
