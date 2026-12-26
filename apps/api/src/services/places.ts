@@ -19,7 +19,7 @@ export const blockOf = (side: number, lat: number, lon: number) => `${Math.floor
 
 export interface Credit { name: string; licence: string; attribution: string | null; terms_url: string | null }
 
-export async function readBlock<T>(db: SqlDb, kind: Kind | "recalls" | "airports" | "areas", block: string): Promise<{ data: T; credit: Credit; at: string } | null> {
+export async function readBlock<T>(db: SqlDb, kind: Kind | "grounds_old" | "recalls" | "airports" | "areas", block: string): Promise<{ data: T; credit: Credit; at: string } | null> {
   const r = await db.first<Credit & { json: string; at: string }>(
     `SELECT b.json, b.at, s.name, s.licence, s.attribution, s.terms_url FROM place_blocks b JOIN sources s ON s.name = b.source
      WHERE b.kind = ? AND b.block = ? AND s.review_status = 'approved' AND s.can_store = 1`, [kind, block]);

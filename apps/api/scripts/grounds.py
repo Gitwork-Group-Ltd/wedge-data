@@ -4,9 +4,11 @@
   python3 grounds.py fr golf-1.json [more] out.json    BD TOPO, "Golf" areas asked for as GeoJSON
   python3 grounds.py nl areas.json [more] out.json     TOP10NL, "golfterrein" areas as GeoJSON
   python3 grounds.py fi page-1.json [more] out.json    LIPAS, type 1650
+  python3 grounds.py us golf.json out.json             US Census TIGER/Line area landmarks, code K2561, as GeoJSON
+  python3 grounds.py ca golf.json out.json             CanVec leisure areas, "Golf Course", as GeoJSON. Drawn decades ago, so the year is kept
                                                        needs shapely and pyproj
 
-Writes half-degree squares of [name or null, hectares, outline to about 5 m, gates], as services/grounds.ts reads them.
+Writes half-degree squares of [name or null, hectares, outline to about 5 m, gates, year if old], as services/grounds.ts reads them.
 A course cut in two by a road is several sites on the map, so pieces with the same name go together, and so does
 an unnamed piece right beside exactly one named course.
 """
@@ -61,11 +63,15 @@ def areas(country, files):
                 # A campsite or a marina can have golf in its name.
                 if p["typefunctioneelgebied"] != "golfterrein": continue
                 i, name, shapes = p["lokaal_id"], p["naamnl"] or p["naamfries"], [x["geometry"]]
+            elif country == "us": i, name, shapes = p["AREAID"], p["FULLNAME"], [x["geometry"]]
+            elif country == "ca":
+                if p["dsc"] != "Golf Course": continue
+                i, name, shapes = p["id"], None, [x["geometry"]]
             else: i, name, shapes = x["lipas-id"], x["name"], [g["geometry"] for g in x["location"]["geometries"]["features"]]
             if i in seen: continue
             seen.add(i); g = make_valid(unary_union([make_valid(from_json(s)) for s in shapes]))
             c = g.centroid; epsg = (32600 if c.y >= 0 else 32700) + floor((c.x + 180) / 6) + 1
-            zones[epsg].append((i, make_valid(transform(Transformer.from_crs(4326, epsg, always_xy=True).transform, g)), name))
+            zones[epsg].append((i, make_valid(transform(Transformer.from_crs(4326, epsg, always_xy=True).transform, g)), name, int(p["max"][:4]) if country == "ca" else None))
     for epsg, sites in zones.items(): yield epsg, sites, defaultdict(list)
 
 def main(country, *paths):
@@ -101,6 +107,7 @@ def add(blocks, tally, sites, gates, to_wgs):
         pieces = [[loop(p.exterior), *map(loop, p.interiors)] for p in getattr(flat, "geoms", [flat]) if p.geom_type == "Polygon" and not p.is_empty]
         points = {(round(y, 5), round(x, 5), 1 if car else 0) for p in g for q, car in gates[p[0]] for x, y in [to_wgs.transform(q.x, q.y)]}
         ground = [next((p[2] for p in g if p[2]), None), ha, pieces, sorted(points)]
+        if g[0][3:] and g[0][3]: ground.append(max(p[3] for p in g))
         w, s, e, n_ = flat.bounds
         # In every square it touches, with room for a clubhouse over the road.
         for a in range(floor((s - NEAR) / SIDE), floor((n_ + NEAR) / SIDE) + 1):

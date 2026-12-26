@@ -5,7 +5,7 @@ interface Month { month: number; high_c: number; low_c: number; rain_mm: number;
 interface Credit { name: string; licence: string; attribution: string | null; terms_url: string | null }
 interface Near { name: string; km: number; url: string | null }
 interface Nearby { stay: Near[]; station: Near | null; airports: (Near & { code: string })[]; golf_shops: Near[]; driving_ranges: Near[]; indoor_golf: Near[]; attribution: Credit[] }
-interface Grounds { hectares: number; source: string; outline: { coordinates: [number, number][][][] }; entrances: { latitude: number; longitude: number; by_car: boolean }[] }
+interface Grounds { hectares: number; source: string; drawn: number | null; outline: { coordinates: [number, number][][][] }; entrances: { latitude: number; longitude: number; by_car: boolean }[] }
 interface PlaceData {
   altitude_m: number | null; relief_m: number | null; climate: { exact: boolean; best_months: number[]; best_in_words: string | null; months: Month[] } | null;
   hygiene: { name: string; rating: string; out_of: number | null; inspected_on: string | null; url: string }[]; nearby: Nearby | null; attribution: Credit[];
@@ -65,7 +65,7 @@ function TheLand({ g, credits }: { g: Grounds; credits: Credit[] }) {
         <div><dt>Size</dt><dd>{Math.round(g.hectares)} hectares</dd><dd className="aside">{Math.round(g.hectares * 2.471)} acres</dd></div>
         {!!cars.length && <div><dt>Entrances for cars</dt>{cars.slice(0, 4).map((e, i) => <dd key={`${e.latitude},${e.longitude}`}><a href={`https://www.google.com/maps/search/?api=1&query=${e.latitude},${e.longitude}`} target="_blank" rel="noreferrer">{`Entrance ${i + 1} on a map`}</a></dd>)}</div>}
       </dl>
-      <p className="muted">The land the course sits on.{!!cars.length && " Dots are entrances for cars."} <Credits list={credits} /></p>
+      <p className="muted">{g.drawn ? `The land the course sat on in ${g.drawn}. It may have changed since.` : "The land the course sits on."}{!!cars.length && " Dots are entrances for cars."} <Credits list={credits} /></p>
     </section>
   );
 }

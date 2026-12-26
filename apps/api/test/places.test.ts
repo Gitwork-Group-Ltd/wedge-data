@@ -123,6 +123,13 @@ describe("a venue's surroundings", () => {
     expect(grounds.outline.coordinates[0][0][0]).toEqual([LON - 0.005, 51.118]); expect(attribution.map((a: { name: string }) => a.name)).toContain(GROUNDS);
     expect((await here(`${LAT + 0.003},${LON + 0.003}`)).body).toMatchObject({ on_course: true, venue_id: id, venues: [{ venue_id: id }], attribution: [{ name: GROUNDS }] });
     expect((await here(`${LAT + 0.02},${LON}`)).body).toMatchObject({ on_course: false, venue_id: null, venues: [{ venue_id: id }] });
+    // A map with only some courses on it can't say somebody isn't on one, and an old map only speaks when the newer one has nothing.
+    const some = "Fictional map of some courses";
+    await put("grounds", blockOf(0.5, LAT, LON), some, []); await approve(some);
+    expect((await here(`${LAT + 0.02},${LON}`)).body).toMatchObject({ on_course: null, attribution: [] });
+    await put("grounds_old", blockOf(0.5, LAT, LON), some, [[...land(null), 1989]]);
+    expect((await here(`${LAT},${LON}`)).body).toMatchObject({ on_course: true, venue_id: id, attribution: [{ name: some }] });
+    expect((await get()).body.grounds).toMatchObject({ drawn: 1989, source: some });
     for (const bad of ["", "51", "95,0", "a,b"]) expect((await here(bad)).status).toBe(400);
   });
 });
