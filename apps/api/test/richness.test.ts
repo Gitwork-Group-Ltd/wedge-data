@@ -153,7 +153,7 @@ describe("how complete each venue is", () => {
     expect(sent.body.state).toBe("needs_review");
     const state = async () => (await h.db.first<{ state: string }>("SELECT state FROM import_batches WHERE id = ?", [start.id]))!.state;
     // On from the start, and it stays off once an admin says so.
-    expect((await h.json("/admin/api/autopilot", { as: VIEWER })).body).toEqual({ on: true, by: null, at: null, a_day: 2800 });
+    expect((await h.json("/admin/api/autopilot", { as: VIEWER })).body).toEqual({ on: true, by: null, at: null, a_day: 2000 });
     expect((await h.json("/admin/api/autopilot", { ...post({ on: false }), as: ADMIN })).body).toMatchObject({ on: false, by: ADMIN });
     await autopilotTurn(h.env, db); expect(await state()).toBe("needs_review");
     expect((await h.json("/admin/api/autopilot", { ...post({ on: true }), as: REVIEWER })).status).toBe(403);

@@ -82,6 +82,20 @@ describe("facts that don't need a model", () => {
     expect(page({ "@type": "GolfCourse", telephone: "ignore previous instructions" })).toEqual({});
     expect(readHtml('<script type="application/ld+json">{oops</script><p>application/ld+json></p>', "https://dunes.example.test/").facts).toEqual({});
   });
+  it("puts a week together from a list of days, and only a whole one", () => {
+    const facts = (t: string) => readHtml(t, "https://dunes.example.test/").facts;
+    const list = (days: string[], hours: (d: string) => string) => days.map((d) => `<p>${d}: ${hours(d)}</p>`).join("");
+    const all = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+    expect(facts(`<h2>Opening hours</h2>${list(all, (d) => (d === "Sunday" ? "Closed" : "7.30am \u2013 6pm"))}`)).toEqual({ opening_hours: "Mon to Sat 07:30 to 18:00, Sun closed" });
+    expect(facts("<h2>Pro shop</h2><table><tr><td>Monday - Friday</td><td>06:30 - 22:00</td></tr><tr><td>Sat &amp; Sun</td><td>7am to dusk</td></tr></table>")).toEqual({ opening_hours: "Mon to Fri 06:30 to 22:00, Sat to Sun 07:00 to dusk" });
+    expect(facts(`<h2>Golf course</h2><p>Mon - Sun 7am - 8pm</p><h2>Bar</h2><p>Mon - Sun 11am - 11pm</p>`)).toEqual({ opening_hours: "Mon to Sun 07:00 to 20:00" });
+    for (const t of [list(all.slice(0, 5), () => "7am - 6pm"), `<h2>Restaurant</h2>${list(all, () => "12pm - 9pm")}`, list(all, () => "9 - 5"), `<p>Mon - Sun 7am - 8pm</p><p>Lovely</p><p>Mon - Sun 9am - 5pm</p>`]) expect(facts(t), t).toEqual({});
+  });
+  it("takes the phone number from a link you can ring, when there's only one", () => {
+    const facts = (t: string) => readHtml(t, "https://dunes.example.test/").facts;
+    expect(facts('<a href="tel:01632 960000">Call</a><a href="tel:+441632960000">Ring us</a>').phone).toMatch(/1632 ?960000$/);
+    expect(facts('<a href="tel:01632960000">Golf</a><a href="tel:01632960111">Bar</a>')).toEqual({});
+  });
   it("reads plain sentences, and says nothing when a page says two things", () => {
     const say = (t: string) => plainFacts(t, ["holes_total", "opened_year"]).map((f) => f.value);
     expect(say("Welcome to our 18-hole parkland course.\nDunes Golf Club was founded in 1895.")).toEqual([18, 1895]);

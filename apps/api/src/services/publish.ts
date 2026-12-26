@@ -2,14 +2,14 @@
  * Publishing and rollback. The only code that writes published values, and it writes them
  * only from claims a person approved. Everything happens in one D1 batch (one transaction).
  */
-import { snapshotValues, type Issue, type RootType, type Snapshot } from "@hub/schema";
+import { snapshotValues, type Issue, type RootType, type Snapshot, type VenueSnapshot } from "@hub/schema";
 import type { SqlDb, Stmt } from "../lib/db.js";
 import { badRequest, conflict, notFound, unprocessable } from "../lib/errors.js";
 import { nowIso, sha256Hex, stableStringify, uuidv7 } from "../lib/ids.js";
 import { auditStmt } from "../repo/audit.js";
 import { SourcesRepo } from "../repo/sources.js";
 import { assertSourceUsable } from "./guard.js";
-import { buildCandidate, claimsFor, getProposal, internalConflicts, validateSnapshot } from "./proposals.js";
+import { buildCandidate, claimsFor, getProposal, headSnapshot, internalConflicts, validateSnapshot } from "./proposals.js";
 import { materialiseStmts } from "./snapshots.js";
 
 export interface WarningAck {
@@ -149,4 +149,31 @@ export async function rollback(db: SqlDb, actor: string, rootType: RootType, roo
     auditStmt(actor, "publication.rolled_back", rootType, rootId, { publication_id: pubId, version, restored_version: target.version, note }),
   ]);
   return { publication_id: pubId, version, warnings: [] };
+}
+
+/** Takes values off a venue that turned out to be wrong. A new version, like any other change, so it can be rolled back. */
+export async function withdraw(db: SqlDb, actor: string, venueId: string, claims: { id: string; proposal_id: string; field: string }[], why: string): Promise<boolean> {
+  const head = await headSnapshot(db, "venue", venueId);
+  if (!head || head.snapshot.kind !== "venue") return false;
+  const live = claims.filter((c) => (head.snapshot as VenueSnapshot).fields[c.field]?.claim_id === c.id);
+  const now = nowIso(), ids = JSON.stringify(claims.map((c) => ({ i: c.id, p: c.proposal_id })));
+  const stmts: Stmt[] = [{
+    sql: "UPDATE claims SET status = 'rejected', reviewed_by = ?, reviewed_at = ?, review_reason = ? WHERE (proposal_id, id) IN (SELECT json_extract(value,'$.p'), json_extract(value,'$.i') FROM json_each(?))",
+    params: [actor, now, why, ids],
+  }];
+  if (live.length) {
+    const fields = Object.fromEntries(Object.entries((head.snapshot as VenueSnapshot).fields).filter(([k]) => !live.some((c) => c.field === k)));
+    const snapshot: VenueSnapshot = { ...(head.snapshot as VenueSnapshot), fields }, json = stableStringify(snapshot), id = uuidv7(), version = await nextVersion(db, "venue", venueId);
+    stmts.push(
+      {
+        sql: `INSERT INTO publications (id, root_type, root_id, version, snapshot_json, snapshot_hash, published_by, published_at, note, is_fixture) SELECT ?, 'venue', id, ?, ?, ?, ?, ?, ?, is_fixture FROM venues WHERE id = ?`,
+        params: [id, version, json, await sha256Hex(json), actor, now, why, venueId],
+      },
+      headStmt("venue", venueId, id, now),
+      ...materialiseStmts(snapshot),
+      auditStmt(actor, "publication.created", "venue", venueId, { publication_id: id, version, removed: live.map((c) => c.field), note: why }),
+    );
+  }
+  await db.batch(stmts);
+  return live.length > 0;
 }

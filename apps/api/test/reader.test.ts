@@ -4,7 +4,7 @@ import { D1Adapter } from "../src/lib/db.js";
 import { addsUp } from "../../../agent/read.mjs";
 import { aiUsed, EYES, firstJson, MODEL } from "../src/services/ai.js";
 import { setAutopilot } from "../src/services/autopilot.js";
-import { readerTurn } from "../src/services/reader.js";
+import { pagesTurn, readerTurn } from "../src/services/reader.js";
 import { ownSite } from "../src/services/sites.js";
 import { ADMIN, fixtureSource, harness, post, REVIEWER, seedVenue, VIEWER, type Harness } from "./helpers.js";
 
@@ -156,6 +156,39 @@ describe("reading club websites", () => {
     expect((await h.json("/admin/api/integrations", { as: VIEWER })).body.integrations[0]).toMatchObject({ roster: 1, status: "Working" });
   });
 
+  it("reads on its own timer too, without sorting first or reading a page twice", async () => {
+    await venue("a", "Fictional Dunes", "https://dunes.example.test/");
+    sites = { "https://dunes.example.test/": () => page("<h1>Fictional Dunes</h1><p>An 18-hole links course.</p>") };
+    await setAutopilot(db, "admin@example.test", false);
+    await (await roster()).on();
+    expect(await pagesTurn(h.env, db)).toBeNull(); // it leaves adding websites to the other timer
+    await readerTurn(h.env, db);
+    expect(await Promise.all([pagesTurn(h.env, db), pagesTurn(h.env, db)])).toEqual(expect.arrayContaining(["Read the website of Fictional Dunes", null]));
+    expect(await db.all("SELECT field, value_json FROM claims WHERE status = 'pending'")).toEqual([{ field: "holes_total", value_json: "18" }]);
+    expect(await pagesTurn({ ...h.env, AI_DAILY_NEURONS: "0" }, db)).toBeNull();
+  });
+
+  it("takes back a fact it read before the checks were tightened, keeps the rest, and reads the site again", async () => {
+    const { venueId } = await seedVenue(h);
+    await db.run("UPDATE venues SET website = 'https://dunes.example.test/' WHERE id = ?", [venueId]);
+    sites = { "https://dunes.example.test/": () => page("<h1>Fictional Links</h1><p>The course was designed by Ada Fictional and opened in 1923.</p>") };
+    await (await roster()).on();
+    for (let i = 0; i < 4; i++) await readerTurn(h.env, db);
+    const facts = () => db.first("SELECT designer, opened_year FROM venues WHERE id = ?", [venueId]);
+    expect(await facts()).toEqual({ designer: "Ada Fictional", opened_year: 1923 });
+    expect(await pagesTurn(h.env, db)).toContain("Checked facts");
+    // What it might have kept under the old rules.
+    await db.run("UPDATE claims SET value_json = '\"Madeup Digital\"', evidence = 'Proudly designed and built by Madeup Digital' WHERE field = 'designer'");
+    await db.run("DELETE FROM kept_answers WHERE k = 'reader:rules'");
+    expect(await pagesTurn(h.env, db)).toBe("Took wrong facts off 1 venue, to be read again");
+    expect(await facts()).toEqual({ designer: null, opened_year: 1923 });
+    expect((await h.json(`/v1/venues/${venueId}`, { token: h.tokens.read_api })).body.data ?? {}).not.toHaveProperty("designer", "Ada Fictional");
+    expect(await db.first("SELECT status FROM claims WHERE field = 'designer'")).toEqual({ status: "rejected" });
+    // Checked once, then never again until the rules change. The page gives the right answer this time.
+    for (let i = 0; i < 3; i++) { await pagesTurn(h.env, db); await readerTurn(h.env, db); }
+    expect(await facts()).toEqual({ designer: "Ada Fictional", opened_year: 1923 });
+  });
+
   it("does nothing without an approved source, a model, or anything left of today's allowance", async () => {
     await venue("a", "Fictional Dunes", "https://dunes.example.test/");
     sites = { "https://dunes.example.test/": () => page(card) };
@@ -212,6 +245,23 @@ describe("reading a club's own details", () => {
       { fact: "phone", value: "09999 000000", quote: "" }, { fact: "number_of_holes", value: "18", quote: "" }]);
     expect(out.map((v) => [v.field, v.value])).toEqual([["opening_hours", "Monday to Sunday 7am to 8pm"], ["designer", "Ada Fictional"], ["opened_year", 1923]]);
     expect(said).not.toContain("Our menu changes weekly");
+  });
+  it("turns down answers that aren't what was asked for", async () => {
+    const says = async (line: string, fact: string, value: string) => (await read(line, [{ fact, value }])).out.map((v) => v.value);
+    expect(await says("© Imaginary Heath 2025. Proudly designed and built by Madeup Digital for the golf course", "designer", "Madeup Digital")).toEqual([]);
+    expect(await says("Our greens were designed to imaginary PGA standards on the course", "designer", "imaginary PGA standards")).toEqual([]);
+    expect(await says("The Ada Fictional designed course is a joy", "designer", "The Ada Fictional designed course is a joy")).toEqual(["Ada Fictional"]);
+    for (const hours of ["Monday 7am - 8pm", "Sunday 27th December 10am - 4pm", "Weekends 7am - 8pm £30", "Mon - Fri 8.30am - 4pm", "8:00am"]) expect(await says(`Open ${hours}`, "opening_times", hours), hours).toEqual([]);
+    for (const hours of ["daily from 8am to 8pm", "7.30am until dusk", "Mon-Sun: 7:00 am - 6:00 pm", "Dawn til Dusk (Mon-Fri) Dawn til 4pm (Sat-Sun)"]) expect(await says(`Open ${hours}`, "opening_times", hours), hours).toEqual([hours]);
+    expect(await says("Play the 9 holes twice and it feels like a full 18 hole course", "number_of_holes", "18")).toEqual([]);
+    expect(await says("The opening of the imaginary railway in 1866 brought golfers", "year_opened", "1866")).toEqual([]);
+  });
+  it("finds the designer without a model when the page says so plainly", async () => {
+    const { plainFacts } = await import("../../../agent/read.mjs");
+    const say = (t: string) => plainFacts(t, ["designer"]).map((f) => f.value);
+    expect(say("The course was designed by renowned architect Ada Fictional and opened in 1923.")).toEqual(["Ada Fictional"]);
+    expect(say("The Old Course, designed by A. B. Fictional, C. D. Madeup and E. F. Pretend, is lovely")).toEqual(["A. B. Fictional, C. D. Madeup and E. F. Pretend"]);
+    for (const t of ["Website designed by Ada Fictional", "The course was designed by local members", "The first course was designed by Ada Fictional.\nThe second course was designed by Bob Pretend."]) expect(say(t), t).toEqual([]);
   });
   it("asks nothing when there's nothing missing, or nothing to read", async () => {
     expect(await read(PAGE, [], [])).toEqual({ out: [], said: "" });

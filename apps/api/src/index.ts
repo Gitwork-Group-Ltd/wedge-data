@@ -9,7 +9,7 @@ import { findPhotos } from "./services/photos.js";
 import { deliverDue } from "./services/hooks.js";
 import { collectDue } from "./services/integrations.js";
 import { CRON, runJobs } from "./services/jobs.js";
-import { readerTurn } from "./services/reader.js";
+import { pagesTurn, readerTurn } from "./services/reader.js";
 
 const app = createApp();
 
@@ -24,6 +24,7 @@ export default {
       const go = await room(db, event.cron === CRON.publish);
       if (event.cron === CRON.publish) await runJobs(db, { hooks: () => deliverDue(env, db), ...(go && { autopilot: () => autopilotTurn(env, db) }) });
       else if (go && event.cron === CRON.collect) await runJobs(db, { collect: async () => (await collectDue(env, db)) ?? refreshRecalls(db), photos: async () => { const n = await findPhotos(db); return n ? `Found ${n} ${n === 1 ? "photo" : "photos"}` : null; } });
+      else if (go && event.cron === CRON.pages) await runJobs(db, { pages: () => pagesTurn(env, db, minute % 2 === 0) });
       else if (go) {
         let scored = false;
         await runJobs(db, { coverage: async () => ((scored = await noteCoverage(env)) ? "Worked out today's scores" : null) });
