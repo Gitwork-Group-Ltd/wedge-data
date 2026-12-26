@@ -57,7 +57,10 @@ def areas(country, files):
                 # A box drawn round a pin isn't an outline, and neither is a range or a mini golf.
                 if p["nature_detaillee"] or p["fictif"] or p["etat_de_l_objet"] != "En service": continue
                 i, name, shapes = p["cleabs"], p["toponyme"], [x["geometry"]]
-            elif country == "nl": i, name, shapes = p["lokaal_id"], p["naamnl"] or p["naamfries"], [x["geometry"]]
+            elif country == "nl":
+                # A campsite or a marina can have golf in its name.
+                if p["typefunctioneelgebied"] != "golfterrein": continue
+                i, name, shapes = p["lokaal_id"], p["naamnl"] or p["naamfries"], [x["geometry"]]
             else: i, name, shapes = x["lipas-id"], x["name"], [g["geometry"] for g in x["location"]["geometries"]["features"]]
             if i in seen: continue
             seen.add(i); g = make_valid(unary_union([make_valid(from_json(s)) for s in shapes]))
