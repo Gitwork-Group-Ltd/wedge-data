@@ -34,8 +34,8 @@ describe("venue file", () => {
   });
   it("takes a course whose name doesn't say golf, in North America only", () => {
     const us = (id: string, name: string, more: object = {}) => v(id, name, { country: "US", confidence: 0.95, website: "https://club.example.test/", ...more });
-    const { file } = hubFile([us("1", "Imaginary River Club"), us("2", "Imaginary River Tennis Club"), us("3", "Pretend Valley Club", { country: "NZ" }), us("4", "Madeup Creek", { website: null }), us("5", "Somebody")], { area: "Test", release: "2026-12-16.0", checked: "2026-12-23" });
-    expect(names(file)).toEqual(["Imaginary River Club"]);
+    const { file } = hubFile([us("1", "Imaginary River Club"), us("2", "Imaginary River Tennis Club"), us("3", "Pretend Valley Club", { country: "NZ" }), us("4", "Madeup Creek", { website: null }), us("5", "Somebody"), us("6", "TPC Imaginary", { country: "MY", website: null, confidence: 0.8 }), us("7", "Pretendhurst No. 4"), us("8", "17th Hole TPC Imaginary"), us("10", "Winged Foot Golf Club", { lat: 9 }), us("11", "Somewhere Famous", { checked: true, lat: 12 }), us("9", "A Person PGA Golf Course Lessons")], { area: "Test", release: "2026-12-16.0", checked: "2026-12-23" });
+    expect(names(file).sort()).toEqual(["Imaginary River Club", "Pretendhurst No. 4", "Somewhere Famous", "TPC Imaginary", "Winged Foot Golf Club"]);
   });
   it("believes a company register only when it's nearly certain", () => {
     const only = (id: string, name: string, more: object = {}) => v(id, name, { from: ["BrightQuery", "Overture"], confidence: 0.99, website: "https://club.example.test/", ...more });

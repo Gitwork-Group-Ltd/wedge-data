@@ -8,7 +8,7 @@ import type { Env } from "../env.js";
 import { D1Adapter } from "../lib/db.js";
 import { allowed } from "./layered.js";
 
-export interface NewVenue { id: string; name: string; lat: number; lon: number }
+export interface NewVenue { id: string; name: string; english?: string | null; lat: number; lon: number }
 
 /** Everything a new venue of ours should be tied to: the provider's club, then its course map. */
 export async function linkNew(env: Env, venues: NewVenue[]): Promise<void> {

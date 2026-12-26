@@ -4,8 +4,8 @@ import type { SqlDb } from "../lib/db.js";
 import { indexable, lookUp } from "./search.js";
 import { badRequest } from "../lib/errors.js";
 
-interface Row { id: string; name: string | null; country_code: string | null; region: string | null; locality: string | null; latitude: number; longitude: number }
-const COLS = "v.id, v.name, v.country_code, v.region, v.locality, v.latitude, v.longitude";
+interface Row { id: string; name: string | null; english_name: string | null; country_code: string | null; region: string | null; locality: string | null; latitude: number; longitude: number }
+const COLS = "v.id, v.name, v.english_name, v.country_code, v.region, v.locality, v.latitude, v.longitude";
 
 export function parsePoint(s: string): { lat: number; lon: number } {
   const [lat, lon, ...rest] = s.split(",").map((x) => (x.trim() === "" ? NaN : Number(x)));
@@ -61,17 +61,17 @@ export async function matchVenues(db: SqlDb, wanted: Wanted[], live: string) {
   for (const { row, ...r } of around) near.set(row, [...(near.get(row) ?? []), r]);
 
   return Promise.all(wanted.map(async (w, i) => {
-    const show = (r: Row, score: number, reasons: string[]) => ({ venue_id: r.id, name: r.name, locality: r.locality, country_code: r.country_code, score, reasons });
+    const show = (r: Row, score: number, reasons: string[]) => ({ venue_id: r.id, name: r.name, english_name: r.english_name, locality: r.locality, country_code: r.country_code, score, reasons });
     if (w.lat === null) {
       const words = keyWords(w.name).filter(indexable).sort((a, b) => b.length - a.length);
       const having = (l: string[]) => db.all<Row>(`SELECT ${COLS} FROM venues v WHERE v.rowid IN (SELECT rowid FROM venues_fts WHERE venues_fts MATCH ? LIMIT 1500) AND v.country_code = ? AND v.status = 'published' ${live} LIMIT 200`, [`normalised_name : (${lookUp(l, " AND ")})`, w.country]);
       // Every telling word first. Failing that, the longest, in case one is spelt another way.
       let rows = words.length ? await having(words) : [];
       if (!rows.length && words.length > 1) rows = await having(words.slice(0, 1));
-      const hits = rows.map((r) => ({ r, s: Math.round(nameScore(w.name, r.name ?? "") * 100) / 100 })).filter((x) => x.s >= 0.7).sort((a, b) => b.s - a.s).slice(0, 3);
+      const hits = rows.map((r) => ({ r, s: Math.round(Math.max(nameScore(w.name, r.name ?? ""), nameScore(w.name, r.english_name ?? "")) * 100) / 100 })).filter((x) => x.s >= 0.7).sort((a, b) => b.s - a.s).slice(0, 3);
       return { ref: w.ref, verdict: hits.length ? "maybe" : "none", venue_id: null, candidates: hits.map((x) => show(x.r, x.s, [`names ${Math.round(x.s * 100)}% alike`])) };
     }
-    const hits = (near.get(i) ?? []).map((r) => ({ r, m: matchPlaces({ name: w.name, lat: w.lat!, lon: w.lon! }, { name: r.name, lat: r.latitude, lon: r.longitude }) }))
+    const hits = (near.get(i) ?? []).map((r) => ({ r, m: matchPlaces({ name: w.name, lat: w.lat!, lon: w.lon! }, { name: r.name, english: r.english_name, lat: r.latitude, lon: r.longitude }) }))
       .filter((x) => x.m.verdict !== "different").sort((a, b) => b.m.score - a.m.score);
     const same = hits.filter((x) => x.m.verdict === "same");
     // Two that both fit is a question, not an answer.

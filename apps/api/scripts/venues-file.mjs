@@ -8,7 +8,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { distanceM, matchPlaces, nameScore, normaliseName } from "@hub/matching";
 
-const NOT_A_VENUE = /\b(travel|tours?|holidays?|union|society|societies|trolleys?|repairs?|shop|store|superstore|lessons?|coach(ing)?|tuition|pga|professional|simulators?|indoor|crazy|mini|miniature|adventure|foot ?golf|disc golf|frisbee|equipment|clothing|apparel|fitting|studio|magazine|swing|company|wedding|supplies|services?|consult\w*|construction|design|architects?|buggies|buggy|carts?|museum|american golf|association|charity|podcast|insurance|recruitment|car park|bus stop|junction|cottages?|caravans?)\b/i;
+const NOT_A_VENUE = /\b(travel|tours?|holidays?|union|society|societies|trolleys?|repairs?|shop|store|superstore|lessons?|coach(ing)?|tuition|pga|professional|simulators?|indoor|crazy|mini|miniature|adventure|(?<!winged )foot ?golf|disc golf|frisbee|equipment|clothing|apparel|fitting|studio|magazine|swing|company|wedding|supplies|services?|consult\w*|construction|design|architects?|buggies|buggy|carts?|museum|american golf|association|charity|podcast|insurance|recruitment|car park|bus stop|junction|cottages?|caravans?)\b/i;
 /** Fine as part of a course's name, but not on their own: "Toft Golf Course and Driving Range" is a course. */
 const ONLY_PRACTICE = /\b(driving range|academy|events?)\b/i;
 /** A golf website is enough when the name is at least a place, not a person. */
@@ -61,10 +61,15 @@ export function hiddenCourse(r) {
 /** A company register gives an office, not always the course. It's believed when the list is nearly certain and the club has a website. */
 const surelyAClub = (r) => r.kind === undefined && r.confidence >= 0.95 && !!website(r.website) && CLUB_NAME.test(r.name ?? "") && !NOT_THE_COURSE.test(r.name);
 
-const NAMED_LIKE_A_CLUB = /\b(club|course|greens|fairways|dunes|national|municipal|oaks|creek|hills?|ridge|valley|lakes?|pines|woods|springs?|ranch|landing|preserve|reserve|crossings?|plantation)\b/i;
-const ANOTHER_SPORT = /tennis|curling|beer|camper|rv park|\brange\b|villages|garden|\ba ?a\b|parfit|racquet|pickleball|padel|surf|sail|yacht|swim|pool|billiard|bowl|croquet|soccer|football|baseball|hockey|\bsk[iy]\b|gun|rod|shoot|riding|equest|horse|saddle|polo|fitness|social|sport|virtual|indoor|simulat|lounge|putt|swing|holey|green club|twirl|disc|bar\b|grill|condo|apartment|homes?\b|senior|elks|lodge|cannabis|dispensary/i;
+const NAMED_LIKE_A_CLUB = /\b(club|course|greens|fairways|dunes|national|municipal|oaks|creek|hills?|ridge|valley|lakes?|pines|woods|springs?|ranch|landing|preserve|reserve|crossings?|plantation|resort|point|cape|islands?|trails?|run|bay|highlands?|heights|forest|river|glen|grove|meadows?|canyon|mountain|bluffs?|trace|hollow|shores?|harbou?r|falls|bend|crest|rock|eagle|fox|deer|bear|hawk|wolf|heron)\b/i;
+const ANOTHER_SPORT = /tennis|curling|beer|camper|rv park|\brange\b|villages|garden|\ba ?a\b|parfit|racquet|pickleball|padel|surf|sail|yacht|swim|pool|billiard|bowl|croquet|soccer|football|baseball|hockey|\bsk[iy]\b|gun|rod|shoot|riding|equest|horse|saddle|polo|fitness|social|sport|virtual|indoor|simulat|lounge|putt|swing|holey|green club|twirl|disc|bar\b|grill|condo|apartment|homes?\b|senior|elks|lodge|cannabis|dispensary|\bstrip\b|night|nude|gentlem|casino|propert|agronomy|academy|experience|\d(st|nd|rd|th)\b|\b(race|online|3d) |pon(y|ey)|archery|strateg|\bgate\b|event|wedding|hotel|church|school|caf[eé]|store|shop|museum|cemetery|marina|camp|theat|brew|\bhole\b|parking|pavilion|studio|coach|adventures?\b|foundation|recreation area|management/i;
+/** Names golfers know without the word: TPC Sawgrass, PGA West, and a resort's numbered courses. */
+const KNOWN_NAME = /\bTPC\b|^PGA (National|West|Riviera|Catalunya|Village)\b|\bNo\.? ?\d+$|\bNumber \d+$|\bcourse\b/i;
+/** "Out Course" is half of somewhere else. */
+const HALF_A_NAME = /^(the )?(in|out|hill|lake|valley|forest|east|west|north|south|old|new|championship|main|\\S+ course (at|of))\s*course$/i;
+const knownName = (r) => r.kind === undefined && !HALF_A_NAME.test(r.name) && r.confidence >= 0.75 && KNOWN_NAME.test(r.name) && !ANOTHER_SPORT.test(r.name) && !NOT_THE_COURSE.test(r.name) && !/instruct|lessons?|professional/i.test(r.name);
 /** "Dismal River Club" is filed as a golf course and doesn't say so in its name. That's a North American habit. */
-const golfWithoutSaying = (r) => r.kind === undefined && ["US", "CA"].includes(r.country) && r.confidence >= 0.92 && !!website(r.website) && NAMED_LIKE_A_CLUB.test(r.name) && !ANOTHER_SPORT.test(r.name) && !NOT_THE_COURSE.test(r.name);
+const golfWithoutSaying = (r) => knownName(r) || r.kind === undefined && ["US", "CA"].includes(r.country) && r.confidence >= 0.92 && !!website(r.website) && NAMED_LIKE_A_CLUB.test(r.name) && !ANOTHER_SPORT.test(r.name) && !NOT_THE_COURSE.test(r.name);
 
 export function choose(rows, countries) {
   const left = {};
@@ -72,9 +77,10 @@ export function choose(rows, countries) {
   const good = rows.filter((r) => {
     if (countries && !countries.includes(r.country)) return out("in another country");
     if (r.status === "permanently_closed") return out("closed for good");
+    if (r.checked === true) return true; // Looked at by hand: "Leopard Creek" is a famous course that says nothing of the sort.
     if (r.from.includes("BrightQuery") && !r.from.some((d) => ["meta", "Foursquare", "Microsoft"].includes(d)) && !surelyAClub(r)) return out("only on a company register");
     if (!r.name || !(GOLF.test(r.name) || (PLACE.test(r.name) && /golf/i.test(website(r.website) ?? "")) || golfWithoutSaying(r))) return out("no golf in the name");
-    if (NOT_A_VENUE.test(r.name) || NOT_A_VENUE_LOCAL.test(r.name) || (ONLY_PRACTICE.test(r.name) && !COURSE.test(r.name.replace(/driving range|academy/gi, "")))) return out("a shop, coach, society or similar");
+    if ((NOT_A_VENUE.test(r.name) && !knownName(r)) || NOT_A_VENUE_LOCAL.test(r.name) || (ONLY_PRACTICE.test(r.name) && !COURSE.test(r.name.replace(/driving range|academy/gi, "")))) return out("a shop, coach, society or similar");
     if (r.kind !== undefined && !hiddenCourse(r)) return out("filed as something else, and not clearly a course");
     if (r.confidence < 0.6) return out("Overture isn't sure it exists");
     return true;
@@ -101,7 +107,7 @@ export function choose(rows, countries) {
 }
 
 export function toRow(r) {
-  const values = { name: clean(r.name).replace(/(?<=\s)([DL])['’](\p{L})/gu, (_, a, b) => `${a.toLowerCase()}'${b.toUpperCase()}`).replace(/\bE\. ?v\.?(?=\s|$)/g, "e.V.").slice(0, 200), country_code: r.country, latitude: Number(r.lat.toFixed(6)), longitude: Number(r.lon.toFixed(6)) };
+  const values = { name: clean(r.name).replace(/[\s・]*(レストラン|管理事務所|コースコース管理事務所)$/, "").replace(/(?<=\s)([DL])['’](\p{L})/gu, (_, a, b) => `${a.toLowerCase()}'${b.toUpperCase()}`).replace(/\bE\. ?v\.?(?=\s|$)/g, "e.V.").slice(0, 200), country_code: r.country, latitude: Number(r.lat.toFixed(6)), longitude: Number(r.lon.toFixed(6)) };
   const locality = clean(r.locality);
   const add = (k, v) => { if (v && v.length <= 300) values[k] = v; };
   add("address", clean(r.address)); add("locality", / ED$/i.test(r.locality ?? "") ? null : locality); add("region", REGION[r.region]); add("postcode", (r.postcode ?? "").trim().toUpperCase());

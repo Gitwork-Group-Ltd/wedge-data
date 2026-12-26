@@ -66,6 +66,8 @@ export function distanceM(a: { lat: number; lon: number }, b: { lat: number; lon
 
 export interface Place {
   name: string | null;
+  /** The name in English, when the name is in another alphabet. */
+  english?: string | null;
   lat: number;
   lon: number;
   /** Hole lengths in yards, in order, when a scorecard is known. */
@@ -88,7 +90,10 @@ export function cardsAgree(a: (number | null)[], b: (number | null)[], within = 
 export function matchPlaces(a: Place, b: Place): Match {
   const metres = distanceM(a, b);
   if (metres > 3000) return { verdict: "different", score: 0, reasons: [`${Math.round(metres)} m apart`] };
-  const name = a.name && b.name ? nameScore(a.name, b.name) : null;
+  // "Okazaki Country Club" on one list is 岡崎カントリー倶楽部 on another, so the closest pair of names speaks for both.
+  const called = (p: Place) => [p.name, p.english].filter((n): n is string => !!n);
+  const both = called(a).flatMap((x) => called(b).map((y) => ({ x, y, score: nameScore(x, y) }))).sort((p, q) => q.score - p.score)[0];
+  const name = both?.score ?? null;
   const card = a.lengths && b.lengths ? cardsAgree(a.lengths, b.lengths) : null;
   const reasons = [`${Math.round(metres)} m apart`];
   if (name !== null) reasons.push(`names ${Math.round(name * 100)}% alike`);
@@ -98,7 +103,7 @@ export function matchPlaces(a: Place, b: Place): Match {
   let verdict: Match["verdict"] = "different";
   if (name !== null && name >= 0.8 && metres <= 1500) verdict = "same";
   // One list pins the gate and another the far green. A name that matches exactly, and says which place it is, still counts.
-  else if (a.name && b.name && keyWords(a.name).join(" ") === keyWords(b.name).join(" ") && keyWords(a.name).join("") !== normaliseName(a.name).replace(/ /g, "")) verdict = "same";
+  else if (both && keyWords(both.x).join(" ") === keyWords(both.y).join(" ") && keyWords(both.x).join("") !== normaliseName(both.x).replace(/ /g, "")) verdict = "same";
   else if ((name !== null && name >= 0.55) || metres <= 400 || (name === null && metres <= 800)) verdict = "maybe";
   // A scorecard outranks the name: two courses at one venue share a name and a place.
   if (card === false && verdict === "same") verdict = "maybe";

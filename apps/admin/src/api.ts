@@ -111,7 +111,7 @@ export interface CardDetail {
 export interface Place {
   yards: number | null; par: number | null; holes: number | null;
   cards: number; greens: number; licensed: boolean; score: number; band: "green" | "amber" | "red"; own: boolean;
-  id: string; name: string | null; country_code: string | null; region: string | null; locality: string | null; status: string; version: number | null;
+  id: string; name: string | null; english_name?: string | null; country_code: string | null; region: string | null; locality: string | null; status: string; version: number | null;
   courses: { id: string; name: string | null; holes_count: number | null; par_total: number | null; version: number | null }[];
 }
 export interface Richness { score: number; band: "green" | "amber" | "red"; own: boolean; with_provider: number; parts: { key: string; label: string; from: "wedge" | "provider" | null }[] }

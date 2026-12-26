@@ -31,6 +31,8 @@ export type LengthUnit = (typeof LENGTH_UNITS)[number];
 export const FIELDS: Record<EntityType, Record<string, FieldDef>> = {
   venue: {
     name: { kind: "text", label: "Name" },
+    // For names in another alphabet. Worked out from the name's reading, and only kept when something of the club's own agrees.
+    english_name: { kind: "text", label: "Name in English" },
     country_code: { kind: "country", label: "Country" },
     region: { kind: "text", label: "Region" },
     address: { kind: "text", label: "Address" },

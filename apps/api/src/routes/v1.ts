@@ -160,7 +160,7 @@ v1.get("/venues", async (c) => {
   // One or two letters match the start of a name. Three or more match anywhere in it.
   const named = !q ? "" : indexable(q) ? "AND v.rowid IN (SELECT rowid FROM venues_fts WHERE venues_fts MATCH ?)" : "AND v.normalised_name >= ? AND v.normalised_name < ?";
   const rows = await db.all<{ id: string }>(
-    `SELECT v.id, v.name, v.country_code, v.region, v.locality, v.latitude, v.longitude, s.kind, s.part_of, p.version, p.published_at,
+    `SELECT v.id, v.name, v.english_name, v.country_code, v.region, v.locality, v.latitude, v.longitude, s.kind, s.part_of, p.version, p.published_at,
        (SELECT COUNT(*) FROM courses c WHERE c.venue_id = v.id AND c.status = 'published' ${fixtureFilter(c.env, "c")}) AS course_count
      FROM venues v JOIN published_heads h ON h.root_type = 'venue' AND h.root_id = v.id JOIN publications p ON p.id = h.publication_id
        LEFT JOIN venue_sorts s ON s.venue_id = v.id AND s.accepted_at IS NOT NULL
@@ -193,7 +193,7 @@ v1.get("/export/courses", async (c) => {
   });
 });
 
-const VENUE_CSV = ["id", "name", "country_code", "region", "locality", "address", "postcode", "latitude", "longitude", "website", "phone", "holes_total", "opened_year", "designer", "driving_range", "opening_hours", "booking_url", "version", "published_at"];
+const VENUE_CSV = ["id", "name", "country_code", "region", "locality", "address", "postcode", "latitude", "longitude", "website", "phone", "holes_total", "opened_year", "designer", "driving_range", "opening_hours", "booking_url", "version", "published_at", "english_name"];
 
 /** Every venue with everything held on it, and its id in each source it came from. JSON, or CSV for a spreadsheet. */
 v1.get("/export/venues", async (c) => {
@@ -225,11 +225,11 @@ v1.get("/export/venues", async (c) => {
 
 /** Another system's id for a venue, turned into ours. */
 v1.get("/ids/:system/:value", async (c) => {
-  const row = await new D1Adapter(c.env.CORE_DB).first<{ id: string; name: string | null }>(
-    `SELECT v.id, v.name FROM external_ids e JOIN venues v ON v.id = e.entity_id WHERE e.system = ? AND e.value = ? AND e.status = 'linked' AND e.entity_type = 'venue' AND v.status = 'published' ${fixtureFilter(c.env, "v")}`,
+  const row = await new D1Adapter(c.env.CORE_DB).first<{ id: string; name: string | null; english_name: string | null }>(
+    `SELECT v.id, v.name, v.english_name FROM external_ids e JOIN venues v ON v.id = e.entity_id WHERE e.system = ? AND e.value = ? AND e.status = 'linked' AND e.entity_type = 'venue' AND v.status = 'published' ${fixtureFilter(c.env, "v")}`,
     [c.req.param("system"), c.req.param("value")]);
   if (!row) throw notFound("We don't hold a venue with that id");
-  return send(c, { venue_id: row.id, name: row.name });
+  return send(c, { venue_id: row.id, name: row.name, english_name: row.english_name });
 });
 
 /** Your list of clubs, turned into Wedge IDs. Nothing you send is kept. */

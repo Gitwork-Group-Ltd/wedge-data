@@ -8,7 +8,7 @@ import { placeOf } from "./places.js";
 import { SOURCE, tournamentsAt, type Tournament } from "./tournaments.js";
 
 type Place = Awaited<ReturnType<typeof placeOf>>;
-export interface Known { name: string; country_code: string | null; region: string | null; locality: string | null; holes_total: number | null; designer: string | null; opened_year: number | null; kind: string | null; par: number | null }
+export interface Known { name: string; english_name?: string | null; country_code: string | null; region: string | null; locality: string | null; holes_total: number | null; designer: string | null; opened_year: number | null; kind: string | null; par: number | null }
 
 const KIND: Record<string, string> = { range: "a driving range", indoor: "an indoor golf venue", mini_golf: "a mini golf course", shop_or_lessons: "a golf shop or coach" };
 const names = new Intl.DisplayNames(["en-GB"], { type: "region" });
@@ -54,12 +54,15 @@ export function describe(v: Known, place: Partial<Pick<Place, "altitude_m" | "re
 
 export async function aboutVenue(db: SqlDb, id: string, live: string) {
   const v = await db.first<Known & { id: string; latitude: number | null; longitude: number | null; courses: number }>(
-    `SELECT v.id, v.name, v.country_code, v.region, v.locality, v.holes_total, v.designer, v.opened_year, v.latitude, v.longitude, (SELECT kind FROM venue_sorts t WHERE t.venue_id = v.id AND t.accepted_at IS NOT NULL) AS kind,
+    `SELECT v.id, v.name, v.english_name, v.country_code, v.region, v.locality, v.holes_total, v.designer, v.opened_year, v.latitude, v.longitude, (SELECT kind FROM venue_sorts t WHERE t.venue_id = v.id AND t.accepted_at IS NOT NULL) AS kind,
        (SELECT COUNT(*) FROM courses c WHERE c.venue_id = v.id AND c.status = 'published') AS courses, (SELECT MAX(par_total) FROM courses c WHERE c.venue_id = v.id AND c.status = 'published') AS par
      FROM venues v WHERE v.id = ? AND v.status = 'published' ${live}`, [id]);
   if (!v || !v.name) return null;
+  const own = v.name;
+  // The sentences are in English, so a club with an English name goes by it.
+  if (v.english_name) v.name = v.english_name;
   const [place, played] = await Promise.all([v.latitude === null || v.longitude === null ? null : placeOf(db, id, live), tournamentsAt(db, v)]);
   // Two courses have two pars, and we'd be guessing which one people mean.
   const sentences = describe({ ...v, par: v.courses === 1 ? v.par : null }, place, played);
-  return { venue_id: v.id, name: v.name, text: sentences.join(" "), sentences, place, credits: [...(place?.attribution ?? []), ...(played.length ? [{ name: SOURCE.name, licence: SOURCE.licence, attribution: null, terms_url: SOURCE.url }] : [])] };
+  return { venue_id: v.id, name: own, text: sentences.join(" "), sentences, place, credits: [...(place?.attribution ?? []), ...(played.length ? [{ name: SOURCE.name, licence: SOURCE.licence, attribution: null, terms_url: SOURCE.url }] : [])] };
 }

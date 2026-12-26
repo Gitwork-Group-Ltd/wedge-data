@@ -109,10 +109,12 @@ export function wikidata(answer, out, known) {
     if (!m) return out("no single name, country and place");
     const [lon, lat] = [Number(m[1]), Number(m[2])];
     const near = [-0.05, 0, 0.05].flatMap((a) => [-0.05, 0, 0.05].flatMap((b) => grid.get(cell(lat + a, lon + b)) ?? []));
-    if (!near.some((k) => distanceM({ lat, lon }, k) < 3000 && matchPlaces({ name, lat, lon }, k).verdict === "same")) return out("not on the worldwide list");
+    const listed = near.some((k) => distanceM({ lat, lon }, k) < 3000 && matchPlaces({ name, lat, lon }, k).verdict === "same");
+    // An entry with no website could have closed years ago without anyone noting it, so only a club with one is added.
+    if (!listed && (!website(only(it.web)) || /practice|adventure|mini|museum/i.test(name) || near.some((k) => distanceM({ lat, lon }, k) < 1200))) return out("not on the worldwide list");
     const people = [...(it.archLabel ?? [])].filter((a) => !/^Q\d+$/.test(a)).sort();
     const facts = { website: website(only(it.web)), opened_year: year(only(it.open) ?? only(it.start)), designer: people.join(", ") || null };
-    return [{ ...row("wikidata", id, { name, country_code: cc, latitude: at(lat), longitude: at(lon), ...facts }), only_known: true }];
+    return [{ ...row("wikidata", id, { name, country_code: cc, latitude: at(lat), longitude: at(lon), ...facts }), ...(listed && { only_known: true }) }];
   });
 }
 
