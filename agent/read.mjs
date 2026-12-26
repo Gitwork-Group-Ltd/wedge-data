@@ -459,6 +459,20 @@ export async function readPage(item, ask, maxChars = 12_000) {
   return once([...(await readFacts(`${item.title ? `${item.title}\n` : ""}${prose}`, ask)), ...readCard(item.text, item.about ?? null)]);
 }
 
+/** The scorecard on a page of a club we already know, without a model. Null when the club could have more than one course, or its name isn't there. */
+export function readOwnCard(item) {
+  const name = item.about?.venue, lines = item.text.split("\n");
+  if (!name || findTables(item.text).length !== 1 || new Set((item.text.match(/\b(the )?(old|new|east|west|north|south|championship|short|blue|red|green|\w+) course\b/gi) ?? []).map((x) => x.toLowerCase()).filter((x) => /\b(old|new|east|west|north|south|short|championship)\b/.test(x))).size > 1) return null;
+  const line = lines.find((l) => cells(l).filter(Boolean).length < 3 && l.toLowerCase().includes(name.toLowerCase()));
+  if (!line) return null;
+  const at = line.toLowerCase().indexOf(name.toLowerCase()), out = [{ type: "course", field: "name", value: line.slice(at, at + name.length), quote: line.slice(Math.max(0, at - 60), at + name.length + 60).trim() }];
+  const holes = plainFacts(item.text, ["holes_total"])[0];
+  if (holes) out.push({ type: "course", field: "holes_count", value: holes.value, quote: holes.quote });
+  const pars = [...item.text.matchAll(/\bpar[\s:]{1,3}(2[7-9]|[3-7]\d)\b(?!\s*\|)/gi)];
+  if (pars.length && new Set(pars.map((m) => m[1])).size === 1) out.push({ type: "course", field: "par_total", value: Number(pars[0][1]), quote: pars[0][0] });
+  return once([...out, ...readCard(item.text, item.about)]);
+}
+
 /** Plain word matching, so the page can't steer which links are read. */
 const CARDS = /score-?\s?card|scorek[ao]rt|carte-(de-)?score|tarjeta|スコアカード|course[-\s]?(guide|info|tour|layout)|the-course|our-course|hole-by-hole|yardage/i, ABOUT = /contact|visitor|opening|about[-\s]us|history/i;
 const PLAN = /score-?\s?card|scorek[ao]rt|carte[-\s](de[-\s])?(score|parcours)|tarjeta|carta[-\s]score|スコアカード|hole-by-hole|yardage/i, PICTURE = /\.(jpe?g|png|webp)$/i;

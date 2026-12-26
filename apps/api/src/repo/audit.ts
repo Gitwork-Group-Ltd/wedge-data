@@ -29,7 +29,7 @@ export class AuditRepo {
     }
     params.push(Math.min(filter.limit ?? 100, 500));
     return this.db.all(
-      `SELECT id, at, actor, action, entity_type, entity_id, detail_json FROM audit_log ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY at DESC, id DESC LIMIT ?`,
+      `SELECT id, at, actor, action, entity_type, entity_id, detail_json FROM audit_log ${where.length ? "WHERE " + where.join(" AND ") : ""} ORDER BY id DESC LIMIT ?`,
       params,
     );
   }

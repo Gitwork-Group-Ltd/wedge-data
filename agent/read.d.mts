@@ -14,3 +14,4 @@ export function wholeWeek(said: string): boolean;
 export function yearIn(line: string, year: number | string): boolean;
 export function holesIn(line: string, holes: number): boolean;
 export function designerIn(line: string, said?: string | null): { value: string; quote: string } | null;
+export function readOwnCard(item: Page & { about?: { venue?: string | null; usual_unit?: string | null } | null }): Record<string, unknown>[] | null;

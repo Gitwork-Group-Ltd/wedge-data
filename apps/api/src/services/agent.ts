@@ -33,11 +33,15 @@ const STALE_MS = 30 * 60_000;
 const MAX_LINKS = 5;
 const TEXT_CAP = 40_000;
 
+/** The hub's own reader, as opposed to an agent with a token. */
+export const READER = "hub-reader";
+/** Where club websites are in languages the code reads without the AI. */
+const ABROAD = "'AT','BE','CH','DE','DK','ES','FR','IT','JP','NL','NO','PT','SE','AR','BR','CL','CO','MX'";
 const finish = (db: SqlDb, id: string, state: WorkItem["state"], detail: string, hash: string | null = null) =>
   db.run("UPDATE work_items SET state = ?, detail = ?, page_text = NULL, content_hash = COALESCE(?, content_hash), updated_at = ? WHERE id = ?", [state, detail.slice(0, 300), hash, nowIso(), id]);
 
 /** A scorecard goes ahead of everything. Then `first` puts a site's own first page ahead of pages linked from others. The next page to read, already fetched and stripped to text. Null when there is nothing to do right now. */
-export async function nextItem(env: Env, db: SqlDb, tokenId: string, first = true) {
+export async function nextItem(env: Env, db: SqlDb, tokenId: string, first = true, withoutAi = false) {
   // An agent that stopped part-way loses its item, so another run can pick it up.
   const stale = new Date(Date.now() - STALE_MS).toISOString();
   await db.run(
@@ -46,7 +50,8 @@ export async function nextItem(env: Env, db: SqlDb, tokenId: string, first = tru
   );
   const candidates = await db.all<WorkItem>(
     `SELECT w.* FROM work_items w JOIN integrations i ON i.id = w.integration_id JOIN sources s ON s.id = i.source_id
-     WHERE w.state = 'queued' AND i.enabled = 1 AND s.review_status = 'approved' AND s.can_use_with_ai = 1 ORDER BY w.url LIKE '%score%card%' DESC, (w.parent_id IS NULL) <> ?, w.updated_at LIMIT 4`, [first ? 1 : 0],
+     WHERE w.state = 'queued' AND i.enabled = 1 AND s.review_status = 'approved' AND s.can_use_with_ai = 1
+       ${withoutAi ? `AND w.parent_id IS NULL AND EXISTS (SELECT 1 FROM venues v WHERE v.id = w.venue_id AND v.country_code IN (${ABROAD}))` : ""} ORDER BY w.url LIKE '%score%card%' DESC, (w.parent_id IS NULL) <> ?, w.updated_at LIMIT 4`, [first ? 1 : 0],
   );
   const busySites = new Set<string>();
   for (const item of candidates) {
@@ -57,7 +62,7 @@ export async function nextItem(env: Env, db: SqlDb, tokenId: string, first = tru
     const claimed = await db.run("UPDATE work_items SET state = 'reading', claimed_by = ?, claimed_at = ?, attempts = attempts + 1, updated_at = ? WHERE id = ? AND state = 'queued'", [tokenId, nowIso(), nowIso(), item.id]);
     if (!claimed.changes) continue;
 
-    const r = await fetchFor(env, db, integration, item.url, { pdf: !!env.AI, picture: !!env.AI && isPicture(item.url) });
+    const r = await fetchFor(env, db, integration, item.url, { pdf: !!env.AI, picture: !!env.AI && !withoutAi && isPicture(item.url) });
     busySites.add(site);
     if (!r.ok) {
       if (r.wait) await db.run("UPDATE work_items SET state = 'queued', attempts = attempts - 1 WHERE id = ?", [item.id]);
@@ -78,7 +83,7 @@ export async function nextItem(env: Env, db: SqlDb, tokenId: string, first = tru
       await finish(db, item.id, "done", "No change since it was last read");
       continue;
     }
-    await db.run("UPDATE work_items SET page_text = ?, title = COALESCE(?, title), fetched_at = ?, updated_at = ? WHERE id = ?", [page.text, page.title, nowIso(), nowIso(), item.id]);
+    await db.run("UPDATE work_items SET page_text = ?, title = COALESCE(?, title), fetched_at = ? WHERE id = ?", [page.text, page.title, nowIso(), item.id]);
     return {
       id: item.id,
       url: r.url,
@@ -142,9 +147,9 @@ export async function followLink(db: SqlDb, id: string, tokenId: string, rawUrl:
   if (!sameSite(url, item.url)) throw badRequest("other_site", "That link is on another site");
   const n = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM work_items WHERE parent_id = ?", [id]);
   if (n!.n >= MAX_LINKS) throw conflict("too_many", `At most ${MAX_LINKS} links can be followed from one page`);
-  const queued = await queueWork(db, item.integration_id, [{ url, title: null }], { again: false, parentId: id });
+  const queued = await queueWork(db, item.integration_id, [{ url, title: null }], { again: false, parentId: id, venueId: item.venue_id, courseId: item.course_id });
   // The linked page is about the same club, so its values belong with this one's.
-  await db.run("UPDATE work_items SET venue_id = COALESCE(venue_id, ?), course_id = COALESCE(course_id, ?) WHERE integration_id = ? AND url = ?", [item.venue_id, item.course_id, item.integration_id, url]);
+  if (!queued && item.venue_id) await db.run("UPDATE work_items SET venue_id = ?, course_id = COALESCE(course_id, ?) WHERE integration_id = ? AND url = ? AND venue_id IS NULL", [item.venue_id, item.course_id, item.integration_id, url]);
   return { queued: queued > 0 };
 }
 
@@ -274,9 +279,10 @@ export async function submitFindings(db: SqlDb, tokenId: string, id: string, raw
     proposals.push(p.id);
   }
   // Pages linked from this one are about the same club and course.
-  await db.run("UPDATE work_items SET venue_id = ?, course_id = ? WHERE id = ? OR (parent_id = ? AND venue_id IS NULL)", [venueId, courseId, id, id]);
+  await db.run("UPDATE work_items SET venue_id = ?1, course_id = ?2 WHERE (id = ?3 AND (venue_id IS NOT ?1 OR course_id IS NOT ?2)) OR (parent_id = ?3 AND venue_id IS NULL)", [venueId, courseId, id]);
   await finish(db, id, "done", `${accepted} ${accepted === 1 ? "value" : "values"} sent for review${refused.length ? `, ${refused.length} refused` : ""}`, hash);
-  await new AuditRepo(db).log(actor, "agent.read", "integration", integration.id, { url: item.url, accepted, refused: refused.length });
+  // The hub's own reader keeps this on the page itself. For anyone else's agent it goes in the log.
+  if (tokenId !== READER) await new AuditRepo(db).log(actor, "agent.read", "integration", integration.id, { url: item.url, accepted, refused: refused.length });
   return { accepted, refused, proposals };
 }
 

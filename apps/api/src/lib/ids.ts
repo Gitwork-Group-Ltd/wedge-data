@@ -13,6 +13,9 @@ export function uuidv7(now = Date.now()): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+/** Comes before every id made on or after a day. */
+export const firstIdOf = (day: string): string => { const h = Date.parse(`${day}T00:00:00Z`).toString(16).padStart(12, "0"); return `${h.slice(0, 8)}-${h.slice(8)}`; };
+
 export function nowIso(): string {
   return new Date().toISOString();
 }
