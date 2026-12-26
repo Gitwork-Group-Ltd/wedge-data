@@ -148,3 +148,6 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - Bridgestone's site turns automated requests away, so its four models stay as they are and nothing more is collected from it. Lynx and Tour Edge publish their product lists openly, and those are where the newer models come from.
 - What's near a course (places to stay, a station, golf shops, driving ranges) comes from Overture Maps, and airports from Wikidata. Only a name, a position and a website are kept. Golf teachers are left out, because those listings are often a person's own name.
 - Flood and severe weather warnings are asked for live in England and the US and kept for an hour. "Nobody could be asked" is shown differently from "no warnings".
+- A scorecard published as a picture is read by an open vision model on Workers AI. It's only used when every column of pars and lengths adds up to the Out, In or Total printed on it, because a model can misread a figure and a wrong one wouldn't add up. The picture itself isn't kept.
+- Scorecard pages go to the front of the reading list.
+- The setting of a course (wooded, open, by the sea) is worked out from a satellite land cover map within half a kilometre. It can't tell a links from any other open ground by the sea, so it doesn't call anything a links.

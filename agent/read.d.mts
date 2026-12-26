@@ -8,3 +8,5 @@ export function plainFacts(text: string, want: string[]): Record<string, unknown
 export function readCard(text: string, about?: { venue?: string | null; usual_unit?: string | null } | null): Record<string, unknown>[];
 export function meaningOf(label: string, values: (number | null)[]): "par" | "stroke_index" | "length" | null;
 export function teeName(label: string, alone: boolean): string | null;
+export function addsUp(text: string): boolean;
+export function cardPictures(links: { url: string; text: string }[]): { url: string; text: string }[];

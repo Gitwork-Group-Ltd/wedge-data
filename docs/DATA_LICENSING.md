@@ -54,6 +54,8 @@ These are kept in the main database, by map square, each with its credit shown w
 |---|---|---|
 | NASA POWER | CC BY 4.0 | Average weather by month |
 | Copernicus 30 m height model | Free, including commercial use, with its credit line | Height above sea level, and how much the ground varies |
+| ESA WorldCover 2021 | CC BY 4.0 | How much of the ground near a course is woodland, open, built on or water |
+| Natural Earth | Public domain | Distance to the sea |
 | Food Standards Agency | Open Government Licence v3.0 | Kitchen hygiene ratings |
 | US CPSC and GOV.UK | Public domain, Open Government Licence v3.0 | Golf product recalls |
 | Environment Agency and US National Weather Service | Open Government Licence v3.0, public domain | Flood and weather warnings, asked for live |

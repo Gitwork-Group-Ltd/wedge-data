@@ -10,7 +10,7 @@ import { robotsAllows, sameSite } from "../lib/page.js";
 import type { IntegrationRow } from "../repo/integrations.js";
 
 const MAX_BYTES = 768 * 1024;
-const MAX_PDF = 3 * 1024 * 1024;
+const MAX_PDF = 3 * 1024 * 1024, MAX_PICTURE = 1.5 * 1024 * 1024;
 const AGENT = "golf-data-hub";
 
 /** Public HTTPS hosts only: no IP addresses, internal names, odd ports or credentials in the URL. */
@@ -43,7 +43,7 @@ export function secretFor(env: Env, name: string | null): string | null {
 }
 
 export type Fetched =
-  | { ok: true; url: string; status: number; type: string; text: string; cut: boolean; pdf?: ArrayBuffer }
+  | { ok: true; url: string; status: number; type: string; text: string; cut: boolean; pdf?: ArrayBuffer; picture?: ArrayBuffer }
   /** wait: the site was visited a moment ago. Try later; nothing is wrong. */
   | { ok: false; wait?: boolean; detail: string };
 
@@ -122,11 +122,11 @@ async function robotsFor(db: SqlDb, url: string): Promise<{ robots: string } | {
   return { robots };
 }
 
-export async function fetchFor(env: Env, db: SqlDb, i: IntegrationRow, target: string, o: { nextPage?: boolean; pdf?: boolean } = {}): Promise<Fetched> {
+export async function fetchFor(env: Env, db: SqlDb, i: IntegrationRow, target: string, o: { nextPage?: boolean; pdf?: boolean; picture?: boolean } = {}): Promise<Fetched> {
   const nextPage = o.nextPage ?? false;
   let url = checkUrl(target, nextPage);
   if (nextPage && siteOf(url) !== siteOf(i.url!)) return { ok: false, detail: "That address is on a different host" };
-  const headers: Record<string, string> = { accept: i.kind === "api" ? "application/json, application/geo+json, text/csv;q=0.9, */*;q=0.5" : i.kind === "rss" ? "application/rss+xml, application/atom+xml, application/xml, text/html" : "text/html" };
+  const headers: Record<string, string> = { accept: i.kind === "api" ? "application/json, application/geo+json, text/csv;q=0.9, */*;q=0.5" : i.kind === "rss" ? "application/rss+xml, application/atom+xml, application/xml, text/html" : o.picture ? "image/jpeg, image/png, image/webp" : "text/html" };
   const crawl = i.kind !== "api";
   if (i.auth_type !== "none") {
     const secret = secretFor(env, i.secret_name);
@@ -168,6 +168,10 @@ export async function fetchFor(env: Env, db: SqlDb, i: IntegrationRow, target: s
     if (o.pdf && crawl && type.startsWith("application/pdf")) {
       const pdf = await readBytes(res, MAX_PDF).catch(() => null);
       return pdf ? { ok: true, url, status: res.status, type, text: "", cut: false, pdf } : { ok: false, detail: "That PDF is too big to read" };
+    }
+    if (o.picture && crawl && /^image\/(jpeg|png|webp)\b/.test(type)) {
+      const picture = await readBytes(res, MAX_PICTURE).catch(() => null);
+      return picture ? { ok: true, url, status: res.status, type: type.split(";")[0]!, text: "", cut: false, picture } : { ok: false, detail: "That picture is too big to read" };
     }
     if (/pdf|image|video|audio|zip|octet-stream/.test(type)) return { ok: false, detail: `That's a ${type.split(";")[0]} file. Only text can be read so far.` };
     try {

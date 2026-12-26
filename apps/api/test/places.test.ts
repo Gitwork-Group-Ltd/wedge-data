@@ -1,7 +1,7 @@
 /** Weather through the year, height, kitchens and recalls. Every venue and figure here is made up. */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { D1Adapter } from "../src/lib/db.js";
-import { airportsFor, blockOf, CLIMATE, climateCell, climbsAt, HEIGHT, HYGIENE, kitchensAt, nearest, readRecalls, readUkRecalls, RECALLS, RECALLS_UK, refreshRecalls, type Airport, type Kitchen, type Spot } from "../src/services/places.js";
+import { airportsFor, blockOf, CLIMATE, climateCell, climbsAt, HEIGHT, HYGIENE, kitchensAt, nearest, readRecalls, readUkRecalls, RECALLS, RECALLS_UK, refreshRecalls, type Airport, type Kitchen, landInWords, type Spot } from "../src/services/places.js";
 import { ADMIN, fixtureSource, harness, post, seedVenue, VIEWER, type Harness } from "./helpers.js";
 
 const LAT = 51.123, LON = -0.5;
@@ -91,5 +91,13 @@ describe("what's nearby", () => {
     expect(airportsFor(air, 55, 0).map((a) => a.code)).toEqual(["AAA", "BBB"]);
     expect(airportsFor(air, 55.6, 0).map((a) => a.code)).toEqual(["BBB"]);
     expect(airportsFor(air, 0, 0)).toEqual([]);
+  });
+});
+describe("the setting", () => {
+  it("says what the ground around a club is like", () => {
+    expect(landInWords([4, 78, 0, 10, 3, 5, 0.3])).toBe("By the sea, open");
+    expect(landInWords([64, 30, 0, 6, 0, 0, null])).toBe("Wooded");
+    expect(landInWords([12, 30, 0, 55, 0, 3, 20])).toBe("Built up around");
+    expect(landInWords([18, 60, 20, 2, 0, 0, 8.1])).toBe("Mostly open");
   });
 });

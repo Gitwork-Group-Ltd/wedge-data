@@ -53,7 +53,7 @@ function put(cards, series, near) {
     let same = card.series.findIndex((x, i) => !used.has(i) && x.label.toLowerCase() === s.label.toLowerCase());
     // "White" on the front nine and "White Tees" on the back.
     if (same < 0 && what(s)) same = card.series.findIndex((x, i) => !used.has(i) && what(x) === what(s) && LADIES.test(x.label) === LADIES.test(s.label));
-    if (same < 0) { card.series.push(s); used.add(card.series.length - 1); } else { card.series[same].cells.push(...s.cells); used.add(same); }
+    if (same < 0) { card.series.push(s); used.add(card.series.length - 1); } else { card.series[same].cells.push(...s.cells); card.series[same].rest.push(...s.rest); used.add(same); }
   }
 }
 
@@ -67,7 +67,7 @@ function across(lines, near) {
       const c = cells(lines[r]);
       if (c.length < last) continue;
       const label = unique(c.slice(0, at[0][0])).join(" ");
-      series.push({ label, cells: at.map(([i, hole]) => ({ hole, value: figure(c[i]), quote: part(lines[r], 0, last), header: part(header, 0, last) })) });
+      series.push({ label, cells: at.map(([i, hole]) => ({ hole, value: figure(c[i]), quote: part(lines[r], 0, last), header: part(header, 0, last) })), rest: c.filter((_, i) => i > at[0][0] && !at.some(([j]) => j === i)).map(figure) });
     }
     if (series.length) put(cards, series, near);
   });
@@ -91,7 +91,7 @@ function down(lines, near) {
     for (let i = c + 1; i < to; i++) cols.push(i);
     const named = cols.some((i) => /[a-z]/i.test(label(i)));
     let rows = [], seen = 0;
-    const flush = () => { if (rows.length) put(cards, cols.map((i) => ({ label: named || k === 0 ? label(i) : label(i - c + starts[0]), cells: rows.map((r) => ({ hole: holeNo(grid[r][c]), value: figure(grid[r][i]), quote: part(lines[r], c, to) })) })), near); rows = []; };
+    const flush = () => { if (rows.length) put(cards, cols.map((i) => ({ label: named || k === 0 ? label(i) : label(i - c + starts[0]), cells: rows.map((r) => ({ hole: holeNo(grid[r][c]), value: figure(grid[r][i]), quote: part(lines[r], c, to) })), rest: grid.filter((g) => holeNo(g[c]) === null).map((g) => figure(g[i])) })), near); rows = []; };
     grid.forEach((g, r) => {
       const n = holeNo(g[c]);
       if (n === null) return;
@@ -101,6 +101,21 @@ function down(lines, near) {
     flush();
   });
   return cards;
+}
+
+/**
+ * True when every scorecard in some text proves itself: each column of pars and lengths adds up to the Out, In or Total printed
+ * with it, and no stroke index is used twice. A picture read by a model has to pass this before any of it is used.
+ */
+export function addsUp(text) {
+  const cards = findTables(text).map((card) => card.series.map((s) => ({ ...s, meaning: meaningOf(s.label, s.cells.map((c) => c.value)) })).filter((s) => s.meaning));
+  return cards.length > 0 && cards.every((series) => ["par", "length"].every((m) => series.some((s) => s.meaning === m)) && series.every((s) => {
+    const values = s.cells.map((c) => c.value);
+    if (values.includes(null)) return false;
+    if (s.meaning === "stroke_index") return new Set(values).size === values.length;
+    const nines = [s.cells.filter((c) => c.hole <= 9), s.cells.filter((c) => c.hole > 9)].filter((n) => n.length);
+    return nines.every((n) => n.length === 9 && s.rest.includes(n.reduce((a, c) => a + c.value, 0)));
+  }));
 }
 
 const LADIES = /\b(ladies|lady|women|womens|female|girls|red)\b/i;
@@ -331,12 +346,14 @@ export async function readPage(item, ask, maxChars = 12_000) {
 
 /** Plain word matching, so the page can't steer which links are read. */
 const CARDS = /score-?\s?card|course[-\s]?(guide|info|tour|layout)|the-course|our-course|hole-by-hole|yardage/i, ABOUT = /contact|visitor|opening|about[-\s]us|history/i;
-const PLAN = /score-?\s?card|hole-by-hole|yardage/i;
+const PLAN = /score-?\s?card|hole-by-hole|yardage/i, PICTURE = /\.(jpe?g|png|webp)$/i;
+/** Pictures that may be a scorecard, for a page that has no scorecard in words. */
+export const cardPictures = (links) => links.filter((l) => PICTURE.test(new URL(l.url).pathname)).slice(0, 2);
 /** Where each missing fact is usually kept, best first. */
 const WHERE = { opening_hours: /opening|contact|visitor|find[-\s]us/i, booking_url: /visitor|green[-\s]?fees?|tee[-\s]?times?|book/i, phone: /contact/i, holes_total: /the[-\s]course|our[-\s]course|course[-\s]?(info|guide|tour)/i, designer: /history|heritage|the[-\s]course|about/i, opened_year: /history|heritage|about/i };
 /** Links worth reading next. With `want`, only a scorecard and the pages most likely to hold what's still missing. */
 export const usefulLinks = (links, want = null) => {
-  const fits = (re) => links.filter((l) => re.test(`${l.text} ${l.url}`));
+  const fits = (re) => links.filter((l) => !PICTURE.test(new URL(l.url).pathname) && re.test(`${l.text} ${l.url}`));
   if (want) {
     const pick = fits(PLAN).slice(0, 1);
     for (const f of Object.keys(WHERE)) if (want.includes(f) && pick.length < 3 && !pick.some((l) => WHERE[f].test(`${l.text} ${l.url}`))) pick.push(...fits(WHERE[f]).filter((l) => !pick.includes(l)).slice(0, 1));
