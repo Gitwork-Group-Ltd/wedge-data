@@ -65,11 +65,19 @@ export async function autopilotTurn(env: Env, db: SqlDb): Promise<string | null>
   for (let n = 0; n < partsATurn(env); n++) {
     const today = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM venues WHERE id >= ?", [`${midnight.slice(0, 8)}-${midnight.slice(8)}`]);
     if (today!.n >= venuesADay(env)) return said() ?? (n ? null : "Today's venues are all published. More tomorrow.");
-    const next = await db.first<{ id: string; published: number }>("SELECT b.id, b.published FROM import_batches b JOIN sources s ON s.id = b.source_id WHERE b.state IN ('needs_review','publishing') AND s.review_status = 'approved' AND s.can_store = 1 ORDER BY b.state = 'publishing' DESC, b.created_at, b.id LIMIT 1");
-    if (!next) return said();
+    const next = await db.first<{ id: string; published: number }>("SELECT b.id, b.published FROM import_batches b JOIN sources s ON s.id = b.source_id WHERE b.state IN ('needs_review','publishing') AND s.review_status = 'approved' AND s.can_store = 1 ORDER BY b.go_first DESC, b.state = 'publishing' DESC, b.created_at, b.id LIMIT 1");
+    if (!next) return said() ?? ((await lookAgain(db)) ? "Checking the fact lists again, now there are more venues to add to" : null);
     done += (await publishNextPart(db, PILOT, next.id, (v) => linkNew(env, v))).published - next.published;
   }
   return said();
+}
+
+/** A list that only adds to venues we have goes first, so some of its venues aren't here yet. It gets one more look at the end. */
+async function lookAgain(db: SqlDb): Promise<boolean> {
+  const again = "SELECT id FROM import_batches WHERE go_first = 1 AND state = 'done'";
+  const { changes } = await db.run(`UPDATE import_parts SET done = 0 WHERE batch_id IN (${again}) AND rows_json LIKE '%"only_known":true%'`);
+  await db.run(`UPDATE import_batches SET go_first = 0, held = 0, state = CASE WHEN EXISTS (SELECT 1 FROM import_parts p WHERE p.batch_id = import_batches.id AND p.done = 0) THEN 'publishing' ELSE 'done' END WHERE id IN (${again})`);
+  return !!changes;
 }
 
 /** Does what the AI decided about one change it was sure of. */

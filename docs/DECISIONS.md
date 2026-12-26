@@ -152,3 +152,4 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - Scorecard pages go to the front of the reading list.
 - The setting of a course (wooded, open, by the sea) is worked out from a satellite land cover map within half a kilometre. It can't tell a links from any other open ground by the sea, so it doesn't call anything a links.
 - "When to play" lists countries, and regions of the larger ones, with at least 15 courses. Each month's figures are the middle value across an area's courses, worked out beforehand and kept as one row.
+- Lists of facts (holes, opening years, architects) publish before lists of new venues, because they improve courses people can already see. Rows about venues we don't have yet get a second look once the other lists are done.
