@@ -6,8 +6,8 @@
 import type { SqlDb } from "./db.js";
 
 export const LIMIT = { reads: 5_000_000, writes: 100_000 };
-/** Where the timers stop. */
-export const STOP = { reads: 3_500_000, writes: 70_000 };
+/** Where the timers stop. Publishing does nearly all the writing, so it stops first and the light jobs carry on for longer. */
+export const STOP = { reads: 3_500_000, writes: 88_000, publishing: 70_000 };
 const today = () => new Date().toISOString().slice(0, 10);
 /** Too few to be worth a write of its own. They're added to the next lot. */
 const SMALL = 500;
@@ -32,8 +32,11 @@ export async function usedToday(db: SqlDb): Promise<{ reads: number; writes: num
   return { reads: of("d1_reads"), writes: of("d1_writes") };
 }
 
+/** What has run out for today, if anything. */
+export const outOf = (used: { reads: number; writes: number }, publishing = false): "reads" | "writes" | null =>
+  used.reads >= STOP.reads ? "reads" : used.writes >= (publishing ? STOP.publishing : STOP.writes) ? "writes" : null;
+
 /** Whether the timers may still work today. */
-export async function room(db: SqlDb): Promise<boolean> {
-  const used = await usedToday(db);
-  return used.reads < STOP.reads && used.writes < STOP.writes;
+export async function room(db: SqlDb, publishing = false): Promise<boolean> {
+  return !outOf(await usedToday(db), publishing);
 }

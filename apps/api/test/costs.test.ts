@@ -45,7 +45,7 @@ afterAll(() => h.stop());
 const PAGES = {
   api: ["/v1/venues", "/v1/venues?country=GB", "/v1/venues?q=fictional 2999", "/v1/venues?near=10,10", `/v1/venues/${id}`, "/v1/export/venues", "/v1/export/venues?country=GB", "/v1/export/courses", "/v1/ids/fictional/f7", "/v1/changes?since=2026-11-03", "/v1/changes?since=2027-11-03", "/v1/courses", "/v1/equipment",
     "/foundry/api/v1/stats/", "/foundry/api/v1/sources/", "/foundry/api/v1/activity/", "/foundry/api/v1/courses/"],
-  admin: ["me", "overview", "map", "integrations", "hooks", "tokens", "sources", "work", "places", "places?page=9", "places?country=GB", "places?q=fictional 2999", "places?q=2999 town", "places?q=fictionla 2999", "requests", "places/counts", "totals", "autopilot", "organised", "review", "audit"],
+  admin: ["me", "overview", "map", "integrations", "hooks", "tokens", "sources", "work", "places", "places?page=9", "places?country=GB", "places?q=fictional 2999", "places?q=2999 town", "places?q=fictionla 2999", "requests", "places/counts", "totals", "autopilot", "organised", "jobs", "review", "audit"],
 };
 
 it("keeps every connection and everyday page well short of reading everything", async () => {

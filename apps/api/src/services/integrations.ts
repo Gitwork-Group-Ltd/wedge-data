@@ -4,6 +4,7 @@ import type { Env } from "../env.js";
 import type { SqlDb } from "../lib/db.js";
 import { badRequest, conflict, forbidden, notFound } from "../lib/errors.js";
 import { nowIso, uuidv7 } from "../lib/ids.js";
+import { problem } from "../lib/problems.js";
 import { readFeed, readHtml, sameSite } from "../lib/page.js";
 import { IntegrationsRepo, type IntegrationRow } from "../repo/integrations.js";
 import { SourcesRepo, type SourceRow } from "../repo/sources.js";
@@ -141,11 +142,11 @@ export async function collect(env: Env, db: SqlDb, i: IntegrationRow): Promise<R
  * Called by the timer. One connection and up to three pages at a time, to stay inside the free plan's limits.
  * The visit is noted before it starts, so one that gets cut short goes to the back of the queue instead of blocking it.
  */
-export async function collectDue(env: Env, db: SqlDb): Promise<void> {
+export async function collectDue(env: Env, db: SqlDb): Promise<string | null> {
   const repo = new IntegrationsRepo(db);
   const [i] = await repo.due(1);
   // A quiet moment, so see whether anything newly asked for is already here.
-  if (!i) { await matchRequests(env, db); return; }
+  if (!i) { const n = await matchRequests(env, db); return n ? `Checked ${n} course ${n === 1 ? "request" : "requests"}` : null; }
   await repo.recordRun(i.id, false, "Started, but didn't finish");
   try {
     let r = await collect(env, db, i);
@@ -157,9 +158,13 @@ export async function collectDue(env: Env, db: SqlDb): Promise<void> {
       r = next;
     }
     // Told to wait before it began: as if it never ran, so it's tried again next time.
-    if (r.wait) await db.run("UPDATE integrations SET last_run_at = ?, last_run_ok = ?, last_run_detail = ? WHERE id = ?", [i.last_run_at, i.last_run_ok, i.last_run_detail, i.id]);
-    else if (r.more) await repo.recordRun(i.id, true, r.detail);
+    if (r.wait) { await db.run("UPDATE integrations SET last_run_at = ?, last_run_ok = ?, last_run_detail = ? WHERE id = ?", [i.last_run_at, i.last_run_ok, i.last_run_detail, i.id]); return null; }
+    if (r.more) await repo.recordRun(i.id, true, r.detail);
+    if (!r.ok) problem("collect", i.name, r.detail);
+    return `${i.name}: ${r.detail}`;
   } catch (e) {
     await repo.recordRun(i.id, false, e instanceof Error ? e.message.slice(0, 300) : "Failed");
+    problem("collect", i.name, e);
+    return null;
   }
 }

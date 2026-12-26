@@ -55,7 +55,7 @@ describe("reading pages, feeds and robots.txt", () => {
     expect(p.links).toEqual([{ url: "https://dunes.example.test/scorecard", text: "Scorecard" }]);
   });
   it("finds where to book a tee time, and nothing else you can book", () => {
-    const at = (html: string) => readHtml(html, "https://dunes.example.test/").booking;
+    const at = (html: string) => readHtml(html, "https://dunes.example.test/").facts.booking_url ?? null;
     const golf = `<a href="https://book.example.test/dunes?club=7&utm_source=site&PHPSESSID=x"><b>Book a</b> tee time</a>`;
     expect(at(`<a href="/login">Member login</a><a href="https://tables.example.test/">Book a table</a><a href="https://lessons.example.test/">Book golf lessons</a>${golf}`)).toBe("https://book.example.test/dunes?club=7");
     expect(at(`<a href="/tee-times">Tee Times</a>`)).toBe("https://dunes.example.test/tee-times");
@@ -170,6 +170,19 @@ describe("from a web page to a proposal", () => {
 });
 
 describe("limits", () => {
+  it("follows robots.txt when it moves within the site, and says why when it can't", async () => {
+    const to = (location: string) => () => new Response("", { status: 301, headers: { location } });
+    const read = async (r: Parameters<typeof web>[0]) => {
+      await h.db.run("DELETE FROM site_visits");
+      web({ "https://dunes.example.test/": html(PAGE), ...r });
+      const i = await h.json("/admin/api/integrations", { ...post({ name: `Fictional moved ${++n}`, source_id: sourceId, kind: "page", url: "https://dunes.example.test/" }), as: ADMIN });
+      return (await act(i.body.id, "test")).body;
+    };
+    expect(await read({ "https://dunes.example.test/robots.txt": to("https://www.dunes.example.test/robots.txt"), "https://www.dunes.example.test/robots.txt": to("/rules/robots.txt"), "https://www.dunes.example.test/rules/robots.txt": () => new Response("") })).toMatchObject({ ok: true });
+    expect(await read({ "https://dunes.example.test/robots.txt": to("https://elsewhere.example.org/robots.txt") })).toMatchObject({ ok: false, detail: expect.stringMatching(/moved to another address/) });
+    expect(await read({ "https://dunes.example.test/robots.txt": to("/robots.txt") })).toMatchObject({ ok: false, detail: expect.stringMatching(/kept redirecting/) });
+  });
+
   it("leaves a page alone when robots.txt says no or can't be read", async () => {
     for (const robots of [() => new Response("User-agent: *\nDisallow: /"), () => new Response("", { status: 503 })]) {
       await h.db.run("DELETE FROM site_visits");
@@ -226,7 +239,7 @@ describe("limits", () => {
     web({ "https://dunes.example.test/": html(PAGE) });
     await h.db.run("UPDATE integrations SET enabled = 0");
     await live({ kind: "page", url: "https://dunes.example.test/", every_hours: 24 });
-    const tick = async () => { const waits: Promise<unknown>[] = []; await worker.scheduled({} as any, h.env, { waitUntil: (p: Promise<unknown>) => waits.push(p) } as any); await Promise.all(waits); };
+    const tick = async () => { const waits: Promise<unknown>[] = []; await worker.scheduled({ cron: "*/15 * * * *", scheduledTime: Date.now() } as any, h.env, { waitUntil: (p: Promise<unknown>) => waits.push(p) } as any); await Promise.all(waits); };
     await tick();
     expect(await h.db.first("SELECT COUNT(*) AS n FROM work_items WHERE state = 'queued'")).toEqual({ n: 1 });
     await clear();

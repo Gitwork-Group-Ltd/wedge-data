@@ -20,8 +20,11 @@ export interface PageContent {
   title: string | null;
   text: string;
   links: { url: string; text: string }[];
-  /** Where the page sends golfers to book a tee time. Often on a booking company's site, so it's kept apart from the links worth reading. */
-  booking: string | null;
+  /**
+   * Found without a model. `booking_url` is where the page sends golfers to book a tee time, often on a booking company's site, so
+   * it's kept apart from the links worth reading. The rest is what the club put in its page for search engines.
+   */
+  facts: { booking_url?: string; phone?: string; opening_hours?: string };
 }
 
 /** True for the same site, with or without www, and its subdomains. */
@@ -101,6 +104,67 @@ function bookingLink(found: { url: string; text: string }[]): string | null {
   return u.username || u.password || u.href.length > 500 ? null : u.href;
 }
 
+const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+/** Only what is plainly the golf club. A hotel's or restaurant's hours aren't the course's. */
+const GOLF_TYPE = /^(GolfCourse|SportsActivityLocation|SportsClub)$/, ANY_CLUB = /^(LocalBusiness|Organization|EntertainmentBusiness|SportsOrganization)$/;
+const typed = (o: Record<string, unknown>) => (Array.isArray(o["@type"]) ? o["@type"] : [o["@type"]]).map((t) => String(t).replace(/^.*[/#:]/, ""));
+
+/** "Mon to Fri 08:00 to 18:00, Sat 07:00 to 19:00", from schema.org's openingHoursSpecification. Null when it isn't one plain week. */
+function week(spec: unknown): string | null {
+  const day: (string | undefined)[] = [];
+  for (const s of (Array.isArray(spec) ? spec : [spec]) as Record<string, unknown>[]) {
+    if (!s || typeof s !== "object") return null;
+    // Winter hours, holidays and one-off closures don't say what a normal week is.
+    if (s.validFrom || s.validThrough) continue;
+    const t = [s.opens, s.closes].map((x) => /^([01]?\d|2[0-3]):([0-5]\d)/.exec(String(x ?? "")));
+    if (!t[0] || !t[1] || t[0][0] === t[1][0]) continue;
+    for (const d of Array.isArray(s.dayOfWeek) ? s.dayOfWeek : [s.dayOfWeek]) {
+      const i = DAYS.findIndex((n) => String(d).replace(/^.*[/#]/, "").toLowerCase() === n.toLowerCase());
+      // Two sets of hours for one day could be the shop and the course. We can't tell which.
+      if (i < 0 || day[i]) return null;
+      day[i] = `${t[0][1]!.padStart(2, "0")}:${t[0][2]} to ${t[1][1]!.padStart(2, "0")}:${t[1][2]}`;
+    }
+  }
+  const out: string[] = [];
+  for (let i = 0; i < 7; i++) {
+    if (!day[i]) continue;
+    let j = i;
+    while (j < 6 && day[j + 1] === day[i]) j++;
+    out.push(`${DAYS[i]!.slice(0, 3)}${j > i ? ` to ${DAYS[j]!.slice(0, 3)}` : ""} ${day[i]}`);
+    i = j;
+  }
+  const said = out.join(", ");
+  return said && said.length <= 150 ? said : null;
+}
+
+/** The club's phone and opening hours, when its page gives them as data for search engines (JSON-LD). */
+function marked(html: string): { phone?: string; opening_hours?: string } {
+  const out: { phone?: string; opening_hours?: string } = {};
+  let i = 0, seen = 0;
+  const visit = (v: unknown, depth: number): void => {
+    if (!v || typeof v !== "object" || depth > 5 || seen++ > 300) return;
+    if (Array.isArray(v)) { for (const x of v) visit(x, depth + 1); return; }
+    const o = v as Record<string, unknown>, types = typed(o), golf = types.some((t) => GOLF_TYPE.test(t)) || (types.some((t) => ANY_CLUB.test(t)) && /golf|links/i.test(String(o.name)));
+    if (golf) {
+      const phone = typeof o.telephone === "string" ? line(o.telephone.replace(/^tel:/i, "")) : "";
+      if (!out.phone && /^[+()\d][\d\s().+-]{6,24}$/.test(phone)) out.phone = phone;
+      const hours = o.openingHoursSpecification ? week(o.openingHoursSpecification) : null;
+      if (!out.opening_hours && hours) out.opening_hours = hours;
+    }
+    for (const x of Object.values(o)) if (x && typeof x === "object") visit(x, depth + 1);
+  };
+  for (let n = 0; n < 8; n++) {
+    const at = html.indexOf("application/ld+json", i);
+    if (at < 0) break;
+    const from = html.indexOf(">", at), to = html.indexOf("</script", at);
+    i = at + 19;
+    if (from < 0 || to < from || to - from > 100_000 || !/^<script\b/i.test(html.slice(html.lastIndexOf("<", at), at))) continue;
+    i = to;
+    try { visit(JSON.parse(html.slice(from + 1, to)), 0); } catch { /* not data we can read */ }
+  }
+  return out;
+}
+
 export function readHtml(html: string, base: string, maxText = 40_000): PageContent {
   const links = new Map<string, string>();
   const out: string[] = [];
@@ -139,11 +203,12 @@ export function readHtml(html: string, base: string, maxText = 40_000): PageCont
       else out.push(" ");
     },
   });
+  const booking = bookingLink(all.map((l) => ({ url: l.url, text: line(l.text) })));
   return {
     title: title.trim() ? line(title).slice(0, 200) : null,
     text: dropEmails(tidy(out.join(""))).slice(0, maxText),
     links: [...links].map(([url, t]) => ({ url, text: line(t).slice(0, 80) })),
-    booking: bookingLink(all.map((l) => ({ url: l.url, text: line(l.text) }))),
+    facts: { ...(booking && { booking_url: booking }), ...marked(html) },
   };
 }
 

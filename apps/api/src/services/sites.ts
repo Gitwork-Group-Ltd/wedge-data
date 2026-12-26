@@ -1,6 +1,7 @@
-/** Every club's own website, taken from the venues we hold, a few at a time and most wanted first. */
+/** Every club's own website, taken from the venues we hold, a few at a time and the ones the AI can't place first, then the most wanted. */
 import type { SqlDb } from "../lib/db.js";
 import { nowIso, uuidv7 } from "../lib/ids.js";
+import { rest, resting } from "../lib/rest.js";
 import { IntegrationsRepo, type IntegrationRow } from "../repo/integrations.js";
 import { checkUrl } from "./fetcher.js";
 
@@ -27,11 +28,12 @@ export async function siteSample(db: SqlDb) {
 }
 
 /** Adds the next few clubs to the reading list. Returns how many. Does nothing while others still wait. */
-export async function queueClubSites(db: SqlDb, only: IntegrationRow | null = null, take = 20): Promise<number> {
+export async function queueClubSites(db: SqlDb, only: IntegrationRow | null = null, take = 60): Promise<number> {
   const i = only ?? (await db.first<IntegrationRow>("SELECT i.* FROM integrations i JOIN sources s ON s.id = i.source_id WHERE i.roster = 1 AND i.enabled = 1 AND s.review_status = 'approved' AND s.can_use_with_ai = 1 ORDER BY i.last_run_at LIMIT 1"));
-  if (!i) return 0;
+  // Finding out that none are due means reading every venue, so once is enough for an hour.
+  if (!i || (!only && (await resting(db, "sites", 60)))) return 0;
   const waiting = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM work_items WHERE integration_id = ? AND state = 'queued'", [i.id]);
-  if (waiting!.n >= take) return 0;
+  if (waiting!.n >= Math.min(take, 20)) return 0;
   const now = nowIso();
   const fixture = (await db.first<{ kind: string }>("SELECT kind FROM sources WHERE id = ?", [i.source_id]))!.kind === "fixture" ? 1 : 0;
   // Never read, or not since the interval. A venue is found by its id, so a changed address is read again.
@@ -41,8 +43,9 @@ export async function queueClubSites(db: SqlDb, only: IntegrationRow | null = nu
      SELECT v.id, v.name, v.website, (SELECT COUNT(*) FROM venues o WHERE o.website = v.website) AS shared
      FROM (${SITES} AND v.is_fixture = ?2) v LEFT JOIN seen ON seen.venue_id = v.id LEFT JOIN wanted w ON w.venue_id = v.id
      WHERE seen.at IS NULL OR unixepoch(seen.at) <= unixepoch('now') - ?3 * 3600
-     ORDER BY seen.at IS NOT NULL, COALESCE(w.n, 0) DESC, seen.at, v.id LIMIT ?4`, [i.id, fixture, i.every_hours, take],
+     ORDER BY seen.at IS NOT NULL, EXISTS (SELECT 1 FROM venue_sorts t WHERE t.venue_id = v.id AND t.kind = 'unsure') DESC, COALESCE(w.n, 0) DESC, seen.at, v.id LIMIT ?4`, [i.id, fixture, i.every_hours, take],
   );
+  if (!next.length) await rest(db, "sites");
   const urls = JSON.stringify(next.map((v) => ownSite(v.website)));
   const held = await db.all<{ url: string; venue_id: string | null }>("SELECT url, venue_id FROM work_items WHERE integration_id = ? AND url IN (SELECT value FROM json_each(?))", [i.id, urls]);
   const taken = new Set(held.filter((h) => !next.some((v) => v.id === h.venue_id && ownSite(v.website) === h.url)).map((h) => h.url));

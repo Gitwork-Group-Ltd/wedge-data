@@ -152,7 +152,32 @@ async function readFacts(text, ask) {
 
 const DETAIL_FIELDS = ["opening_times", "phone", "designer", "year_opened", "number_of_holes"];
 const DETAILS = { ...FACTS, properties: { facts: { ...FACTS.properties.facts, items: { ...FACTS.properties.facts.items, properties: { ...FACTS.properties.facts.items.properties, fact: { type: "string", enum: DETAIL_FIELDS } } } } } };
-const TELLING = /\b(open(ing|s|ed)?( hours| times| daily| from)?|hours|mon(day)?s?|sat(urday)?s?|phone|tel|call|designed|designer|architect|laid out|founded|established|est\.|holes?)\b/i;
+/** What a line has to talk about before it's worth sending, for each fact we're missing. */
+const ABOUT_FIELD = { opening_hours: /\b(open(ing|s|ed)?( hours| times| daily| from)?|hours|mon(day)?s?|sat(urday)?s?)\b/i, phone: /\b(phone|tel|call)\b/i, designer: /\b(designed|designer|architect|laid out)\b/i, opened_year: /\b(opened|founded|established|est\.|since)/i, holes_total: /\bholes?\b/i };
+
+const YEAR = "(1[4-9]\\d\\d|20[0-2]\\d)";
+const YEARS = [new RegExp(`\\b(?:golf club|club|course|links)\\b[^.|\\n]{0,40}\\b(?:founded|established|formed|instituted|opened)\\b[^.|\\n\\d]{0,20}${YEAR}\\b`, "gi"), new RegExp(`\\b(?:founded|established|est\\.?|est'?d\\.?|instituted)\\s*(?:in|:)?\\s*${YEAR}\\b`, "gi")];
+const HOLES = /\b(9|18|27|36|45|54)[\s-]*holes?\b/gi;
+
+/** Facts plain enough to read without a model: "an 18-hole course", "founded in 1895". Left alone if the page says two different things. */
+export function plainFacts(text, want) {
+  const out = [], lines = text.split("\n");
+  const only = (field, find) => {
+    if (!want.includes(field)) return;
+    const hits = lines.flatMap((l) => find(l));
+    if (hits.length && new Set(hits.map((h) => h.value)).size === 1) out.push({ type: "venue", field, ...(hits.find((h) => h.quote) ?? hits[0]) });
+  };
+  const near = (l, i, len) => l.slice(Math.max(0, i - 100), i + len + 100).trim();
+  // "Two 18-hole courses" is 36, and "18 holes £30" is a price that says nothing about how many there are.
+  only("holes_total", (l) => [...l.matchAll(HOLES)].flatMap((m) => {
+    const before = l.slice(Math.max(0, m.index - 40), m.index), after = l.slice(m.index + m[0].length, m.index + m[0].length + 60);
+    if (/\b(putting|mini|adventure|crazy|foot ?golf|pitch)/i.test(after.slice(0, 30))) return [];
+    if (/\b(two|three|four|both|2|3|second|another|additional|extra|further|plus)\b/i.test(before) || /\bcourses\b/i.test(after)) return [{ value: "more than one" }];
+    return /^[^.|]{0,45}\b(course|links|layout)\b/i.test(after) ? [{ value: Number(m[1]), quote: near(l, m.index, m[0].length) }] : /\b(9|27|36|45|54)/.test(m[1]) ? [{ value: Number(m[1]), quote: "" }] : [];
+  }));
+  only("opened_year", (l) => YEARS.flatMap((re) => [...l.matchAll(re)]).filter((m) => !/clubhouse|pavilion|extension|restaurant|redesign|new\b|company|ltd/i.test(m[0])).map((m) => ({ value: Number(m[1]), quote: near(l, m.index, m[0].length) })));
+  return out.filter((f) => typeof f.value === "number" && f.quote);
+}
 
 /**
  * The extra facts about a club we already hold: opening times, phone, designer, year and holes. Only the lines that
@@ -160,8 +185,8 @@ const TELLING = /\b(open(ing|s|ed)?( hours| times| daily| from)?|hours|mon(day)?
  */
 export async function readDetails(item, ask, want) {
   const lines = item.text.split("\n");
-  const keep = new Set();
-  lines.forEach((l, i) => { if (TELLING.test(l) && (/\d/.test(l) || /design|architect|daily/i.test(l))) for (const j of [i - 1, i, i + 1]) if (lines[j]) keep.add(j); });
+  const keep = new Set(), telling = (l) => want.some((f) => ABOUT_FIELD[f]?.test(l));
+  lines.forEach((l, i) => { if (telling(l) && (/\d/.test(l) || /design|architect|daily/i.test(l))) for (const j of [i - 1, i, i + 1]) if (lines[j]) keep.add(j); });
   const text = [...keep].sort((a, b) => a - b).map((i) => lines[i].slice(0, 400)).join("\n").slice(0, 4000);
   if (!text || !want.length) return [];
   const { facts } = await ask(

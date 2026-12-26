@@ -7,15 +7,10 @@ import { autopilotTurn } from "./services/autopilot.js";
 import { findPhotos } from "./services/photos.js";
 import { deliverDue } from "./services/hooks.js";
 import { collectDue } from "./services/integrations.js";
+import { CRON, runJobs } from "./services/jobs.js";
 import { readerTurn } from "./services/reader.js";
 
 const app = createApp();
-/** Must match wrangler.toml. */
-const HOOKS_CRON = "7,22,37,52 * * * *";
-const READER_CRON = "1-59/2 * * * *";
-
-/** One job failing mustn't stop the one beside it, but it still has to be seen. */
-const report = (done: PromiseSettledResult<unknown>[]) => { for (const d of done) if (d.status === "rejected") console.error("timer job failed", d.reason instanceof Error ? d.reason.message : "unknown"); };
 
 export default {
   fetch: app.fetch,
@@ -25,10 +20,14 @@ export default {
     const sortFirst = Math.floor(new Date(event.scheduledTime).getUTCMinutes() / 2) % 3 === 0;
     const work = async () => {
       // Others are always told what was published. The rest waits for tomorrow once the day's share is used.
-      const go = await room(db);
-      const jobs = event.cron === HOOKS_CRON ? [deliverDue(env, db), ...(go ? [autopilotTurn(env, db)] : [])]
-        : !go ? [] : event.cron === READER_CRON ? [noteCoverage(env).then((done) => (done ? undefined : readerTurn(env, db, sortFirst)))] : [collectDue(env, db), findPhotos(db)];
-      report(await Promise.allSettled(jobs));
+      const go = await room(db, event.cron === CRON.publish);
+      if (event.cron === CRON.publish) await runJobs(db, { hooks: () => deliverDue(env, db), ...(go && { autopilot: () => autopilotTurn(env, db) }) });
+      else if (go && event.cron === CRON.collect) await runJobs(db, { collect: () => collectDue(env, db), photos: async () => { const n = await findPhotos(db); return n ? `Found ${n} ${n === 1 ? "photo" : "photos"}` : null; } });
+      else if (go) {
+        let scored = false;
+        await runJobs(db, { coverage: async () => ((scored = await noteCoverage(env)) ? "Worked out today's scores" : null) });
+        if (!scored) await runJobs(db, { reader: () => readerTurn(env, db, sortFirst) });
+      }
       await noteSpent(db, true);
     };
     ctx.waitUntil(work());

@@ -5,6 +5,7 @@
 import type { SqlDb } from "../lib/db.js";
 import { notFound } from "../lib/errors.js";
 import { nowIso, uuidv7 } from "../lib/ids.js";
+import { problem } from "../lib/problems.js";
 import { AuditRepo } from "../repo/audit.js";
 import { get } from "./fetcher.js";
 
@@ -102,7 +103,7 @@ export async function findPhotos(db: SqlDb, take = 5): Promise<number> {
       if (said.error) throw new Error("Commons is busy");
       found.push(...choosePhotos(said.query?.pages ?? [], v.name).map(({ score: _, ...p }) => ({ id: uuidv7(), venue_id: v.id, ...p })));
       after = v.id;
-    } catch (e) { console.error("photos not looked up", e instanceof Error ? e.message : "unknown"); wait = Date.now() + 3_600_000; break; }
+    } catch (e) { problem("photos", "Stopped for an hour", e); wait = Date.now() + 3_600_000; break; }
   }
   const now = nowIso(), g = (k: string) => `json_extract(value,'$.${k}')`;
   await db.batch([
