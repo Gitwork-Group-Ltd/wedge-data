@@ -101,3 +101,21 @@ describe("the setting", () => {
     expect(landInWords([18, 60, 20, 2, 0, 0, 8.1])).toBe("Mostly open");
   });
 });
+describe("when to play", () => {
+  it("puts the best places in a month first, and says their best months", async () => {
+    const h = await harness();
+    try {
+      const flat = (s: number[]) => s.map((x) => [x, 20, 50, 4, 12]);
+      const s = (await h.json("/admin/api/sources", { ...post({ ...fixtureSource, name: CLIMATE }), as: ADMIN })).body.id;
+      await h.json(`/admin/api/sources/${s}/review`, { ...post({ status: "approved" }), as: ADMIN });
+      const areas = [["Fictional North", "GB", 20, flat([0, 0, 20, 50, 80, 85, 85, 80, 70, 40, 10, 0])], [null, "ZZ", 16, flat([90, 90, 85, 60, 40, 30, 30, 30, 40, 70, 85, 90])]];
+      await h.env.CORE_DB.prepare("INSERT INTO place_blocks (kind, block, source, json, at) VALUES ('areas', 'all', ?, ?, '2026-01-01')").bind(CLIMATE, JSON.stringify(areas)).run();
+      const jan = (await h.json("/admin/api/when-to-play?month=1", { as: VIEWER })).body;
+      expect(jan.data.map((a: { country_code: string }) => a.country_code)).toEqual(["ZZ", "GB"]);
+      expect(jan.data[1]).toMatchObject({ name: "Fictional North", courses: 20, best_in_words: "May to September" });
+      expect(jan.data[0].best_in_words).toBe("November to March");
+      expect((await h.json("/admin/api/when-to-play?month=7&country=gb", { as: VIEWER })).body.data).toHaveLength(1);
+      expect((await h.json("/admin/api/when-to-play?month=13", { as: VIEWER })).status).toBe(400);
+    } finally { await h.stop(); }
+  });
+});

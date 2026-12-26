@@ -151,3 +151,4 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - A scorecard published as a picture is read by an open vision model on Workers AI. It's only used when every column of pars and lengths adds up to the Out, In or Total printed on it, because a model can misread a figure and a wrong one wouldn't add up. The picture itself isn't kept.
 - Scorecard pages go to the front of the reading list.
 - The setting of a course (wooded, open, by the sea) is worked out from a satellite land cover map within half a kilometre. It can't tell a links from any other open ground by the sea, so it doesn't call anything a links.
+- "When to play" lists countries, and regions of the larger ones, with at least 15 courses. Each month's figures are the middle value across an area's courses, worked out beforehand and kept as one row.
