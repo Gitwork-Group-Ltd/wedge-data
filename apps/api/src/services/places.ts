@@ -9,9 +9,9 @@ import { badRequest, notFound } from "../lib/errors.js";
 import { nowIso } from "../lib/ids.js";
 import { get } from "./fetcher.js";
 
-export const CLIMATE = "NASA POWER climate averages", HEIGHT = "Copernicus ground height", HYGIENE = "Food hygiene ratings (UK)", RECALLS = "Golf product recalls (US)", RECALLS_UK = "Golf product recalls (UK)", LAND = "ESA WorldCover land cover";
+export const CLIMATE = "NASA POWER climate averages", HEIGHT = "Copernicus ground height", HYGIENE = "Food hygiene ratings (UK)", RECALLS = "Golf product recalls (US)", RECALLS_UK = "Golf product recalls (UK)", LAND = "ESA WorldCover land cover", FINE = "CHELSA climate averages";
 /** Degrees along each side of a square. */
-export const SIDE = { climate: 5, height: 5, land: 5, hygiene: 2, near: 1 } as const;
+export const SIDE = { climate: 5, height: 5, land: 5, fine: 2, hygiene: 2, near: 1 } as const;
 type Kind = keyof typeof SIDE;
 
 export const blockOf = (side: number, lat: number, lon: number) => `${Math.floor(lat / side) * side || 0},${Math.floor(lon / side) * side || 0}`;
@@ -33,17 +33,20 @@ export const climateCell = (lat: number, lon: number) => `${Math.round((lat + 90
 type ClimateBlock = Record<string, number[][]>;
 
 async function climate(db: SqlDb, lat: number, lon: number) {
-  const b = await read<ClimateBlock>(db, "climate", blockOf(SIDE.climate, lat, lon));
-  const c = b?.data[climateCell(lat, lon)];
-  if (!b || !c || c.length !== 7) return null;
+  const [b, closer] = await Promise.all([read<ClimateBlock>(db, "climate", blockOf(SIDE.climate, lat, lon)), atPlace<number[][]>(db, "fine", lat, lon)]);
+  const wide = b?.data[climateCell(lat, lon)];
+  if (!b || !wide || wide.length !== 7) return null;
+  // Inland, a hill or a valley can be ten degrees away from the average around it. The closer figures cover the
+  // temperature, rain and frost there. Wind still comes from the wider ones.
+  const f = closer?.v.length === 5 ? closer.v : null, c = f ? [f[0]!, f[1]!, f[2]!, f[3]!, wide[4]!, wide[5]!, f[4]!] : wide;
   const months = Array.from({ length: 12 }, (_, m): MonthIn => ({ mean_c: c[0]![m]! / 10, high_c: c[1]![m]! / 10, low_c: c[2]![m]! / 10, rain_mm: c[3]![m]!, wind_ms: c[4]![m]! / 10, wind_from_deg: c[5]![m]! < 0 ? null : c[5]![m]!, frost_days: c[6]![m]! }));
   const year = yearOfGolf(lat, months);
-  return { best_months: year.best, best_in_words: monthsInWords(year.best) || null, months: year.months, credit: b.credit };
+  return { best_months: year.best, best_in_words: monthsInWords(year.best) || null, months: year.months, exact: f !== null, credit: b.credit, closer: f && closer!.credit };
 }
 
 const NEAR_M = 1500;
 /** What's kept for the nearest place we hold, from a square of figures by position. */
-async function atPlace<T>(db: SqlDb, kind: "height" | "land", lat: number, lon: number): Promise<{ v: T; credit: Credit } | null> {
+async function atPlace<T>(db: SqlDb, kind: "height" | "land" | "fine", lat: number, lon: number): Promise<{ v: T; credit: Credit } | null> {
   const b = await read<Record<string, T>>(db, kind, blockOf(SIDE[kind], lat, lon));
   if (!b) return null;
   let best: { v: T; m: number } | null = null;
@@ -147,10 +150,11 @@ export async function placeOf(db: SqlDb, venueId: string, live: string) {
   if (v.latitude === null || v.longitude === null) throw notFound("We don't know where this venue is yet");
   const [year, high, ground, food, near] = await Promise.all([climate(db, v.latitude, v.longitude), height(db, v.latitude, v.longitude), land(db, v.latitude, v.longitude), v.country_code === "GB" ? kitchens(db, v.name ?? "", v.latitude, v.longitude) : null, nearby(db, v.latitude, v.longitude)]);
   const strip = <T extends { credit: Credit }>(x: T | null) => { if (!x) return null; const { credit: _, ...rest } = x; return rest; };
+  const weather = strip(year); if (weather) delete (weather as Partial<typeof weather>).closer;
   return {
-    venue_id: v.id, name: v.name, altitude_m: high?.altitude_m ?? null, relief_m: high?.relief_m ?? null, setting: strip(ground), climate: strip(year), hygiene: food?.ratings ?? [],
+    venue_id: v.id, name: v.name, altitude_m: high?.altitude_m ?? null, relief_m: high?.relief_m ?? null, setting: strip(ground), climate: weather as Omit<NonNullable<typeof weather>, "closer"> | null, hygiene: food?.ratings ?? [],
     nearby: near && { stay: near.stay, station: near.station, airports: near.airports, golf_shops: near.golf_shops, driving_ranges: near.driving_ranges, indoor_golf: near.indoor_golf, attribution: near.credits },
-    attribution: [...[year, high, ground, food].flatMap((x) => (x ? [x.credit] : [])), ...(near?.credits ?? [])],
+    attribution: [...[year, year?.closer ? { credit: year.closer } : null, high, ground, food].flatMap((x) => (x ? [x.credit] : [])), ...(near?.credits ?? [])],
   };
 }
 

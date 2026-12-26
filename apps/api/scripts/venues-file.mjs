@@ -2,6 +2,7 @@
  * Turns Overture golf places into a file the hub's Upload button takes.
  *   npx tsx scripts/venues-file.mjs places.jsonl out.json "UK and Ireland" 2026-12-16
  * Anything that doesn't look like somewhere to play golf is left out, and counted.
+ * Rows with a "kind" were found by name under another heading, such as a club filed as a social club. They have to pass more.
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
@@ -45,15 +46,31 @@ export function phone(p, country) {
   return MOBILE[country]?.test(d) ? null : d;
 }
 
+/** Headings where a golf club sometimes ends up. A shop, a range or a coach has its own heading, and isn't one of these. */
+const FILED_AS = /^(social_or_community_service|sports_and_recreation|sport_league|private_association|country_club|sport_or_fitness_facility|stadium_arena|park|resort|lodging|hotel|historic_site|arts_and_entertainment|event_venue|lake|gym|travel_service|tennis_court|restaurant|bar|swimming_pool|party_and_event_planning|amusement_park|real_estate_service|professional_service)$/;
+const CLUB_NAME = /golf\s*(&|and|\+|y|et|und)?\s*(country|yacht|tennis|racquet|beach|polo)?\s*(&|and)?\s*(country)?\s*(club|course|links|klubb?)\b|(club|campo|parcours|cancha)\s*(de|di|do)\s*golf|golf\s*(de|du|di|d')\b|golf-?(klubb?|bana|bane|platz|park|anlage|baan|kenttä|vereniging|club)|g\s*&\s*c\.?c|ゴルフ(倶楽部|クラブ|場|コース)|カントリー(クラブ|倶楽部)|(골프|컨트리)\s?(클럽|장)|高尔夫(球场|俱乐部|球会|球場)|高爾夫(球場|俱樂部)|гольф[- ]?(клуб|курорт|поле)/i;
+const COUNTRY_CLUB_KIND = /^(social_or_community_service|sport_league|private_association|country_club|sports_and_recreation|stadium_arena|sport_or_fitness_facility)$/;
+const NOT_THE_COURSE = /\b((ban|bahnen|bowlers|mini|midget)golf\w*|discgolf\w*|disc|swin\w*|clubhouse|road|rd|street|stays?|suites|villas?|homes?|apartments?|condo\w*|estates|hoa|league|ligue|section|team|union|federation|association|maintenance|office|parking|pool|grill|restaurant|lounge|kitchen|catering|weddings?|ladies|women'?s|men'?s|juniors?|seniors?|former|closed|gun|tennis club)\b|グラウンド|グランドゴルフ|パーク|파크골프|스크린/i;
+/** Whether something filed under another heading is a golf course all the same. In North America a country club usually is. */
+export function hiddenCourse(r) {
+  if (r.kind && !FILED_AS.test(r.kind)) return false;
+  if (NOT_THE_COURSE.test(r.name) || r.confidence < (website(r.website) ? 0.7 : 0.85)) return false;
+  return CLUB_NAME.test(r.name) || (/country club/i.test(r.name) && ["US", "CA"].includes(r.country) && COUNTRY_CLUB_KIND.test(r.kind ?? ""));
+}
+
+/** A company register gives an office, not always the course. It's believed when the list is nearly certain and the club has a website. */
+const surelyAClub = (r) => r.kind === undefined && r.confidence >= 0.95 && !!website(r.website) && CLUB_NAME.test(r.name ?? "") && !NOT_THE_COURSE.test(r.name);
+
 export function choose(rows, countries) {
   const left = {};
   const out = (why) => { left[why] = (left[why] ?? 0) + 1; return false; };
   const good = rows.filter((r) => {
     if (countries && !countries.includes(r.country)) return out("in another country");
     if (r.status === "permanently_closed") return out("closed for good");
-    if (r.from.includes("BrightQuery") && !r.from.some((d) => ["meta", "Foursquare", "Microsoft"].includes(d))) return out("only on a company register");
+    if (r.from.includes("BrightQuery") && !r.from.some((d) => ["meta", "Foursquare", "Microsoft"].includes(d)) && !surelyAClub(r)) return out("only on a company register");
     if (!r.name || !(GOLF.test(r.name) || (PLACE.test(r.name) && /golf/i.test(website(r.website) ?? "")))) return out("no golf in the name");
     if (NOT_A_VENUE.test(r.name) || NOT_A_VENUE_LOCAL.test(r.name) || (ONLY_PRACTICE.test(r.name) && !COURSE.test(r.name.replace(/driving range|academy/gi, "")))) return out("a shop, coach, society or similar");
+    if (r.kind !== undefined && !hiddenCourse(r)) return out("filed as something else, and not clearly a course");
     if (r.confidence < 0.6) return out("Overture isn't sure it exists");
     return true;
   }).sort((a, b) => b.confidence - a.confidence || (b.from.length - a.from.length) || (a.id < b.id ? -1 : 1));
@@ -79,7 +96,7 @@ export function choose(rows, countries) {
 }
 
 export function toRow(r) {
-  const values = { name: clean(r.name).slice(0, 200), country_code: r.country, latitude: Number(r.lat.toFixed(6)), longitude: Number(r.lon.toFixed(6)) };
+  const values = { name: clean(r.name).replace(/(?<=\s)([DL])['’](\p{L})/gu, (_, a, b) => `${a.toLowerCase()}'${b.toUpperCase()}`).replace(/\bE\. ?v\.?(?=\s|$)/g, "e.V.").slice(0, 200), country_code: r.country, latitude: Number(r.lat.toFixed(6)), longitude: Number(r.lon.toFixed(6)) };
   const locality = clean(r.locality);
   const add = (k, v) => { if (v && v.length <= 300) values[k] = v; };
   add("address", clean(r.address)); add("locality", / ED$/i.test(r.locality ?? "") ? null : locality); add("region", REGION[r.region]); add("postcode", (r.postcode ?? "").trim().toUpperCase());

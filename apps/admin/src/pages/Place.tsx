@@ -6,7 +6,7 @@ interface Credit { name: string; licence: string; attribution: string | null; te
 interface Near { name: string; km: number; url: string | null }
 interface Nearby { stay: Near[]; station: Near | null; airports: (Near & { code: string })[]; golf_shops: Near[]; driving_ranges: Near[]; indoor_golf: Near[]; attribution: Credit[] }
 interface PlaceData {
-  altitude_m: number | null; relief_m: number | null; climate: { best_months: number[]; best_in_words: string | null; months: Month[] } | null;
+  altitude_m: number | null; relief_m: number | null; climate: { exact: boolean; best_months: number[]; best_in_words: string | null; months: Month[] } | null;
   hygiene: { name: string; rating: string; out_of: number | null; inspected_on: string | null; url: string }[]; nearby: Nearby | null; attribution: Credit[];
   setting: { in_words: string; percent: Record<"woodland" | "open" | "farmland" | "buildings" | "sand" | "water", number>; sea_km: number | null } | null;
 }
@@ -73,7 +73,7 @@ export function Surroundings({ id }: { id: string }) {
           </div>
         </details>
       )}
-      <p className="muted">{d.climate && "The weather is a long-run average over about 50 km, so a course by the sea can be warmer or cooler than this. The playing score is our own. "}{d.relief_m !== null && `The ground rises and falls about ${d.relief_m} m within half a kilometre. `}<Credits list={credits} /></p>
+      <p className="muted">{d.climate && (d.climate.exact ? "The weather is a long-run average for this spot, with the wind taken over about 50 km. " : "The weather is a long-run average over about 50 km, so a course by the sea can be warmer or cooler than this. ")}{d.climate && "The playing score is our own. "}{d.relief_m !== null && `The ground rises and falls about ${d.relief_m} m within half a kilometre. `}<Credits list={credits} /></p>
     </section>}
     {d.nearby && <Around n={d.nearby} />}
     </>
