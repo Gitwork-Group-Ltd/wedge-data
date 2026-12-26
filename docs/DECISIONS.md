@@ -136,3 +136,11 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - Opening hours from OpenStreetMap come only from the course itself, never the clubhouse, whose hours are often the bar's.
 - Where a name like "Golf Centre" doesn't say what a place is, the words on its own website decide, if they're plain about it. A person's choice is never changed.
 - 2,800 new venues a day. Each one was measured at about 17 writes, not the 30 first allowed for.
+- Scorecards are read by plain code, not a model. It works out each column from its numbers and its label together, gives men's and women's tees their own par and stroke index, and joins two halves of a card. Every value still has to be found on the page by the server's own check.
+- A British or US card that doesn't say its unit is taken as yards, because nearly all are. If the page talks only in metres, the lengths are left out. Anywhere else, a card has to say.
+- A club's own card can publish when it differs from golfapi.io's, as long as nothing is missing, nothing in it contradicts itself and at least 7 in 10 pars match. Clubs change their courses, so the club's own card is usually the newer one.
+- Weather through the year comes from NASA POWER, ground height from the Copernicus 30 m model and kitchen ratings from the Food Standards Agency. They're kept by map square, many places to a row, because the free plan counts rows. All 30,000 places fit in about 800 rows, and a venue added later has them at once.
+- By the sea, temperatures come from the nearest mostly-land square, because a square that's mostly water hardly warms up by day.
+- The playing score and "best months" are our own simple sum. It isn't a standard and hasn't been checked with golfers.
+- The climb on each mapped hole is worked out from the map's lines, so it stays in the OpenStreetMap database. The height model sees treetops and is about 30 m wide, so it says how a hole climbs, not how a green slopes.
+- US recalls are checked once a week. Canada, the EU and Australia publish theirs too, but their sites aren't reachable from here yet.

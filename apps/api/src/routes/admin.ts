@@ -41,6 +41,7 @@ import { hidePhoto, picturesOf } from "../services/photos.js";
 import { richnessOf } from "../services/richness.js";
 import { ask } from "../services/ask.js";
 import { conditionsAt } from "../services/conditions.js";
+import { placeOf, recalls } from "../services/places.js";
 import { decideClaim, headSnapshot, proposalDetail, rejectProposal, submitProposal, type ClaimInput } from "../services/proposals.js";
 import { publishProposal, rollback, type WarningAck } from "../services/publish.js";
 import { licensedCourse, licensedTotals, licensedVenue, osmTotals, osmVenue, browse, tallyUp, searchEverything } from "../services/layered.js";
@@ -627,6 +628,8 @@ admin.post("/signin", requireUser("viewer"), async (c) => {
   return c.json({ go: await answer(db, a, me, b.allow === true, b.notes === true, originOf(c)) });
 });
 
+admin.get("/venues/:id/place", requireUser("viewer"), async (c) => c.json(await placeOf(new D1Adapter(c.env.CORE_DB), c.req.param("id"), "")));
+admin.get("/recalls", requireUser("viewer"), async (c) => c.json(await recalls(new D1Adapter(c.env.CORE_DB), (c.req.query("q") ?? "").slice(0, 100))));
 admin.get("/venues/:id/conditions", requireUser("viewer"), async (c) => c.json(await conditionsAt(c.env, new D1Adapter(c.env.CORE_DB), c.req.param("id"), "")));
 
 admin.get("/platforms", requireUser("viewer"), async (c) => {

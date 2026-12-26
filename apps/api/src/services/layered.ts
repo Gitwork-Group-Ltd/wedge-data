@@ -5,6 +5,7 @@
  *   osm       (hub_osm)       OpenStreetMap, under its own open licence
  * They share the Wedge ID and nothing else. They're only put side by side on screen.
  */
+import { climbsAt } from "./places.js";
 import { guideFor, summary, type MapHoleIn } from "@hub/scoring";
 import type { Env } from "../env.js";
 import { D1Adapter } from "../lib/db.js";
@@ -52,7 +53,8 @@ export async function osmVenue(env: Env, wedgeId: string) {
   if (!(await allowed(env, "osm"))) return [];
   const rows = await new D1Adapter(env.OSM_DB).all<{ id: string; name: string | null; grade: string; holes: number; holes_par: number; holes_si: number; greens: number; tees: number; latitude: number; longitude: number; holes_json: string; shapes_json: string; data_date: string }>(
     "SELECT id, name, grade, holes, holes_par, holes_si, greens, tees, latitude, longitude, holes_json, shapes_json, data_date FROM osm_courses WHERE wedge_id = ? ORDER BY holes DESC, greens DESC LIMIT 6", [wedgeId]);
-  return rows.map(({ holes_json, shapes_json, ...r }) => ({ ...r, holes_list: JSON.parse(holes_json) as MapHoleIn[], shapes: JSON.parse(shapes_json) as Record<string, string[]>, climbs: null as (number | null)[] | null }));
+  const high = rows[0] ? await climbsAt(new D1Adapter(env.OSM_DB), rows[0].latitude, rows[0].longitude, rows.map((r) => r.id)) : {};
+  return rows.map(({ holes_json, shapes_json, ...r }) => ({ ...r, holes_list: JSON.parse(holes_json) as MapHoleIn[], shapes: JSON.parse(shapes_json) as Record<string, string[]>, climbs: high[r.id]?.[2] ?? null, altitude_m: high[r.id]?.[0] ?? null }));
 }
 
 /** The mapped holes at a venue in words and yards, for the AI. Whole course maps would be far too much to read. */

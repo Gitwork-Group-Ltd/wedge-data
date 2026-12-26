@@ -1,5 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Conditions } from "./Conditions.js";
+import { Surroundings } from "./Place.js";
 import { fv, roleAtLeast, type CourseSnapshot, type VenueSnapshot } from "@hub/schema";
 import { api, useLoad, type ApiError, type Counts, type CourseDetail, type Licensed, type Me, type OsmCourse, type Place, type Picture, type Places, type Richness, type Tournament } from "../api.js";
 import { Choose, Table, useKept, type Column, type Sort } from "../Table.js";
@@ -184,6 +185,7 @@ export function Venue({ id, me }: { id: string; me: Me }) {
             </section>
             <Hosted list={d.tournaments} />
             <Conditions id={id} />
+            <Surroundings id={id} />
             {maps.map((o) => <section className="panel" key={o.id}><div className="section-head"><h2>{o.name ?? "Course map"}</h2></div><CourseMap course={o} /><HoleTable course={o} /></section>)}
             <section className="panel">
               <div className="section-head"><h2>Details</h2></div>

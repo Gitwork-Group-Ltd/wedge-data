@@ -11,7 +11,7 @@ import { readTools, type ReadTool } from "./assistant.js";
 
 const LOOKUPS = 5;
 const MAX_FOUND = 7_000;
-const KINDS: Record<string, string> = { search_venues: "venues", venues_near: "venues", get_venue: "venues", conditions_at_venue: "venues", search_courses: "courses", get_course: "courses", get_scorecard: "courses", holes_at_venue: "venues", search_equipment: "equipment", get_equipment: "equipment", search_notes: "knowledge", read_note: "knowledge" };
+const KINDS: Record<string, string> = { search_venues: "venues", venues_near: "venues", get_venue: "venues", conditions_at_venue: "venues", best_time_of_year: "venues", search_courses: "courses", get_course: "courses", get_scorecard: "courses", holes_at_venue: "venues", search_equipment: "equipment", get_equipment: "equipment", search_notes: "knowledge", read_note: "knowledge" };
 /** Housekeeping the model has no use for. */
 const DROP = new Set(["claim_id", "source_id", "approved_at", "version", "published_at", "next_cursor", "terms_url", "licence", "snapshot_hash", "unit_original"]);
 
