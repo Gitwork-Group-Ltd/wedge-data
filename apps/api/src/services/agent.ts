@@ -184,7 +184,7 @@ function parseFinding(raw: unknown): Finding | string {
 /** The course at this club that a page means. Null for one we don't have. Two pages about one course mustn't make two. */
 export async function courseAt(db: SqlDb, venueId: string, name: string | undefined): Promise<string | null | "unclear"> {
   const had = await db.all<{ id: string; name: string | null }>(
-    `SELECT c.id, COALESCE(c.name, (SELECT json_extract(k.value_json, '$') FROM claims k WHERE k.entity_type = 'course' AND k.entity_id = c.id AND k.field = 'name' ORDER BY k.created_at DESC LIMIT 1)) AS name
+    `SELECT c.id, COALESCE(c.name, (SELECT json_extract(k.value_json, '$') FROM proposals q CROSS JOIN claims k ON k.proposal_id = q.id WHERE q.root_type = 'course' AND q.root_id = c.id AND k.entity_type = 'course' AND k.field = 'name' ORDER BY k.created_at DESC LIMIT 1)) AS name
      FROM courses c WHERE c.venue_id = ? AND c.status <> 'retired' LIMIT 20`, [venueId]);
   if (!had.length) return null;
   const same = name ? had.filter((c) => c.name && normaliseName(c.name) === normaliseName(name)) : [];

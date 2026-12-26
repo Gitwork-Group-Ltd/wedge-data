@@ -93,9 +93,10 @@ export async function publishProposal(
     ...materialiseStmts(snapshot),
     // Earlier approved claims for the same fields are now superseded.
     {
-      sql: `UPDATE claims SET status = 'superseded' WHERE (proposal_id, id) IN (SELECT o.proposal_id, o.id FROM json_each(?2) j CROSS JOIN claims n ON n.proposal_id = ?1 AND n.id = j.value
-            CROSS JOIN claims o ON o.entity_id = n.entity_id AND o.field = n.field AND o.entity_type = n.entity_type WHERE o.status = 'approved' AND o.proposal_id <> ?1)`,
-      params: [p.id, selectedIds],
+      sql: `UPDATE claims SET status = 'superseded' WHERE (proposal_id, id) IN (SELECT o.proposal_id, o.id FROM proposals q CROSS JOIN claims o ON o.proposal_id = q.id
+            WHERE q.root_type = ?3 AND q.root_id = ?4 AND q.id <> ?1 AND o.status = 'approved'
+            AND (o.entity_type, o.entity_id, o.field) IN (SELECT n.entity_type, n.entity_id, n.field FROM claims n WHERE n.proposal_id = ?1 AND n.id IN (SELECT value FROM json_each(?2))))`,
+      params: [p.id, selectedIds, p.root_type, p.root_id],
     },
     {
       sql: `UPDATE claims SET status = 'approved', reviewed_by = ?, reviewed_at = ? WHERE proposal_id = ? AND status = 'pending' AND id IN (SELECT value FROM json_each(?))`,

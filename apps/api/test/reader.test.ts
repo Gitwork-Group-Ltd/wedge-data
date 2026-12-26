@@ -5,6 +5,7 @@ import { addsUp } from "../../../agent/read.mjs";
 import { aiUsed, EYES, firstJson, MODEL } from "../src/services/ai.js";
 import { setAutopilot } from "../src/services/autopilot.js";
 import { pagesTurn, readerTurn } from "../src/services/reader.js";
+import { noteSpent, usedToday } from "../src/lib/tally.js";
 import { ownSite } from "../src/services/sites.js";
 import { ADMIN, fixtureSource, harness, post, REVIEWER, seedVenue, VIEWER, type Harness } from "./helpers.js";
 
@@ -196,7 +197,9 @@ describe("reading club websites", () => {
     await venue("a", "Fictional Dunes", "https://dunes.example.test/");
     sites = { "https://dunes.example.test/": () => page(card.replace("<p>", "<p>Fictional Dunes is an 18-hole course, par 70. ")) };
     await setAutopilot(db, "admin@example.test", false); await (await roster()).on();
-    await readerTurn(h.env, db); await pagesTurn(h.env, db);
+    await readerTurn(h.env, db); await noteSpent(db, true); const before = (await usedToday(db)).writes;
+    await pagesTurn(h.env, db); await noteSpent(db, true);
+    expect((await usedToday(db)).writes - before).toBeLessThan(90); // the free plan's daily writes decide how many clubs get read
     expect(asked).toEqual([]);
     expect(await db.all("SELECT field, value_json FROM claims WHERE entity_type = 'course' ORDER BY field")).toEqual([{ field: "holes_count", value_json: "18" }, { field: "name", value_json: '"Fictional Dunes"' }, { field: "par_total", value_json: "70" }]);
     expect(await db.first("SELECT COUNT(*) AS n FROM claims WHERE entity_type = 'hole' AND field = 'par'")).toEqual({ n: 9 });
