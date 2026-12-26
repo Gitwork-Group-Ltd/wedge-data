@@ -229,47 +229,11 @@ export function materialiseStmts(snapshot: Snapshot): Stmt[] {
 
   const f = snapshot.fields;
   const name = txt(fv(f, "name"));
-  const tees = snapshot.tee_sets.map((t) => ({
-    id: t.id, name: fv(t.fields, "name"), colour: fv(t.fields, "colour"), gender: fv(t.fields, "gender"), par_total: fv(t.fields, "par_total"),
-    length_total: fv(t.fields, "length_total"), length_unit: unitOf(t.fields, "length_total"), course_rating: fv(t.fields, "course_rating"), slope_rating: fv(t.fields, "slope_rating"),
-  }));
-  const holes = snapshot.holes.map((h) => ({ id: h.id, par: fv(h.fields, "par") }));
-  const holeTees = snapshot.holes.flatMap((h) =>
-    h.tees.map((t) => ({ id: t.id, par: fv(t.fields, "par"), stroke_index: fv(t.fields, "stroke_index"), length: fv(t.fields, "length"), length_unit: unitOf(t.fields, "length") })),
-  );
-
+  // Tees, holes and lengths stay in the snapshot. Nothing looks them up here, and copying a card out cost hundreds of writes.
   return [
     {
       sql: `UPDATE courses SET status = 'published', name = ?, normalised_name = ?, holes_count = ?, par_total = ?, course_status = ?, updated_at = ? WHERE id = ?`,
       params: [name, name ? normaliseName(name) : null, num(fv(f, "holes_count")), num(fv(f, "par_total")), txt(fv(f, "status")), now, snapshot.id],
-    },
-    {
-      sql: `UPDATE tee_sets SET name = NULL, colour = NULL, gender = NULL, par_total = NULL, length_total = NULL, length_unit = NULL, course_rating = NULL, slope_rating = NULL WHERE course_id = ?`,
-      params: [snapshot.id],
-    },
-    {
-      sql: `UPDATE tee_sets SET name = j.name, colour = j.colour, gender = j.gender, par_total = j.par_total, length_total = j.length_total, length_unit = j.length_unit, course_rating = j.course_rating, slope_rating = j.slope_rating
-        FROM (SELECT json_extract(value,'$.id') AS id, json_extract(value,'$.name') AS name, json_extract(value,'$.colour') AS colour, json_extract(value,'$.gender') AS gender,
-          json_extract(value,'$.par_total') AS par_total, json_extract(value,'$.length_total') AS length_total, json_extract(value,'$.length_unit') AS length_unit,
-          json_extract(value,'$.course_rating') AS course_rating, json_extract(value,'$.slope_rating') AS slope_rating FROM json_each(?)) AS j
-        WHERE tee_sets.id = j.id`,
-      params: [JSON.stringify(tees)],
-    },
-    { sql: `UPDATE holes SET par = NULL WHERE course_id = ?`, params: [snapshot.id] },
-    {
-      sql: `UPDATE holes SET par = j.par FROM (SELECT json_extract(value,'$.id') AS id, json_extract(value,'$.par') AS par FROM json_each(?)) AS j WHERE holes.id = j.id`,
-      params: [JSON.stringify(holes)],
-    },
-    {
-      sql: `UPDATE hole_tees SET par = NULL, stroke_index = NULL, length = NULL, length_unit = NULL WHERE hole_id IN (SELECT id FROM holes WHERE course_id = ?)`,
-      params: [snapshot.id],
-    },
-    {
-      sql: `UPDATE hole_tees SET par = j.par, stroke_index = j.stroke_index, length = j.length, length_unit = j.length_unit
-        FROM (SELECT json_extract(value,'$.id') AS id, json_extract(value,'$.par') AS par, json_extract(value,'$.stroke_index') AS stroke_index,
-          json_extract(value,'$.length') AS length, json_extract(value,'$.length_unit') AS length_unit FROM json_each(?)) AS j
-        WHERE hole_tees.id = j.id`,
-      params: [JSON.stringify(holeTees)],
     },
   ];
 }
