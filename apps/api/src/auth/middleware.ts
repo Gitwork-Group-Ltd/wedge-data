@@ -1,7 +1,7 @@
 import type { MiddlewareHandler } from "hono";
 import { roleAtLeast, type Role, type TokenScope } from "@hub/schema";
 import type { AppBindings } from "../env.js";
-import { forbidden, unauthorised } from "../lib/errors.js";
+import { forbidden, HttpError, unauthorised } from "../lib/errors.js";
 import { D1Adapter } from "../lib/db.js";
 import { verifyAccessJwt } from "./access.js";
 import { UsersRepo } from "../repo/users.js";
@@ -47,6 +47,10 @@ export function requireToken(scopes: TokenScope[]): MiddlewareHandler<AppBinding
     if (!tok) throw unauthorised("API token is invalid, expired or revoked");
     if (tok.integration_id && !tok.integration_enabled) throw forbidden("This integration is switched off");
     if (!scopes.includes(tok.scope)) throw forbidden(`This token's scope (${tok.scope}) cannot use this route`);
+    if (c.env.KEY_LIMIT && tok.scope === "read_api" && !(await c.env.KEY_LIMIT.limit({ key: tok.id })).success) {
+      c.header("Retry-After", "60");
+      throw new HttpError(429, "too_many", "This key has made more than 60 requests in a minute. Wait a minute, then carry on from the same cursor.");
+    }
     c.set("actor", { kind: "token", id: tok.id, scope: tok.scope, name: tok.name, sourceId: tok.source_id, integrationId: tok.integration_id, notes: tok.notes === 1, shelf: tok.shelf });
     await next();
   };

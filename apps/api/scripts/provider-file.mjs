@@ -132,8 +132,11 @@ const host = (u) => { try { return new URL(u).hostname.replace(/^www\./, ""); } 
 
 export const CLUB_COLS = ["id", "wedge_id", "linked", "maybe_id", "name", "norm", "country_code", "region", "locality", "latitude", "longitude", "detail_json", "updated_at"];
 export const COURSE_COLS = ["id", "club_id", "name", "holes_count", "par_total", "has_card", "greens", "card_json", "points_json", "problems", "updated_at"];
+/** Makes clubs just loaded findable. */
+export const SEARCH_SQL = `INSERT INTO lic_search (club_id, words) SELECT k.id, k.norm || ' | ' || lower(COALESCE(k.locality, '')) || ' | ' || COALESCE((SELECT group_concat(lower(c.name), ' | ') FROM lic_courses c WHERE c.club_id = k.id), '') FROM lic_clubs k WHERE k.id NOT IN (SELECT club_id FROM lic_search);`;
 /** Counts are worked out once here, so no page has to read every row. */
 export const TOTALS_SQL = `DELETE FROM lic_totals;
+${SEARCH_SQL}
 INSERT INTO lic_totals SELECT 'clubs', COUNT(*) FROM lic_clubs UNION ALL SELECT 'linked', SUM(linked) FROM lic_clubs UNION ALL SELECT 'maybe', COUNT(maybe_id) FROM lic_clubs;
 INSERT INTO lic_totals SELECT 'courses', COUNT(*) FROM lic_courses UNION ALL SELECT 'cards', SUM(has_card) FROM lic_courses UNION ALL SELECT 'greens', SUM(greens > 0) FROM lic_courses UNION ALL SELECT 'problems', COUNT(problems) FROM lic_courses;
 INSERT INTO lic_totals SELECT 'country:' || country_code, COUNT(*) FROM lic_clubs WHERE linked = 0 AND country_code IS NOT NULL GROUP BY country_code;

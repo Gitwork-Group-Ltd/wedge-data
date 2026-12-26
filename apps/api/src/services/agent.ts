@@ -63,12 +63,14 @@ export async function nextItem(env: Env, db: SqlDb, tokenId: string) {
       continue;
     }
     const page = integration.kind === "api"
-      ? { title: null, text: dropEmails(r.text).slice(0, TEXT_CAP), links: [] }
-      : r.pdf ? { title: null, text: await pdfText(env, r.pdf), links: [] } : readHtml(r.text, r.url, TEXT_CAP);
+      ? { title: null, text: dropEmails(r.text).slice(0, TEXT_CAP), links: [], booking: null }
+      : r.pdf ? { title: null, text: await pdfText(env, r.pdf), links: [], booking: null } : readHtml(r.text, r.url, TEXT_CAP);
     if (page.text.length < 20) {
       await finish(db, item.id, "nothing", "No readable text. It may be a picture, or built with JavaScript.");
       continue;
     }
+    // Written out as a line of its own, so whoever reads the page can quote it like anything else on it.
+    if (page.booking) page.text = `${page.text}\n${BOOKING_LINE}${page.booking}`;
     if ((await sha256Hex(page.text)) === item.content_hash) {
       await finish(db, item.id, "done", "No change since it was last read");
       continue;
@@ -132,6 +134,9 @@ export async function skipItem(db: SqlDb, id: string, tokenId: string, reason: s
   await finish(db, id, "nothing", reason || "Nothing useful on the page", await sha256Hex(item.page_text!));
   return { ok: true };
 }
+
+/** The hub adds this under a page's text when the page links to tee time booking. */
+export const BOOKING_LINE = "Tee time booking link: ";
 
 export const slug = (s: string) => s.normalize("NFKD").toLowerCase().replace(/\b(tees?)\b/g, " ").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
 

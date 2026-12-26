@@ -71,7 +71,7 @@ const SUMS = `COUNT(*) AS venues, COALESCE(AVG(s), 0) AS average, COALESCE(SUM(s
 type Sums = Omit<Side, "parts"> & Record<PartKey, number>;
 const side = (r: Sums): Side => ({ venues: r.venues, average: Math.round(r.average), green: r.green, amber: r.amber, red: r.red, parts: Object.fromEntries(LIST.map((p) => [p.key, r[p.key]])) as Record<PartKey, number> });
 
-/** All of ours next to all of the provider's. Reads every venue, so callers keep the answer for an hour. */
+/** All of ours next to all of the provider's. Reads every venue, so callers keep the answer. */
 export async function standing(env: Env): Promise<Standing> {
   const db = new D1Adapter(env.CORE_DB);
   const lic = env.LICENSED_DB && (await allowed(env, "provider_reference")) ? new D1Adapter(env.LICENSED_DB) : null;

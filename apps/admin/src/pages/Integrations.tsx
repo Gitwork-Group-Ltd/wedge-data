@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { roleAtLeast } from "@hub/schema";
-import { api, useLoad, type ApiError, type DataMapData, type CourseSummary, type Integration, type Me, type Source, type WorkItem } from "../api.js";
+import { api, useLoad, type ApiError, type DataMapData, type CourseSummary, type Integration, type Me, type Platforms, type Source, type WorkItem } from "../api.js";
 import { Dialog, Empty, ErrorBox, fmtTime, KeyReveal, Loaded, Tag, Title } from "../ui.js";
 import { DataMap, MapLegend } from "./DataMap.js";
-import { Keys } from "./Outputs.js";
+import { PlatformCards } from "./Platforms.js";
 import { Catalogue } from "./Catalogue.js";
 
 const KIND = { api: "API", rss: "RSS", page: "Page", push: "Sends" } as const;
@@ -16,6 +16,7 @@ const STATE = { queued: "Waiting", reading: "Reading", done: "Read", nothing: "N
 export function Integrations({ me }: { me: Me }) {
   const map = useLoad<DataMapData>("/map");
   const list = useLoad<{ integrations: Integration[] }>("/integrations");
+  const platforms = useLoad<Platforms>("/platforms");
   const work = useLoad<{ items: WorkItem[] }>("/work");
   const [editing, setEditing] = useState<Integration | "new" | null>(null);
   const [key, setKey] = useState<{ name: string; token: string } | null>(null);
@@ -23,7 +24,7 @@ export function Integrations({ me }: { me: Me }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [checking, setChecking] = useState(false);
   const admin = roleAtLeast(me.role, "admin");
-  const reload = () => Promise.all([map.reload(), list.reload(), work.reload()]);
+  const reload = () => Promise.all([map.reload(), list.reload(), work.reload(), platforms.reload()]);
 
   async function run(i: Integration, action: () => Promise<{ tone: "good" | "bad"; text: string } | null>) {
     setBusy(i.id);
@@ -53,26 +54,20 @@ export function Integrations({ me }: { me: Me }) {
 
   return (
     <>
-      <Title sub="What feeds the hub, whether it's working, and what to connect.">Integrations</Title>
+      <Title sub="Where Wedge's data goes, what feeds it, and what we could add.">Integrations</Title>
       <div aria-live="polite">{message && <p className={`notice notice-${message.tone}`}>{message.text}</p>}</div>
 
-      <section className="panel" aria-labelledby="fits">
-        <div className="section-head">
-          <div><h2 id="fits">How it fits together</h2><p className="muted">The agent reads what you connect and sends back values with the words they came from. A person approves them before the API serves them.</p></div>
-          <div className="head-actions">
-            {map.data && <span className="muted">Checked {new Date(map.data.checked_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>}
-            <button disabled={checking} onClick={async () => { setChecking(true); await reload(); setChecking(false); }}>{checking ? "Checking…" : "Check again"}</button>
-          </div>
-        </div>
-        <Loaded load={map}>{(d) => <><DataMap data={d} /><MapLegend data={d} /></>}</Loaded>
+      <section className="panel" aria-labelledby="goes">
+        <div className="section-head"><div><h2 id="goes">Use Wedge data in</h2><p className="muted">Choose one to set it up. Each page gives the exact steps and shows when it's working.</p></div></div>
+        <Loaded load={platforms}>{(d) => <PlatformCards data={d} />}</Loaded>
       </section>
 
       <section className="panel" aria-labelledby="conns">
         <div className="section-head">
-          <div><h2 id="conns">Connections</h2><p className="muted">Web pages, RSS feeds, APIs, and systems that send to us. Switch one off and it stops straight away.</p></div>
+          <div><h2 id="conns">What feeds the hub</h2><p className="muted">Web pages, feeds, APIs, and systems that send to us. Switch one off and it stops straight away.</p></div>
           <div className="head-actions">
             {list.data && <span className="muted">{list.data.integrations.filter((i) => i.enabled).length} of {list.data.integrations.length} on</span>}
-            {admin && <><button onClick={() => setEditing("new")}>Add a page or feed</button><a className="button primary" href="#/connect/new">Connect an API or file</a></>}
+            {admin && <><button onClick={() => setEditing("new")}>Add a page or feed</button><a className="button primary" href="#/integrations/new">Connect an API or file</a></>}
           </div>
         </div>
         {list.error && list.data && <ErrorBox error={list.error} retry={list.reload} />}
@@ -109,10 +104,21 @@ export function Integrations({ me }: { me: Me }) {
         </Loaded>
       </section>
 
+      <section className="panel" aria-labelledby="fits">
+        <div className="section-head">
+          <div><h2 id="fits">How it fits together</h2><p className="muted">Data comes in on the left, is checked in the middle and goes out on the right. Autopilot does the checking unless you switch it off.</p></div>
+          <div className="head-actions">
+            {map.data && <span className="muted">Checked {new Date(map.data.checked_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</span>}
+            <button disabled={checking} onClick={async () => { setChecking(true); await reload(); setChecking(false); }}>{checking ? "Checking…" : "Check again"}</button>
+          </div>
+        </div>
+        <Loaded load={map}>{(d) => <><DataMap data={d} /><MapLegend data={d} /></>}</Loaded>
+      </section>
+
       <Catalogue />
 
       <section className="panel" aria-labelledby="reading">
-        <div className="section-head"><div><h2 id="reading">What the agent has read</h2><p className="muted">It keeps to robots.txt, stays on the source's own site and waits between requests. The hub refuses any value it can't find on the page.</p></div></div>
+        <div className="section-head"><div><h2 id="reading">What the AI has read</h2><p className="muted">It keeps to robots.txt, stays on the source's own site and waits between requests. The hub refuses any value it can't find on the page.</p></div></div>
         <Loaded load={work}>
           {({ items }) => items.length === 0 ? <Empty title="Nothing on the reading list">Switch a page, feed or API on, then choose Run now.</Empty> : (
             <ul className="rows">
@@ -128,7 +134,6 @@ export function Integrations({ me }: { me: Me }) {
         </Loaded>
       </section>
 
-      {admin && <Keys scope="agent" title="Agent keys" sub="For Hermes, or the Ollama reader in the agent folder. A key can read what's on the list and propose values. It can't approve, publish or delete." limits="It can read what's on the list and propose values. It can't approve, publish or delete." />}
 
       {editing && <Edit item={editing === "new" ? null : editing} onClose={() => setEditing(null)} onDone={async (name, push) => { setEditing(null); await reload(); setMessage({ tone: "good", text: `${name} saved and switched off. ${push ? "Switch it on, then create a key for the other system." : "Test it, then switch it on."}` }); }} />}
       {key && <KeyReveal name={key.name} token={key.token} onClose={() => setKey(null)}>It can only send data for this integration's source, and stops working when the integration is off.</KeyReveal>}

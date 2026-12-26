@@ -8,6 +8,7 @@ import { notFound } from "../lib/errors.js";
 import { normaliseName } from "../lib/normalise.js";
 import { AuditRepo } from "../repo/audit.js";
 import { askAi } from "./ai.js";
+import { indexable, lookUp } from "./search.js";
 import { allowed } from "./layered.js";
 
 export type Found = "held" | "maybe" | "provider" | "none";
@@ -36,17 +37,18 @@ export function pickMatch(name: string, country: string | null, place: string | 
 }
 
 /** The longest word that says which venue it is, which is enough to find candidates, and the country. */
-const ask = (rows: { requested_name: string; country_code: string | null }[]) => JSON.stringify(rows.map((r) => [keyWords(r.requested_name).sort((a, b) => b.length - a.length)[0] ?? "", r.country_code]));
+const ask = (rows: { requested_name: string; country_code: string | null }[]) => JSON.stringify(rows.flatMap((r, i) => { const w = keyWords(r.requested_name).sort((a, b) => b.length - a.length)[0] ?? ""; return indexable(w) ? [[lookUp([w]), r.country_code, i]] : []; }));
 
 /** Checks a few new requests against everything we hold. Called by the timer when there's nothing to collect. */
 export async function matchRequests(env: Env, db: SqlDb): Promise<number> {
   const rows = await db.all<{ id: string; requested_name: string; country_code: string | null }>("SELECT id, requested_name, country_code FROM course_requests WHERE looked_at IS NULL AND decided_by IS NULL ORDER BY demand_count DESC LIMIT 10");
   if (!rows.length) return 0;
-  const sql = (table: string, id: string, norm: string) => `SELECT j.key AS row, v.${id} AS id, v.name, v.locality FROM json_each(?) j CROSS JOIN ${table} v
-    WHERE (json_extract(j.value,'$[1]') IS NULL OR v.country_code = json_extract(j.value,'$[1]')) AND length(json_extract(j.value,'$[0]')) > 2 AND instr(v.${norm}, json_extract(j.value,'$[0]')) > 0 AND v.name IS NOT NULL LIMIT 3000`;
+  const sql = (table: string, id: string, index: string, field: string, same: string) => `SELECT json_extract(j.value,'$[2]') AS row, v.${id} AS id, v.name, v.locality
+    FROM json_each(?) j CROSS JOIN ${index} f CROSS JOIN ${table} v ON v.${same}
+    WHERE f.${field} MATCH json_extract(j.value,'$[0]') AND (json_extract(j.value,'$[1]') IS NULL OR v.country_code = json_extract(j.value,'$[1]')) AND v.name IS NOT NULL LIMIT 3000`;
   type Hit = Candidate & { row: number };
-  const hits = await db.all<Hit>(sql("venues", "id", "normalised_name"), [ask(rows)]);
-  if (env.LICENSED_DB && (await allowed(env, "provider_reference"))) hits.push(...(await new D1Adapter(env.LICENSED_DB).all<Hit>(sql("lic_clubs", "wedge_id", "norm"), [ask(rows)])));
+  const hits = await db.all<Hit>(sql("venues", "id", "venues_fts", "normalised_name", "rowid = f.rowid"), [ask(rows)]);
+  if (env.LICENSED_DB && (await allowed(env, "provider_reference"))) hits.push(...(await new D1Adapter(env.LICENSED_DB).all<Hit>(sql("lic_clubs", "wedge_id", "lic_search", "words", "id = f.club_id"), [ask(rows)])));
   const out = rows.map((r, i) => { const m = pickMatch(r.requested_name, r.country_code, null, hits.filter((h) => h.row === i)); return { id: r.id, found: m ? (m.sure ? "held" : "maybe") : "none", venue: m?.id ?? null }; });
   await db.run("UPDATE course_requests SET found = json_extract(j.value,'$.found'), venue_id = json_extract(j.value,'$.venue'), looked_at = ? FROM json_each(?) j WHERE course_requests.id = json_extract(j.value,'$.id')", [nowIso(), JSON.stringify(out)]);
   return rows.length;
@@ -59,8 +61,8 @@ export async function sortRequests(env: Env, db: SqlDb): Promise<number> {
   const rows = await db.all<{ id: string; requested_name: string; country_code: string | null }>("SELECT id, requested_name, country_code FROM course_requests WHERE found = 'maybe' AND decided_by IS NULL AND ai_at IS NULL ORDER BY demand_count DESC LIMIT 10");
   if (!rows.length) return 0;
   const hits = await db.all<Candidate & { row: number; country: string | null }>(
-    `SELECT j.key AS row, v.id, v.name, v.locality, v.country_code AS country FROM json_each(?) j CROSS JOIN venues v
-     WHERE v.status = 'published' AND (json_extract(j.value,'$[1]') IS NULL OR v.country_code = json_extract(j.value,'$[1]')) AND length(json_extract(j.value,'$[0]')) > 2 AND instr(v.normalised_name, json_extract(j.value,'$[0]')) > 0 LIMIT 3000`, [ask(rows)]);
+    `SELECT json_extract(j.value,'$[2]') AS row, v.id, v.name, v.locality, v.country_code AS country FROM json_each(?) j CROSS JOIN venues_fts f CROSS JOIN venues v ON v.rowid = f.rowid
+     WHERE f.normalised_name MATCH json_extract(j.value,'$[0]') AND v.status = 'published' AND (json_extract(j.value,'$[1]') IS NULL OR v.country_code = json_extract(j.value,'$[1]')) LIMIT 3000`, [ask(rows)]);
   const lists = rows.map((r, i) => hits.filter((h) => h.row === i).map((c) => ({ c, s: nameScore(r.requested_name, c.name) })).filter((x) => x.s >= 0.5).sort((a, b) => b.s - a.s).slice(0, 6).map((x) => x.c));
   const picks = new Map<number, string>();
   if (lists.some((l) => l.length)) {
@@ -86,7 +88,7 @@ export async function decideRequest(env: Env, by: string, id: string, venueId: s
 
 /** Takes every suggestion still open, in one go. */
 export async function acceptSuggestions(db: SqlDb, by: string) {
-  const { changes } = await db.run("UPDATE course_requests SET found = 'held', venue_id = ai_venue_id, decided_by = ?, decided_at = ? WHERE found = 'maybe' AND decided_by IS NULL AND ai_venue_id IN (SELECT id FROM venues WHERE status = 'published')", [by, nowIso()]);
+  const { changes } = await db.run("UPDATE course_requests SET found = 'held', venue_id = ai_venue_id, decided_by = ?, decided_at = ? WHERE found = 'maybe' AND decided_by IS NULL AND ai_venue_id IS NOT NULL AND EXISTS (SELECT 1 FROM venues v WHERE v.id = course_requests.ai_venue_id AND v.status = 'published')", [by, nowIso()]);
   await new AuditRepo(db).log(by, "request.suggestions_accepted", "course_request", "many", { accepted: changes });
   return { accepted: changes };
 }

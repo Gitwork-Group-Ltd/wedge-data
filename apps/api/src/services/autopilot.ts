@@ -12,7 +12,7 @@ import type { SqlDb } from "../lib/db.js";
 import { HttpError } from "../lib/errors.js";
 import { nowIso } from "../lib/ids.js";
 import { AuditRepo } from "../repo/audit.js";
-import { publishNextPart } from "./imports.js";
+import { PART_SIZE, publishNextPart } from "./imports.js";
 import { linkProvider } from "./link.js";
 import { publishProposal } from "./publish.js";
 import { acceptSuggestions } from "./requests.js";
@@ -20,8 +20,10 @@ import { acceptAdvice, passes, PUBLISHABLE, sortWaiting } from "./triage.js";
 
 const KEY = "autopilot";
 export const PILOT = "autopilot";
-/** New venues a day, so publishing stays inside the free plan's daily writes. */
-const DAILY = 3500;
+/** New venues a day. Each costs about 30 writes once it's matched and sorted, and the free plan allows 100,000 a day for everything. */
+export const venuesADay = (env: Env) => Math.max(0, Number(env.VENUES_A_DAY ?? 1800) || 0);
+/** It runs 96 times a day, and a part of a list holds up to 40. */
+const partsATurn = (env: Env) => Math.min(20, Math.max(1, Math.ceil(venuesADay(env) / (96 * PART_SIZE))));
 /** Decisions of the AI's it acts on in a day, so a bad day is small enough to undo. */
 const DECISIONS = 100;
 export interface Autopilot { on: boolean; by: string | null; at: string | null }
@@ -52,21 +54,24 @@ export async function autopilotTurn(env: Env, db: SqlDb): Promise<void> {
   await db.run("UPDATE venue_sorts SET accepted_by = ?, accepted_at = ? WHERE accepted_at IS NULL AND NOT (kind = 'course' AND part_of IS NOT NULL) AND kind IN ('course','range','indoor','mini_golf','shop_or_lessons','other')", [PILOT, nowIso()]);
   if (await db.first("SELECT 1 FROM course_requests WHERE found = 'maybe' AND decided_by IS NULL AND ai_venue_id IS NOT NULL LIMIT 1")) await acceptSuggestions(db, PILOT);
   await sortWaiting(env, db);
-  for (const { id } of await db.all<{ id: string }>(`SELECT p.id FROM proposals p JOIN review_sorts t ON t.proposal_id = p.id WHERE p.state = 'needs_review' AND t.pile = 'ready' AND ${PUBLISHABLE} ORDER BY p.created_at, p.id LIMIT 5`)) if (await publishIfSafe(env, db, id)) return;
+  for (const { id } of await db.all<{ id: string }>(`SELECT p.id FROM review_sorts t CROSS JOIN proposals p ON p.id = t.proposal_id WHERE p.state = 'needs_review' AND t.pile = 'ready' AND ${PUBLISHABLE} ORDER BY p.created_at, p.id LIMIT 5`)) if (await publishIfSafe(env, db, id)) return;
   if (await decideNext(db)) return;
   // A venue's id starts with when it was made, so today's can be counted without reading the rest.
   const midnight = Date.parse(nowIso().slice(0, 10)).toString(16).padStart(12, "0");
-  const today = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM venues WHERE id >= ?", [`${midnight.slice(0, 8)}-${midnight.slice(8)}`]);
-  if (today!.n >= DAILY) return;
-  const next = await db.first<{ id: string }>("SELECT b.id FROM import_batches b JOIN sources s ON s.id = b.source_id WHERE b.state IN ('needs_review','publishing') AND s.review_status = 'approved' AND s.can_store = 1 ORDER BY b.state = 'publishing' DESC, b.created_at, b.id LIMIT 1");
-  if (next) await publishNextPart(db, PILOT, next.id, (v) => linkProvider(env, v));
+  for (let n = 0; n < partsATurn(env); n++) {
+    const today = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM venues WHERE id >= ?", [`${midnight.slice(0, 8)}-${midnight.slice(8)}`]);
+    if (today!.n >= venuesADay(env)) return;
+    const next = await db.first<{ id: string }>("SELECT b.id FROM import_batches b JOIN sources s ON s.id = b.source_id WHERE b.state IN ('needs_review','publishing') AND s.review_status = 'approved' AND s.can_store = 1 ORDER BY b.state = 'publishing' DESC, b.created_at, b.id LIMIT 1");
+    if (!next) return;
+    await publishNextPart(db, PILOT, next.id, (v) => linkProvider(env, v));
+  }
 }
 
 /** Does what the AI decided about one change it was sure of. */
 async function decideNext(db: SqlDb): Promise<boolean> {
   const spent = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM audit_log WHERE actor = ? AND action = 'review.suggestion_accepted' AND at >= ?", [PILOT, nowIso().slice(0, 10)]);
   if (spent!.n >= DECISIONS) return false;
-  const next = await db.all<{ id: string; advised_at: string }>(`SELECT p.id, t.advised_at FROM proposals p JOIN review_sorts t ON t.proposal_id = p.id WHERE p.state = 'needs_review' AND t.pile = 'look'
+  const next = await db.all<{ id: string; advised_at: string }>(`SELECT p.id, t.advised_at FROM review_sorts t CROSS JOIN proposals p ON p.id = t.proposal_id WHERE p.state = 'needs_review' AND t.pile = 'look'
     AND json_extract(t.advice_json, '$.verdict') IN ('publish','reject') AND t.reasons_json NOT LIKE '%"kind":"identity"%' AND ${PUBLISHABLE} ORDER BY t.advised_at, p.id LIMIT 5`);
   for (const { id, advised_at } of next) {
     try { await acceptAdvice(db, PILOT, id, advised_at); return true; } catch (e) {

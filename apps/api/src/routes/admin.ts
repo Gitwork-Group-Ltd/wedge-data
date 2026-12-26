@@ -34,7 +34,8 @@ import { answer, ASKED, checkRequest } from "../services/signin.js";
 import { originOf } from "./signin.js";
 import { agentState, dataMap, integrationStatus } from "../services/layers.js";
 import { acceptKind, progress, setKind, sorted } from "../services/organise.js";
-import { autopilot, setAutopilot } from "../services/autopilot.js";
+import { autopilot, setAutopilot, venuesADay } from "../services/autopilot.js";
+import { tournaments, tournamentsAt } from "../services/tournaments.js";
 import { hidePhoto, picturesOf } from "../services/photos.js";
 import { richnessOf } from "../services/richness.js";
 import { ask } from "../services/ask.js";
@@ -401,7 +402,7 @@ admin.post("/ask", requireUser("viewer"), async (c) => {
 });
 
 /** The switch that lets the hub press its own safe buttons. */
-admin.get("/autopilot", requireUser("viewer"), async (c) => c.json(await autopilot(new D1Adapter(c.env.CORE_DB))));
+admin.get("/autopilot", requireUser("viewer"), async (c) => c.json({ ...(await autopilot(new D1Adapter(c.env.CORE_DB))), a_day: venuesADay(c.env) }));
 admin.post("/autopilot", requireUser("admin"), async (c) => c.json(await setAutopilot(new D1Adapter(c.env.CORE_DB), actorId(c.var.actor), bool01(await jsonBody(c), "on") === 1)));
 admin.post("/photos/:id/hide", requireUser("reviewer"), async (c) => { await hidePhoto(new D1Adapter(c.env.CORE_DB), actorId(c.var.actor), c.req.param("id")); return c.json({ ok: true }); });
 
@@ -534,6 +535,8 @@ admin.get("/equipment", requireUser("viewer"), async (c) => {
   return c.json({ ...held, equipment: withNamed(held.equipment, named, q) });
 });
 
+admin.get("/tournaments", requireUser("viewer"), async (c) => c.json(await tournaments(new D1Adapter(c.env.CORE_DB), {})));
+
 // ---------------------------------------------------------------- the guide
 admin.get("/guide", requireUser("viewer"), (c) => c.json({ edition: EDITION, note: GUIDE_NOTE, entries: GUIDE }));
 
@@ -563,10 +566,12 @@ admin.get("/:root{courses|venues|equipment}/:id", requireUser("viewer"), async (
   const [licensed, osm] = rootType === "venue" ? await Promise.all([licensedVenue(c.env, id), osmVenue(c.env, id)]) : [null, []];
   const kept = !head && rootType === "equipment" ? await keptBack(db, rootType, id) : null;
   if (!head && history.length === 0 && !licensed && !kept) throw notFound();
+  const where = rootType === "venue" ? (await db.first<{ name: string | null; latitude: number | null; longitude: number | null }>("SELECT name, latitude, longitude FROM venues WHERE id = ? AND status = 'published'", [id])) ?? (licensed ? { name: licensed.club.name, latitude: licensed.club.latitude, longitude: licensed.club.longitude } : { name: null, latitude: null, longitude: null }) : null;
   const more = rootType === "venue" ? {
     courses: await db.all(`SELECT c.id, c.name, c.holes_count, c.par_total, (SELECT p.version FROM published_heads h JOIN publications p ON p.id = h.publication_id WHERE h.root_type = 'course' AND h.root_id = c.id) AS version FROM courses c WHERE c.venue_id = ? ORDER BY c.normalised_name`, [id]),
     ids: await db.all("SELECT system, value, method FROM external_ids WHERE entity_type = 'venue' AND entity_id = ? AND status = 'linked' ORDER BY system", [id]),
     licensed, osm, richness: (await richnessOf(c.env, [id])).get(id), pictures: await picturesOf(db, id),
+    tournaments: await tournamentsAt(db, { id, ...where! }),
   } : {};
   return c.json({ ...more, kept, current: head, history, audit: await new AuditRepo(db).list({ entityType: rootType, entityId: id, limit: 50 }) });
 });
@@ -621,6 +626,11 @@ admin.post("/signin", requireUser("viewer"), async (c) => {
 
 admin.get("/venues/:id/conditions", requireUser("viewer"), async (c) => c.json(await conditionsAt(c.env, new D1Adapter(c.env.CORE_DB), c.req.param("id"), "")));
 
+admin.get("/platforms", requireUser("viewer"), async (c) => {
+  const db = new D1Adapter(c.env.CORE_DB);
+  const [keys, hooks] = await Promise.all([new TokensRepo(db).platforms(), db.all<{ style: string; on: number; failing: number; last_at: string | null }>("SELECT style, SUM(enabled) AS \"on\", SUM(enabled = 1 AND last_ok = 0) AS failing, MAX(CASE WHEN last_ok = 1 THEN last_at END) AS last_at FROM hooks GROUP BY style")]);
+  return c.json({ keys, hooks });
+});
 admin.get("/tokens", requireUser("admin"), async (c) => c.json({ tokens: await new TokensRepo(new D1Adapter(c.env.CORE_DB)).list() }));
 
 admin.post("/tokens", requireUser("admin"), async (c) => {
@@ -632,8 +642,10 @@ admin.post("/tokens", requireUser("admin"), async (c) => {
   const notes = scope === "read_api" && b.notes === true;
   const shelf = scope === "intake" ? str(b, "shelf", { max: 31 }) : null;
   if (shelf && !/^[a-z][a-z0-9_-]{1,30}$/.test(shelf)) throw badRequest("invalid_field", "shelf must be a short name in lower case, such as foundry");
-  const { id, token } = await new TokensRepo(db).create(str(b, "name", { required: true, max: 100 })!, scope as TokenScope, by, isoDate(b, "expires_at", false), null, { notes, shelf });
-  await new AuditRepo(db).log(by, "token.created", "token", id, { scope, ...(notes ? { notes } : {}), ...(shelf ? { shelf } : {}) });
+  const platform = str(b, "platform", { max: 31 }) ?? null;
+  if (platform && !/^[a-z][a-z-]{1,30}$/.test(platform)) throw badRequest("invalid_field", "platform must be a short name in lower case, such as foundry");
+  const { id, token } = await new TokensRepo(db).create(str(b, "name", { required: true, max: 100 })!, scope as TokenScope, by, isoDate(b, "expires_at", false), null, { notes, shelf, platform });
+  await new AuditRepo(db).log(by, "token.created", "token", id, { scope, ...(notes ? { notes } : {}), ...(shelf ? { shelf } : {}), ...(platform ? { platform } : {}) });
   return c.json({ id, token, note: "Shown once. Store it in a secret manager." }, 201);
 });
 

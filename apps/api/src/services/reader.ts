@@ -7,7 +7,7 @@ import { findTables, readDetails, readPage, usefulLinks } from "../../../../agen
 import type { Env } from "../env.js";
 import type { SqlDb } from "../lib/db.js";
 import { HttpError } from "../lib/errors.js";
-import { followLink, nextItem, skipItem, submitFindings } from "./agent.js";
+import { BOOKING_LINE, followLink, nextItem, skipItem, submitFindings } from "./agent.js";
 import { autopilot, publishIfSafe } from "./autopilot.js";
 import { adviseNext } from "./triage.js";
 import { aiReady, askAi } from "./ai.js";
@@ -16,7 +16,7 @@ import { organise } from "./organise.js";
 import { queueClubSites } from "./sites.js";
 
 const ME = "hub-reader";
-const GAPS = ["opening_hours", "phone", "designer", "opened_year", "holes_total"];
+const GAPS = ["opening_hours", "phone", "designer", "opened_year", "holes_total", "booking_url"];
 
 /** The facts a website could add to this item's venue: ones it doesn't have, and that aren't already waiting in Review. */
 async function missing(db: SqlDb, item: string): Promise<string[]> {
@@ -36,7 +36,11 @@ export async function readOne(env: Env, db: SqlDb): Promise<boolean> {
   }
   const ask = (prompt: string, schema: unknown) => askAi(env, db, prompt, schema as Record<string, unknown>);
   // We already know where a listed club is. What's worth the model's time is a scorecard, and whatever we're still missing.
-  const useful = known ? await readDetails(item, ask, await missing(db, item.id)) : [];
+  const want = known ? await missing(db, item.id) : [];
+  const useful = known ? await readDetails(item, ask, want.filter((f) => f !== "booking_url")) : [];
+  // The hub found this one itself, so there's nothing to ask the model. It's always the last line.
+  const last = item.text.slice(item.text.lastIndexOf("\n") + 1);
+  if (want.includes("booking_url") && last.startsWith(BOOKING_LINE)) useful.push({ type: "venue", field: "booking_url", value: last.slice(BOOKING_LINE.length), quote: last });
   if (!known || findTables(item.text).length) useful.push(...(await readPage(item, ask)).filter((v) => !known || v.type !== "venue"));
   // A course name alone isn't worth anyone's time to review.
   if (useful.some((v) => v.type !== "course" || v.field !== "name")) {
@@ -46,14 +50,20 @@ export async function readOne(env: Env, db: SqlDb): Promise<boolean> {
   return true;
 }
 
-/** Called by its own timer. One page or one round of sorting a run, to stay inside the free plan's limits. */
-export async function readerTurn(env: Env, db: SqlDb): Promise<void> {
+/**
+ * Called by its own timer. One page or one round of sorting a run, to stay inside the free plan's limits.
+ * There are thousands of pages to read, so every third run sorts first or the sorting would never get a turn.
+ */
+export async function readerTurn(env: Env, db: SqlDb, sortFirst = false): Promise<void> {
   if (!(await aiReady(env, db))) return void (await matchRequests(env, db));
   if (await adviseNext(env, db)) return;
-  if (await readOne(env, db)) return;
-  if (await queueClubSites(db)) return;
-  if (await matchRequests(env, db)) return;
-  // Side by side, so a long list of requests doesn't hold up the sorting, or the other way round.
-  try { await sortRequests(env, db); } catch (e) { console.error("requests not sorted", e instanceof Error ? e.message : "unknown"); }
-  await organise(env, db);
+  const read = async () => (await readOne(env, db)) || (await queueClubSites(db)) > 0;
+  const sort = async () => {
+    if (await matchRequests(env, db)) return true;
+    // Side by side, so a long list of requests doesn't hold up the sorting, or the other way round.
+    let did = 0;
+    try { did = await sortRequests(env, db); } catch (e) { console.error("requests not sorted", e instanceof Error ? e.message : "unknown"); }
+    return (await organise(env, db)) || did > 0;
+  };
+  for (const job of sortFirst ? [sort, read] : [read, sort]) if (await job()) return;
 }

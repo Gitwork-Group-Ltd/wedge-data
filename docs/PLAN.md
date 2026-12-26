@@ -81,6 +81,8 @@ Platform facts I checked on 23 December are in v1 and still hold. The ones that 
 - Access is free up to 50 users.
 - Workers AI isn't needed.
 
+**Changed on 24 December 2026: the platform stays on free plans.** The AI runs on Cloudflare's free daily allowance instead of a container, and data loads are spread over days. What follows is the original plan.
+
 **Cost route.** Phases 1 and 2 run on free tiers. From Phase 3, **Workers Paid at $5 a month**. It is needed for Containers, and it also removes the 10 ms CPU limit and the D1 daily caps. Model spend is separate and capped. Section 11 has the details.
 
 ---

@@ -260,7 +260,7 @@ describe("connections", () => {
       await publish((await run(c.id)).body.import_id);
       const list = async (token: string) => (await h.json("/mcp", { ...post({ jsonrpc: "2.0", id: 1, method: "tools/list" }), token })).body.result.tools as { name: string; annotations?: object }[];
       const tools = await list(h.tokens.read_api);
-      expect(tools.map((t) => t.name)).toEqual(["search_venues", "venues_near", "get_venue", "conditions_at_venue", "search_courses", "get_course", "get_scorecard", "search_equipment", "get_equipment", "golf_guide", "most_requested_courses", "recent_changes"]);
+      expect(tools.map((t) => t.name)).toEqual(["search_venues", "venues_near", "get_venue", "conditions_at_venue", "search_courses", "get_course", "get_scorecard", "search_equipment", "get_equipment", "golf_guide", "tournaments", "most_requested_courses", "recent_changes"]);
       expect(tools.every((t) => (t.annotations as { readOnlyHint: boolean }).readOnlyHint)).toBe(true);
       expect((await list(h.tokens.agent)).map((t) => t.name)).toContain("submit_values");
       const { data } = await call(h.tokens.read_api, "search_venues", { query: "fictional" });
@@ -285,6 +285,22 @@ describe("connections", () => {
       expect(rows).toHaveLength(1);
       expect(rows[0]).toMatchObject({ demand_count: 5, country_code: "GB" });
       expect(JSON.stringify(rows)).not.toContain("@");
+    });
+
+    it("knows which platforms are connected without naming a key, and slows a key that won't stop", async () => {
+      const made = await h.json("/admin/api/tokens", { ...post({ name: "Fictional app", scope: "read_api", platform: "app" }), as: ADMIN });
+      const app = async () => (await h.json("/admin/api/platforms", { as: VIEWER })).body.keys.find((k: { platform: string }) => k.platform === "app");
+      expect(await app()).toEqual({ platform: "app", keys: 1, last_used_at: null });
+      expect((await h.json("/v1/venues", { token: made.body.token })).status).toBe(200);
+      expect((await app()).last_used_at).toMatch(/^20/);
+      expect(JSON.stringify((await h.json("/admin/api/platforms", { as: VIEWER })).body)).not.toMatch(/Fictional|ghub_/);
+      expect((await h.json("/admin/api/tokens", { ...post({ name: "x", scope: "read_api", platform: "Not a name" }), as: ADMIN })).status).toBe(400);
+      h.env.KEY_LIMIT = { limit: async ({ key }) => ({ success: key !== made.body.id }) };
+      const slowed = await h.fetch("/v1/venues", { token: made.body.token });
+      expect(slowed.status).toBe(429); expect(slowed.headers.get("retry-after")).toBe("60");
+      expect((await h.json("/v1/venues", { token: h.tokens.read_api })).status).toBe(200);
+      delete h.env.KEY_LIMIT;
+      await h.json(`/admin/api/tokens/${made.body.id}`, { method: "DELETE", as: ADMIN }); expect(await app()).toBeUndefined();
     });
 
     it("answers Foundry's golf console on the routes it already uses", async () => {

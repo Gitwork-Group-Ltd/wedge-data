@@ -94,8 +94,7 @@ export async function publishProposal(
     // Earlier approved claims for the same fields are now superseded.
     {
       sql: `UPDATE claims SET status = 'superseded' WHERE status = 'approved' AND proposal_id <> ?
-            AND EXISTS (SELECT 1 FROM claims n WHERE n.id IN (SELECT value FROM json_each(?))
-              AND n.entity_type = claims.entity_type AND n.entity_id = claims.entity_id AND n.field = claims.field)`,
+            AND id IN (SELECT o.id FROM json_each(?) j CROSS JOIN claims n ON n.id = j.value CROSS JOIN claims o ON o.entity_type = n.entity_type AND o.entity_id = n.entity_id AND o.field = n.field)`,
       params: [p.id, selectedIds],
     },
     {

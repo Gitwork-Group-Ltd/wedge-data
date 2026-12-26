@@ -10,6 +10,7 @@ export function Outputs({ me }: { me: Me }) {
   const [spec, setSpec] = useState<Spec | "error" | null>(null);
   useEffect(() => { fetch("/v1/openapi.json").then((r) => (r.ok ? r.json() : Promise.reject())).then(setSpec, () => setSpec("error")); }, []);
   const base = `${location.origin}/v1`;
+  const admin = roleAtLeast(me.role, "admin");
   return (
     <>
       <Title sub="Approved data only. Every value can be traced to its source, licence and dates.">Data API</Title>
@@ -25,10 +26,12 @@ export function Outputs({ me }: { me: Me }) {
         )}
         <h3>Example</h3>
         <pre tabIndex={0} aria-label="Example request"><code>{`curl -H "Authorization: Bearer YOUR_KEY" \\\n  "${base}/courses?country=GB"`}</code></pre>
+        <p className="muted">Setting up a platform? <a href="#/integrations">Integrations</a> has a page for each, with the steps written out.</p>
         <p className="muted">To load everything into another system, page through <code>/export/courses</code> and <code>/export/venues</code> once, then poll <code>/changes</code>. For a spreadsheet, add <code>format=csv</code> to the venues one.</p>
         <p className="muted">Already have a list of clubs? Send names and locations to <code>/match</code>, up to 50 at a time, and get our IDs back.</p>
       </section>
-      {roleAtLeast(me.role, "admin") ? <Keys scope="read_api" title="API keys" sub="These can read approved data and nothing else." limits="It can read approved data and nothing else." /> : <p className="notice">Admins create and revoke API keys.</p>}
+      {admin ? <Keys scope="read_api" title="API keys" sub="These can read approved data and nothing else." limits="It can read approved data and nothing else." /> : <p className="notice">Admins create and revoke API keys.</p>}
+      {admin && <Keys scope="agent" title="Agent keys" sub="For Hermes, or the Ollama reader in the agent folder. A key can read what's on the list and propose values. It can't approve, publish or delete." limits="It can read what's on the list and propose values. It can't approve, publish or delete." />}
     </>
   );
 }
@@ -41,8 +44,8 @@ export function Keys({ scope, title, sub, limits }: { scope: "read_api" | "agent
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   return (
-    <section className="panel" aria-labelledby="keys">
-      <div className="section-head"><div><h2 id="keys">{title}</h2><p className="muted">{sub}</p></div><div className="head-actions"><button className={scope === "read_api" ? "primary" : undefined} onClick={() => { setError(""); setAdding(true); }}>Create key</button></div></div>
+    <section className="panel" aria-labelledby={`keys-${scope}`}>
+      <div className="section-head"><div><h2 id={`keys-${scope}`}>{title}</h2><p className="muted">{sub}</p></div><div className="head-actions"><button className={scope === "read_api" ? "primary" : undefined} onClick={() => { setError(""); setAdding(true); }}>Create key</button></div></div>
       <div aria-live="polite">{message && <p className="notice notice-good">{message}</p>}</div>
       <Loaded load={load}>
         {({ tokens }) => {

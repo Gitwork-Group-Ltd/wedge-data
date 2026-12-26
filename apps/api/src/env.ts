@@ -12,6 +12,8 @@ export interface Env {
   AI?: Ai;
   /** Most neurons to use a day. Default 9000, under the free 10,000. */
   AI_DAILY_NEURONS?: string;
+  /** Most new venues Autopilot publishes a day. Default 1800, which suits the free plan. */
+  VENUES_A_DAY?: string;
   ENVIRONMENT: string;
   ACCESS_TEAM_DOMAIN: string;
   ACCESS_AUD: string;
@@ -25,6 +27,8 @@ export interface Env {
   /** This hub's own address, for links in messages sent by the timer. */
   PUBLIC_ORIGIN?: string;
   HOOK_GRACE_MS?: string;
+  /** Stops one key using up the day's free reads for everyone. */
+  KEY_LIMIT?: { limit(o: { key: string }): Promise<{ success: boolean }> };
   /** Slows down anyone registering assistants over and over. */
   REGISTER_LIMIT?: { limit(o: { key: string }): Promise<{ success: boolean }> };
 }

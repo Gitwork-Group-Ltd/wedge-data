@@ -91,7 +91,7 @@ export interface ReviewData {
   done: { id: string; title: string; state: "approved" | "rejected"; decided_at: string; note: string | null }[];
   look: Waiting[]; ready: Waiting[]; left: number;
   kept: { source: string; root_type: string; n: number; approved: number }[];
-  also: { lists: number; list_venues: number; sources: number; requests: number; kinds: number };
+  also: { lists: number; list_venues: number; a_day: number; sources: number; requests: number; kinds: number };
 }
 export interface ProposalSummary { id: string; root_type: string; title: string; created_via: string; created_at: string; claim_count: number; source_count: number; decided_by: string | null; decided_at: string | null; is_fixture: number }
 export interface Source {
@@ -152,7 +152,9 @@ export interface Integration {
   every_hours: number; mapping_json: string | null; roster: 0 | 1; course_id: string | null; course_name: string | null; waiting: number; last_run_at: string | null; last_run_ok: 0 | 1 | null; last_run_detail: string | null;
   enabled: 0 | 1; tone: MapTone; status: string; last_check_at: string | null; last_check_ok: 0 | 1 | null; last_check_detail: string | null; records: number; last_record_at: string | null;
 }
-export interface ApiKey { id: string; name: string; scope: string; expires_at: string | null; revoked_at: string | null; last_used_at: string | null; created_at: string; signed_in: 0 | 1 }
+export interface ApiKey { id: string; name: string; scope: string; expires_at: string | null; revoked_at: string | null; last_used_at: string | null; created_at: string; signed_in: 0 | 1; platform: string | null }
+/** Who has a key and who is told about changes, without naming keys or addresses. */
+export interface Platforms { keys: { platform: string; keys: number; last_used_at: string | null }[]; hooks: { style: "events" | "slack"; on: number; failing: number; last_at: string | null }[] }
 export interface WorkItem { id: string; url: string; title: string | null; state: "queued" | "reading" | "done" | "nothing" | "failed"; detail: string | null; updated_at: string; integration: string }
 
 export interface Hook { id: string; name: string; site: string; style: "events" | "slack"; roots: string[]; enabled: 0 | 1; sent: number; last_at: string | null; last_ok: 0 | 1 | null; last_detail: string | null }
@@ -161,3 +163,5 @@ export interface NoteHit { id: string; shelf: string; shelf_name: string; kind: 
 export interface Tally { same: number; of: number }
 /** One of our scorecards held against the provider's card for the same club. */
 export interface SecondOpinion { verdict: "agrees" | "differs" | "none"; course: string | null; pars: Tally; stroke_indexes: Tally; lengths: Tally; differences: string[]; ready: boolean; golfers: number }
+
+export interface Tournament { id: string; name: string; series: string | null; year: number; starts_on: string | null; ends_on: string | null; winners: string | null; place: string; country_code: string | null }

@@ -56,5 +56,9 @@ describe("asking the hub", () => {
   it("spots a figure that was never looked up", () => {
     expect(unsupported("Par 71, 6,412 yards, opened 1911, with 3 loops.", '{"par":71,"yards":6412.4}')).toEqual(["1911"]);
     expect(unsupported("Wind of 12.3 m/s", "12.34")).toEqual([]);
+    // Ids and seconds are digits, not facts. Dates and hours still count.
+    const found = '{"id":"01a2a76b-49a8-72d0-95e0-c007a733dc43","at":"2026-12-24T14:30:55.123Z"}';
+    expect(unsupported("It has 72 holes and 55 bunkers.", found)).toEqual(["72", "55"]);
+    expect(unsupported("Rain at 14:30 on 24 December 2026.", found)).toEqual([]);
   });
 });

@@ -141,16 +141,29 @@ export function KeyReveal({ name, token, onClose, children }: { name: string; to
   );
 }
 
-/** Text to copy into another platform, with the button beside it. */
-export function Snippet({ label, children }: { label: string; children: string }) {
+let lastSaid = "";
+/** Copies text and says so for a moment. A repeated message gets a space on the end, or VoiceOver stays silent. */
+export function useCopy(): [string, (text: string, done?: string) => Promise<void>] {
   const [said, setSaid] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
-  const say = (text: string) => { clearTimeout(timer.current); setSaid(text); timer.current = setTimeout(() => setSaid(""), 2500); };
+  const copy = async (text: string, done = "Copied") => {
+    let message = done;
+    try { await navigator.clipboard.writeText(text); } catch { message = "Couldn't copy. Select the text instead."; }
+    if (message === lastSaid) message += "\u00A0";
+    lastSaid = message;
+    clearTimeout(timer.current); setSaid(message); timer.current = setTimeout(() => setSaid(""), 3000);
+  };
+  return [said, copy];
+}
+
+/** Text to copy into another platform, with the button beside it. */
+export function Snippet({ label, children }: { label: string; children: string }) {
+  const [said, copy] = useCopy();
   return (
     <div className="snippet">
       <pre tabIndex={0} role="region" aria-label={label}><code>{children}</code></pre>
-      <div><button type="button" onClick={async () => { try { await navigator.clipboard.writeText(children); say("Copied"); } catch { say("Couldn't copy. Select the text instead."); } }}>Copy<span className="visually-hidden"> {label}</span></button><span role="status">{said}</span></div>
+      <div><button type="button" onClick={() => copy(children)}>Copy<span className="visually-hidden"> {label}</span></button><span role="status">{said}</span></div>
     </div>
   );
 }

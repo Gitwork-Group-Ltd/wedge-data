@@ -104,7 +104,7 @@ export async function exchange(db: SqlDb, f: Record<string, string>) {
     const [key, refresh, id, now] = [newToken(), newToken(), uuidv7(), nowIso()];
     const { name } = (await db.first<{ name: string }>("SELECT name FROM signin_apps WHERE id = ?", [app]))!;
     await db.batch([
-      { sql: "INSERT INTO api_tokens (id, name, token_hash, scope, created_by, created_at, expires_at, notes) VALUES (?, ?, ?, 'read_api', ?, ?, ?, ?)", params: [id, `${name}, for ${c.email.split("@")[0]}`, await sha256Hex(key), c.email, now, later(KEY_HOURS * 3_600_000), c.notes] },
+      { sql: "INSERT INTO api_tokens (id, name, token_hash, scope, created_by, created_at, expires_at, notes, platform) VALUES (?, ?, ?, 'read_api', ?, ?, ?, ?, 'assistants')", params: [id, `${name}, for ${c.email.split("@")[0]}`, await sha256Hex(key), c.email, now, later(KEY_HOURS * 3_600_000), c.notes] },
       { sql: "INSERT INTO signin_grants (token_id, app_id, email, refresh_hash, renewed_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)", params: [id, app, c.email, await sha256Hex(refresh), now, later(GRANT_DAYS * day)] },
     ]);
     return given(key, refresh);

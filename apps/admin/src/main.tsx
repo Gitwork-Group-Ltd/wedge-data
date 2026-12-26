@@ -14,7 +14,7 @@ import { Sources } from "./pages/Sources.js";
 import { Integrations } from "./pages/Integrations.js";
 import { Requests } from "./pages/Requests.js";
 import { Allow } from "./pages/Allow.js";
-import { Connect } from "./pages/Connect.js";
+import { PlatformPage, PLATFORMS } from "./pages/Platforms.js";
 import { ConnectNew } from "./pages/ConnectNew.js";
 import { Ask } from "./pages/Ask.js";
 import { Organised } from "./pages/Organised.js";
@@ -23,14 +23,15 @@ import { Outputs } from "./pages/Outputs.js";
 import { Coverage } from "./pages/Coverage.js";
 import { Business } from "./pages/Business.js";
 import { Guide } from "./pages/Guide.js";
+import { Tournaments } from "./pages/Tournaments.js";
 import { Audit } from "./pages/Audit.js";
 import "./styles.css";
 
 const NAV: [string, [path: string, label: string, icon: IconName][]][] = [
   ["Overview", [["", "Dashboard", "dashboard"], ["review", "Review", "check"], ["coverage", "Coverage", "globe"]]],
-  ["Golf", [["courses", "Courses", "map"], ["equipment", "Equipment", "bag"], ["requests", "Requests", "golf-hole"], ["guide", "Guide", "notes"]]],
+  ["Golf", [["courses", "Courses", "map"], ["equipment", "Equipment", "bag"], ["requests", "Requests", "golf-hole"], ["tournaments", "Tournaments", "groups"], ["guide", "Guide", "notes"]]],
   ["Brain", [["ask", "Ask", "search"], ["organised", "AI layer", "check"], ["knowledge", "Knowledge", "notes"]]],
-  ["Data", [["sources", "Sources", "document"], ["connect", "Connect", "groups"], ["integrations", "Integrations", "subscribe"], ["api", "Data API", "globe"]]],
+  ["Data", [["sources", "Sources", "document"], ["integrations", "Integrations", "subscribe"], ["api", "Data API", "globe"]]],
   ["Records", [["business", "Business", "dashboard"], ["audit", "Audit", "notes"]]],
 ];
 const ROLE = { viewer: "Viewer", reviewer: "Reviewer", admin: "Admin" } as const;
@@ -42,7 +43,7 @@ function useWide() {
 }
 
 /** Pages without their own menu entry light up the one they belong to. */
-const PARENT: Record<string, string> = { venues: "courses", imports: "sources", allow: "connect" };
+const PARENT: Record<string, string> = { venues: "courses", imports: "sources", allow: "integrations", connect: "integrations" };
 
 function Side({ section, me, waiting }: { section: string; me: Me | null; waiting: number }) {
   const wide = useWide();
@@ -95,6 +96,7 @@ function App() {
   const me = useLoad<Me>("/me");
   const counts = useLoad<{ waiting: number }>("/overview");
   const waiting = counts.data?.waiting ?? 0;
+  const platform = PLATFORMS.find((p) => p.id === id);
   // Moving between pages is when the number is likely to have changed.
   useEffect(() => { void counts.reload(); }, [section, id]);
   return (
@@ -117,8 +119,7 @@ function App() {
           : section === "imports" && id ? <ImportPage key={id} id={id} me={me.data} />
           : section === "equipment" ? (id ? <Equipment key={id} id={id} me={me.data} /> : <EquipmentList />)
           : section === "sources" ? <Sources me={me.data} />
-          : section === "integrations" ? <Integrations me={me.data} />
-          : section === "connect" ? (id === "new" ? <ConnectNew me={me.data} /> : <Connect me={me.data} />)
+          : section === "integrations" || section === "connect" ? (id === "new" ? <ConnectNew me={me.data} /> : platform ? <PlatformPage key={id} platform={platform} me={me.data} /> : <Integrations me={me.data} />)
           : section === "allow" && id ? <Allow key={id} query={decodeURIComponent(id)} me={me.data} />
           : section === "coverage" ? <Coverage />
           : section === "requests" ? <Requests me={me.data} />
@@ -126,6 +127,7 @@ function App() {
           : section === "ask" ? <Ask />
           : section === "knowledge" ? (id?.startsWith("topic:") ? <Topic key={id} topic={decodeURIComponent(id.slice(6))} /> : id ? <Note key={id} me={me.data} id={decodeURIComponent(id)} /> : <Knowledge />)
           : section === "api" ? <Outputs me={me.data} />
+          : section === "tournaments" ? <Tournaments />
           : section === "guide" ? <Guide />
           : section === "business" && me.data.role === "admin" ? <Business />
           : section === "audit" ? <Audit />

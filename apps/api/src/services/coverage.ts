@@ -18,7 +18,8 @@ export interface Against {
 export interface CountryCoverage extends Against { code: string; venues: number; holes: number; websites: number; history: number }
 export interface Coverage { at: string; countries: CountryCoverage[]; maps: number; days: (Against & { day: string })[]; standing: Standing; parts: typeof PARTS; progress: { day: string; ours: number; paid: number | null; own: number; average: number }[] }
 
-const FRESH_MS = 3_600_000;
+/** Working it out reads every venue on both sides, so it's kept for six hours. */
+const FRESH_MS = 6 * 3_600_000;
 const NONE: Against = { clubs: 0, matched: 0, cards: 0, own_cards: 0, green_clubs: 0, mapped: 0 };
 const DAY = "coverage-day:";
 const RICH = "standing-day:";
