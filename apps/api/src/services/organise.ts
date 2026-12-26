@@ -183,12 +183,12 @@ const FAMILY = { type: "object", required: ["models"], properties: { models: { t
 
 /** Puts each new club model with the others in its range, from the names alone. Words that aren't in the name are dropped. */
 export async function sortModels(env: Env, db: SqlDb): Promise<number> {
+  const told = (field: string) => `(SELECT c.value_json FROM proposals q CROSS JOIN claims c ON c.proposal_id = q.id WHERE q.root_type = 'equipment' AND q.root_id = m.id AND c.entity_id = m.id AND c.field = '${field}' AND c.status <> 'rejected' LIMIT 1)`;
   const next = await db.all<{ id: string; brand: string; name: string }>(
-    `SELECT m.id, COALESCE(m.brand, json_extract(b.value_json, '$')) AS brand, COALESCE(m.name, json_extract(n.value_json, '$')) AS name FROM equipment_models m
-       LEFT JOIN claims b ON b.entity_id = m.id AND b.field = 'brand' AND (b.proposal_id, b.id) = (SELECT c.proposal_id, c.id FROM claims c WHERE c.entity_id = m.id AND c.field = 'brand' AND c.status <> 'rejected' LIMIT 1)
-       LEFT JOIN claims n ON n.entity_id = m.id AND n.field = 'name' AND (n.proposal_id, n.id) = (SELECT c.proposal_id, c.id FROM claims c WHERE c.entity_id = m.id AND c.field = 'name' AND c.status <> 'rejected' LIMIT 1)
-     WHERE NOT EXISTS (SELECT 1 FROM model_sorts s WHERE s.model_id = m.id) AND COALESCE(m.name, json_extract(n.value_json, '$')) IS NOT NULL
-       AND NOT EXISTS (SELECT 1 FROM claims c JOIN source_records r ON r.id = c.source_record_id JOIN sources s ON s.id = r.source_id WHERE c.entity_id = m.id AND (s.can_use_with_ai = 0 OR s.review_status <> 'approved'))
+    `SELECT id, COALESCE(brand, json_extract(b, '$')) AS brand, COALESCE(name, json_extract(n, '$')) AS name
+     FROM (SELECT m.id, m.brand, m.name, ${told("brand")} AS b, ${told("name")} AS n FROM equipment_models m WHERE NOT EXISTS (SELECT 1 FROM model_sorts s WHERE s.model_id = m.id)
+       AND NOT EXISTS (SELECT 1 FROM proposals q CROSS JOIN claims c ON c.proposal_id = q.id JOIN source_records r ON r.id = c.source_record_id JOIN sources s ON s.id = r.source_id WHERE q.root_type = 'equipment' AND q.root_id = m.id AND c.entity_id = m.id AND (s.can_use_with_ai = 0 OR s.review_status <> 'approved')))
+     WHERE COALESCE(name, json_extract(n, '$')) IS NOT NULL
      ORDER BY 2, 3 LIMIT 60`);
   if (!next.length) return 0;
   const kept = new Map<string, string>();

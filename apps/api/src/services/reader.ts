@@ -25,7 +25,7 @@ const GAPS = ["opening_hours", "phone", "designer", "opened_year", "holes_total"
 
 /** The facts a website could add to this item's venue: ones it doesn't have, and that aren't already waiting in Review. */
 async function missing(db: SqlDb, item: string): Promise<string[]> {
-  const v = await db.first<Record<string, unknown>>(`SELECT name, ${GAPS.join(", ")}, (SELECT json_group_array(c.field) FROM claims c WHERE c.entity_type = 'venue' AND c.entity_id = v.id AND c.status = 'pending') AS waiting FROM venues v WHERE id = (SELECT venue_id FROM work_items WHERE id = ?)`, [item]);
+  const v = await db.first<Record<string, unknown>>(`SELECT name, ${GAPS.join(", ")}, (SELECT json_group_array(c.field) FROM proposals q CROSS JOIN claims c ON c.proposal_id = q.id WHERE q.root_type = 'venue' AND q.root_id = v.id AND c.status = 'pending') AS waiting FROM venues v WHERE id = (SELECT venue_id FROM work_items WHERE id = ?)`, [item]);
   const waiting = v ? (JSON.parse(v.waiting as string) as string[]) : [];
   return v ? GAPS.filter((f) => v[f] === null && !waiting.includes(f) && (f !== "english_name" || !/[A-Za-z]{3}/.test(String(v.name)))) : [];
 }

@@ -58,8 +58,16 @@ export function hiddenCourse(r) {
   return CLUB_NAME.test(r.name) || (/country club/i.test(r.name) && ["US", "CA"].includes(r.country) && COUNTRY_CLUB_KIND.test(r.kind ?? ""));
 }
 
-/** A company register gives an office, not always the course. It's believed when the list is nearly certain and the club has a website. */
-const surelyAClub = (r) => r.kind === undefined && r.confidence >= 0.95 && !!website(r.website) && CLUB_NAME.test(r.name ?? "") && !NOT_THE_COURSE.test(r.name);
+const PLAIN_WORDS = new Set("golf club course country the and links resort llc inc ltd gmbh".split(" "));
+/** Whether the address on the web is the club's own: it says golf, or a word from the club's name. */
+function ownSite(r) {
+  const w = website(r.website), host = w && new URL(w).hostname.toLowerCase();
+  return !!host && (/golf|links/.test(host) || normaliseName(r.name ?? "").split(" ").some((t) => t.length > 3 && !PLAIN_WORDS.has(t) && host.includes(t)));
+}
+/** A company register gives an office, not always the course. It's believed when the list is nearly certain, or fairly sure and the club has a website of its own. */
+const PAPERWORK = /\b(retirement|401\s?k|plan|trust|fund|holdings?|propert(y|ies)|advisors?|specialists?|solutions|sales|hire|magazines?|asociaci[oó]n|federaci[oó]n|foundation|employees?|management|hospital|kitchen|maintenance)\b/i;
+const onRegister = (r) => r.from.includes("BrightQuery") && !r.from.some((d) => ["meta", "Foursquare", "Microsoft"].includes(d));
+const surelyAClub = (r) => !PAPERWORK.test(r.name ?? "") && ((r.kind === undefined && r.confidence >= 0.95 && !!website(r.website) && CLUB_NAME.test(r.name ?? "") && !NOT_THE_COURSE.test(r.name)) || (r.confidence >= 0.9 && !!r.name && ownSite(r) && hiddenCourse(r)));
 
 const NAMED_LIKE_A_CLUB = /\b(club|course|greens|fairways|dunes|national|municipal|oaks|creek|hills?|ridge|valley|lakes?|pines|woods|springs?|ranch|landing|preserve|reserve|crossings?|plantation|resort|point|cape|islands?|trails?|run|bay|highlands?|heights|forest|river|glen|grove|meadows?|canyon|mountain|bluffs?|trace|hollow|shores?|harbou?r|falls|bend|crest|rock|eagle|fox|deer|bear|hawk|wolf|heron)\b/i;
 const ANOTHER_SPORT = /tennis|curling|beer|camper|rv park|\brange\b|villages|garden|\ba ?a\b|parfit|racquet|pickleball|padel|surf|sail|yacht|swim|pool|billiard|bowl|croquet|soccer|football|baseball|hockey|\bsk[iy]\b|gun|rod|shoot|riding|equest|horse|saddle|polo|fitness|social|sport|virtual|indoor|simulat|lounge|putt|swing|holey|green club|twirl|disc|bar\b|grill|condo|apartment|homes?\b|senior|elks|lodge|cannabis|dispensary|\bstrip\b|night|nude|gentlem|casino|propert|agronomy|academy|experience|\d(st|nd|rd|th)\b|\b(race|online|3d) |pon(y|ey)|archery|strateg|\bgate\b|event|wedding|hotel|church|school|caf[eé]|store|shop|museum|cemetery|marina|camp|theat|brew|\bhole\b|parking|pavilion|studio|coach|adventures?\b|foundation|recreation area|management/i;
@@ -78,15 +86,15 @@ export function choose(rows, countries) {
     if (countries && !countries.includes(r.country)) return out("in another country");
     if (r.status === "permanently_closed") return out("closed for good");
     if (r.checked === true) return true; // Looked at by hand: "Leopard Creek" is a famous course that says nothing of the sort.
-    if (r.from.includes("BrightQuery") && !r.from.some((d) => ["meta", "Foursquare", "Microsoft"].includes(d)) && !surelyAClub(r)) return out("only on a company register");
+    if (onRegister(r) && !surelyAClub(r)) return out("only on a company register");
     if (!r.name || !(GOLF.test(r.name) || (PLACE.test(r.name) && /golf/i.test(website(r.website) ?? "")) || golfWithoutSaying(r))) return out("no golf in the name");
     if ((NOT_A_VENUE.test(r.name) && !knownName(r)) || NOT_A_VENUE_LOCAL.test(r.name) || (ONLY_PRACTICE.test(r.name) && !COURSE.test(r.name.replace(/driving range|academy/gi, "")))) return out("a shop, coach, society or similar");
     if (r.kind !== undefined && !hiddenCourse(r)) return out("filed as something else, and not clearly a course");
     if (r.confidence < 0.6) return out("Overture isn't sure it exists");
     return true;
-  }).sort((a, b) => b.confidence - a.confidence || (b.from.length - a.from.length) || (a.id < b.id ? -1 : 1));
+  }).sort((a, b) => onRegister(a) - onRegister(b) || b.confidence - a.confidence || (b.from.length - a.from.length) || (a.id < b.id ? -1 : 1));
 
-  // The same club is often listed twice. Keep the entry Overture is surest of.
+  // The same club is often listed twice. Keep the entry Overture is surest of, and a proper listing before a company register's.
   const grid = new Map();
   const cell = (la, lo) => `${la},${lo}`;
   // Some are pinned kilometres apart, so the same name with the same postcode or website counts too.
@@ -107,7 +115,7 @@ export function choose(rows, countries) {
 }
 
 export function toRow(r) {
-  const values = { name: clean(r.name).replace(/[\s・]*(レストラン|管理事務所|コースコース管理事務所)$/, "").replace(/(?<=\s)([DL])['’](\p{L})/gu, (_, a, b) => `${a.toLowerCase()}'${b.toUpperCase()}`).replace(/\bE\. ?v\.?(?=\s|$)/g, "e.V.").slice(0, 200), country_code: r.country, latitude: Number(r.lat.toFixed(6)), longitude: Number(r.lon.toFixed(6)) };
+  const values = { name: clean(r.name).replace(/,?\s+(inc|llc|l\.l\.c|lc|ltd|corp)\.?$/i, "").replace(/[\s・]*(レストラン|管理事務所|コースコース管理事務所)$/, "").replace(/(?<=\s)([DL])['’](\p{L})/gu, (_, a, b) => `${a.toLowerCase()}'${b.toUpperCase()}`).replace(/\bE\. ?v\.?(?=\s|$)/g, "e.V.").slice(0, 200), country_code: r.country, latitude: Number(r.lat.toFixed(6)), longitude: Number(r.lon.toFixed(6)) };
   const locality = clean(r.locality);
   const add = (k, v) => { if (v && v.length <= 300) values[k] = v; };
   add("address", clean(r.address)); add("locality", / ED$/i.test(r.locality ?? "") ? null : locality); add("region", REGION[r.region]); add("postcode", (r.postcode ?? "").trim().toUpperCase());
