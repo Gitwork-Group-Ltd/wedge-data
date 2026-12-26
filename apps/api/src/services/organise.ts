@@ -31,7 +31,7 @@ const SORT = {
   properties: { venues: { type: "array", items: { type: "object", required: ["n", "kind"], properties: { n: { type: "integer" }, kind: { type: "string", enum: [...KINDS] }, part_of: { type: "string", description: "The letter of a nearby place, or empty" } } } } },
 };
 
-const COURSE = /\b(golf (club|course|links|resort)|country club|links|pitch (and|&|n) putt|par[ -]?3|municipal golf)\b/i;
+const COURSE = /\b(golf ?(club|courses?|links|resort|klub|platz)|country club|links|pitch (and|&|n) putt|par[ -]?3|municipal golf)\b/i;
 /** Words that mean the name is about something at a club, not the club. */
 const BESIDE = /\b(shop|store|rooms?|restaurant|bar|caf[eé]|range|simulators?|indoor|virtual|society|academy|lessons|coaching|fitting|repairs?|mini|crazy|adventure|disc|foot ?golf|management|ltd|limited|events?|tours?|travel|museum|gym)\b/i;
 /** What a name has to say before we call it one of these. */
@@ -42,6 +42,16 @@ const SAYS: Partial<Record<Kind, RegExp>> = {
 export const plainCourse = (name: string) => COURSE.test(name) && !BESIDE.test(name);
 /** The AI's answer, unless the name itself says otherwise. A guess the name doesn't back up is "unsure". */
 export const checkedKind = (name: string, said: Kind): Kind => (plainCourse(name) ? "course" : SAYS[said] && !SAYS[said]!.test(name) ? "unsure" : said);
+
+const times = (s: string, re: RegExp) => (s.match(re) ?? []).length;
+/** What a place is, from the words on its own website. Null unless the page is plain about it. */
+export function kindOnPage(text: string): Kind | null {
+  const holes = /\b(9|18|27|36|45|54|nine|eighteen)[\s-]*holes?\b(?!\s*(putting|mini|adventure|crazy|foot ?golf))[^.|\n]{0,45}\b(course|links|layout)\b/i.test(text);
+  const sims = times(text, /\b(simulators?|trackman|indoor golf|virtual golf)\b/gi), range = times(text, /\b(driving range|toptracer|range balls)\b/gi);
+  if (holes) return sims < 4 && /\b(green ?fees?|fairways?|tee times?|scorecard|visitors)\b/i.test(text) ? "course" : null;
+  // A golf shop or coach mentions these once or twice. A place that is one says it over and over.
+  return sims >= 4 && sims > range * 2 ? "indoor" : range >= 3 && range > sims * 2 ? "range" : null;
+}
 
 const COMMON = new Set("the and of at golf club course country centre center park links ltd limited academy resort hotel range shop driving pro new old north south east west upper lower st saint par three".split(" "));
 const telling = (name: string) => new Set(normaliseName(name).split(" ").filter((w) => w.length > 2 && !COMMON.has(w)));

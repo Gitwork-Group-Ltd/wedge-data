@@ -8,13 +8,13 @@ import { aiLimit, aiUsed } from "./ai.js";
 import { autopilot, venuesADay } from "./autopilot.js";
 
 /** Must match wrangler.toml. */
-export const CRON = { collect: "*/15 * * * *", publish: "7,22,37,52 * * * *", read: "1-59/2 * * * *" } as const;
-const MINUTES: Record<string, number[]> = { [CRON.collect]: [0, 15, 30, 45], [CRON.publish]: [7, 22, 37, 52], [CRON.read]: Array.from({ length: 30 }, (_, i) => i * 2 + 1) };
+export const CRON = { collect: "*/15 * * * *", publish: "7,22,37,52 * * * *", read: "* * * * *" } as const;
+const MINUTES: Record<string, number[]> = { [CRON.collect]: [0, 15, 30, 45], [CRON.publish]: [7, 22, 37, 52], [CRON.read]: Array.from({ length: 60 }, (_, i) => i) };
 
 interface Job { name: string; what: string; cron: string; every: number; often: string; /** Runs even when the day's allowance is nearly used. */ always?: true }
 export const JOBS = {
   autopilot: { name: "Autopilot", what: "Publishes new venues, and anything in Review that passed every check", cron: CRON.publish, every: 15, often: "Every 15 minutes" },
-  reader: { name: "AI reader and sorter", what: "Reads club websites, says what each venue is, matches requests and sums up notes", cron: CRON.read, every: 2, often: "Every 2 minutes" },
+  reader: { name: "AI reader and sorter", what: "Reads club websites, says what each venue is, matches requests and sums up notes", cron: CRON.read, every: 1, often: "Every minute" },
   collect: { name: "Connections", what: "Visits each connected website, feed or API that's due", cron: CRON.collect, every: 15, often: "Every 15 minutes" },
   photos: { name: "Photo finder", what: "Looks for free photos of each venue on Wikimedia Commons", cron: CRON.collect, every: 15, often: "Every 15 minutes" },
   hooks: { name: "Updates to other platforms", what: "Tells connected platforms what was published", cron: CRON.publish, every: 15, often: "Every 15 minutes", always: true },

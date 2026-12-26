@@ -49,6 +49,14 @@ describe("how complete each venue is", () => {
     expect((await richnessOf(h.env, ["a"])).get("a")).toMatchObject({ score: 45, band: "amber", own: true, with_provider: 45 });
   });
 
+  it("counts holes from a full map, but not from half of one", async () => {
+    const map = (id: string, w: string, holes: number) => h.env.OSM_DB!.prepare("INSERT INTO osm_courses (id, wedge_id, latitude, longitude, grade, holes, holes_par, holes_si, greens, tees, holes_json, shapes_json, data_date) VALUES (?, ?, 40, -100, 'C', ?, 0, 0, 0, 0, '[]', '{}', '2026-01-01')").bind(id, w, holes).run();
+    const holes = async () => (await richnessOf(h.env, ["b"])).get("b")!.parts.find((p) => p.key === "holes")!.from;
+    await map("h1", "b", 13); expect(await holes()).toBe("provider");
+    await map("h2", "b", 18); expect(await holes()).toBe("wedge");
+    await h.env.OSM_DB!.prepare("DELETE FROM osm_courses WHERE id IN ('h1','h2')").run();
+  });
+
   it("adds up both sides the same way", async () => {
     const s = await standing(h.env);
     expect(s.ours).toMatchObject({ venues: 2, own: 1, amber: 1, red: 1, green: 0, average: 33, parts: { address: 2, website: 1, holes: 1, card: 0 } });
@@ -145,7 +153,7 @@ describe("how complete each venue is", () => {
     expect(sent.body.state).toBe("needs_review");
     const state = async () => (await h.db.first<{ state: string }>("SELECT state FROM import_batches WHERE id = ?", [start.id]))!.state;
     // On from the start, and it stays off once an admin says so.
-    expect((await h.json("/admin/api/autopilot", { as: VIEWER })).body).toEqual({ on: true, by: null, at: null, a_day: 1800 });
+    expect((await h.json("/admin/api/autopilot", { as: VIEWER })).body).toEqual({ on: true, by: null, at: null, a_day: 2800 });
     expect((await h.json("/admin/api/autopilot", { ...post({ on: false }), as: ADMIN })).body).toMatchObject({ on: false, by: ADMIN });
     await autopilotTurn(h.env, db); expect(await state()).toBe("needs_review");
     expect((await h.json("/admin/api/autopilot", { ...post({ on: true }), as: REVIEWER })).status).toBe(403);

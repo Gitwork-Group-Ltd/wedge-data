@@ -19,7 +19,7 @@ const LIST = [
   { key: "hours", label: "Opening times", weight: 10, ours: "v.opening_hours IS NOT NULL OR v.id IN (SELECT value FROM json_each(@hours))", theirs: "0" },
   { key: "photo", label: "Photo or aerial view", weight: 10, ours: `EXISTS (SELECT 1 FROM venue_photos x JOIN sources s ON s.id = x.source_id WHERE x.venue_id = v.id AND x.hidden_by IS NULL AND s.review_status = 'approved')
      OR EXISTS (SELECT 1 FROM json_each(@aerial) a WHERE v.country_code = json_extract(a.value,'$[0]') AND v.longitude BETWEEN json_extract(a.value,'$[1]') AND json_extract(a.value,'$[3]') AND v.latitude BETWEEN json_extract(a.value,'$[2]') AND json_extract(a.value,'$[4]'))`, theirs: "0" },
-  { key: "holes", label: "Number of holes", weight: 10, ours: "v.holes_total IS NOT NULL OR EXISTS (SELECT 1 FROM courses c WHERE c.venue_id = v.id AND c.status = 'published' AND c.holes_count IS NOT NULL)", theirs: "EXISTS (SELECT 1 FROM lic_courses c WHERE c.club_id = k.id AND c.holes_count IS NOT NULL)" },
+  { key: "holes", label: "Number of holes", weight: 10, ours: "v.holes_total IS NOT NULL OR EXISTS (SELECT 1 FROM courses c WHERE c.venue_id = v.id AND c.status = 'published' AND c.holes_count IS NOT NULL) OR v.id IN (SELECT value FROM json_each(@holes))", theirs: "EXISTS (SELECT 1 FROM lic_courses c WHERE c.club_id = k.id AND c.holes_count IS NOT NULL)" },
   { key: "card", label: "Scorecard", weight: 20, ours: "EXISTS (SELECT 1 FROM courses c WHERE c.venue_id = v.id AND c.status = 'published' AND c.par_total IS NOT NULL)", theirs: "EXISTS (SELECT 1 FROM lic_courses c WHERE c.club_id = k.id AND c.has_card = 1)" },
   { key: "map", label: "Greens mapped", weight: 10, ours: "v.id IN (SELECT value FROM json_each(@maps))", theirs: "EXISTS (SELECT 1 FROM lic_courses c WHERE c.club_id = k.id AND c.greens > 0)" },
   { key: "story", label: "Designer or year opened", weight: 5, ours: "v.opened_year IS NOT NULL OR v.designer IS NOT NULL", theirs: "0" },
@@ -38,12 +38,12 @@ const total = (m: number) => LIST.reduce((n, p, i) => n + (has(m, i) ? p.weight 
 
 async function lists(env: Env, db: SqlDb, ids: string[] | null) {
   const osm = await allowed(env, "osm")
-    ? await new D1Adapter(env.OSM_DB).all<{ w: string; map: number; hours: number }>(`SELECT wedge_id AS w, MAX(greens >= 9) AS map, MAX(opening_hours IS NOT NULL) AS hours FROM osm_courses WHERE wedge_id IS NOT NULL ${ids ? "AND wedge_id IN (SELECT value FROM json_each(?))" : "AND (greens >= 9 OR opening_hours IS NOT NULL)"} GROUP BY wedge_id`, ids ? [JSON.stringify(ids)] : [])
+    ? await new D1Adapter(env.OSM_DB).all<{ w: string; map: number; hours: number; holes: number }>(`SELECT wedge_id AS w, MAX(greens >= 9) AS map, MAX(opening_hours IS NOT NULL) AS hours, MAX(holes IN (9,18,27,36,45,54)) AS holes FROM osm_courses WHERE wedge_id IS NOT NULL ${ids ? "AND wedge_id IN (SELECT value FROM json_each(?))" : "AND (greens >= 9 OR opening_hours IS NOT NULL)"} GROUP BY wedge_id`, ids ? [JSON.stringify(ids)] : [])
     : [];
-  return { maps: JSON.stringify(osm.filter((o) => o.map).map((o) => o.w)), hours: JSON.stringify(osm.filter((o) => o.hours).map((o) => o.w)), aerial: JSON.stringify(await aerialCountries(db)) };
+  return { maps: JSON.stringify(osm.filter((o) => o.map).map((o) => o.w)), hours: JSON.stringify(osm.filter((o) => o.hours).map((o) => o.w)), aerial: JSON.stringify(await aerialCountries(db)), holes: JSON.stringify(osm.filter((o) => o.holes).map((o) => o.w)) };
 }
 /** D1 takes numbered parameters, not named ones. The lists always come first. */
-const bind = (sql: string, l: Awaited<ReturnType<typeof lists>>) => ({ sql: sql.replaceAll("@maps", "?1").replaceAll("@hours", "?2").replaceAll("@aerial", "?3"), params: [l.maps, l.hours, l.aerial] as (string | number)[] });
+const bind = (sql: string, l: Awaited<ReturnType<typeof lists>>) => ({ sql: sql.replaceAll("@maps", "?1").replaceAll("@hours", "?2").replaceAll("@aerial", "?3").replaceAll("@holes", "?4"), params: [l.maps, l.hours, l.aerial, l.holes] as (string | number)[] });
 
 export interface Richness { score: number; band: Band; own: boolean; parts: { key: PartKey; label: string; from: "wedge" | "provider" | null }[]; with_provider: number }
 
@@ -51,7 +51,7 @@ export interface Richness { score: number; band: Band; own: boolean; parts: { ke
 export async function richnessOf(env: Env, ids: string[], osm = true): Promise<Map<string, Richness>> {
   if (!ids.length) return new Map();
   const db = new D1Adapter(env.CORE_DB), json = JSON.stringify(ids);
-  const q = bind(`SELECT v.id, ${mask("ours")} AS m FROM venues v WHERE v.status = 'published' AND v.id IN (SELECT value FROM json_each(?4))`, await lists(env, db, osm ? ids : []));
+  const q = bind(`SELECT v.id, ${mask("ours")} AS m FROM venues v WHERE v.status = 'published' AND v.id IN (SELECT value FROM json_each(?5))`, await lists(env, db, osm ? ids : []));
   const [ours, theirs] = await Promise.all([
     db.all<{ id: string; m: number }>(q.sql, [...q.params, json]),
     env.LICENSED_DB && (await allowed(env, "provider_reference")) ? new D1Adapter(env.LICENSED_DB).all<{ id: string; m: number }>(`SELECT k.wedge_id AS id, ${mask("theirs")} AS m FROM lic_clubs k WHERE k.wedge_id IN (SELECT value FROM json_each(?))`, [json]) : [],
@@ -80,7 +80,7 @@ export async function standing(env: Env): Promise<Standing> {
     lic ? lic.all<{ id: string; m: number }>(`SELECT k.wedge_id AS id, ${mask("theirs")} AS m FROM lic_clubs k WHERE k.linked = 1`) : [],
     lic ? lic.first<Sums>(`WITH theirs AS MATERIALIZED (SELECT ${mask("theirs")} AS m FROM lic_clubs k) SELECT ${SUMS} FROM (SELECT m, ${score("m")} AS s FROM theirs)`) : null,
   ]);
-  const q = bind(`WITH p AS MATERIALIZED (SELECT json_extract(value,'$[0]') AS id, json_extract(value,'$[1]') AS m FROM json_each(?4)),
+  const q = bind(`WITH p AS MATERIALIZED (SELECT json_extract(value,'$[0]') AS id, json_extract(value,'$[1]') AS m FROM json_each(?5)),
       mine AS MATERIALIZED (SELECT v.id, ${mask("ours")} AS m FROM venues v WHERE v.status = 'published')
     SELECT ${SUMS}, COALESCE(SUM(id NOT IN (SELECT mine.id FROM p JOIN mine ON mine.id = p.id WHERE p.m & ~mine.m)), 0) AS own FROM (SELECT id, m, ${score("m")} AS s FROM mine)`, l);
   const ours = (await db.first<Sums & { own: number }>(q.sql, [...q.params, JSON.stringify(linked.map((r) => [r.id, r.m]))]))!;
@@ -93,10 +93,10 @@ export async function inBand(env: Env, o: Pick) {
   const db = new D1Adapter(env.CORE_DB);
   const [from, to] = o.band === "green" ? [GREEN, 101] : o.band === "amber" ? [AMBER, GREEN] : o.band === "red" ? [0, AMBER] : [0, 101];
   const words = o.words ?? [];
-  const q = bind(`WITH mine AS MATERIALIZED (SELECT v.id, v.normalised_name AS name, ${mask("ours")} AS m FROM venues v WHERE v.status = 'published' AND (?4 = '' OR v.country_code = ?4)
-      AND (?7 = '' OR EXISTS (SELECT 1 FROM venue_sorts t WHERE t.venue_id = v.id AND t.kind = ?7))${words.map((_, i) => ` AND (v.normalised_name LIKE ?${i + 8} OR lower(v.locality) LIKE ?${i + 8})`).join("")}${o.among ? ` AND v.id ${o.among.not ? "NOT " : ""}IN (SELECT value FROM json_each(?${words.length + 8}))` : ""})
+  const q = bind(`WITH mine AS MATERIALIZED (SELECT v.id, v.normalised_name AS name, ${mask("ours")} AS m FROM venues v WHERE v.status = 'published' AND (?5 = '' OR v.country_code = ?5)
+      AND (?8 = '' OR EXISTS (SELECT 1 FROM venue_sorts t WHERE t.venue_id = v.id AND t.kind = ?8))${words.map((_, i) => ` AND (v.normalised_name LIKE ?${i + 9} OR lower(v.locality) LIKE ?${i + 9})`).join("")}${o.among ? ` AND v.id ${o.among.not ? "NOT " : ""}IN (SELECT value FROM json_each(?${words.length + 9}))` : ""})
     SELECT id, COUNT(*) OVER () AS n FROM (SELECT id, name, ${score("m")} AS s FROM mine)
-    WHERE s >= ${from} AND s < ${to} ORDER BY ${o.named ? "" : `s ${o.up ? "" : "DESC"}, `}name LIMIT ?5 OFFSET ?6`, await lists(env, db, null));
+    WHERE s >= ${from} AND s < ${to} ORDER BY ${o.named ? "" : `s ${o.up ? "" : "DESC"}, `}name LIMIT ?6 OFFSET ?7`, await lists(env, db, null));
   const rows = await db.all<{ id: string; n: number }>(q.sql, [...q.params, o.country, o.size, (o.page - 1) * o.size, o.kind ?? "", ...words.map((w) => `%${w}%`), ...(o.among ? [JSON.stringify(o.among.ids)] : [])]);
   return { ids: rows.map((r) => r.id), total: rows[0]?.n ?? 0 };
 }

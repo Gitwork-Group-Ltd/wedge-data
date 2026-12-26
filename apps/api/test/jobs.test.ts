@@ -1,10 +1,11 @@
 /** The hub's timers: what they note down, what the Jobs page says, and what they can read without a model. Everything here is fictional. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { plainFacts } from "../../../agent/read.mjs";
+import { plainFacts, usefulLinks } from "../../../agent/read.mjs";
 import { D1Adapter } from "../src/lib/db.js";
 import { problem } from "../src/lib/problems.js";
 import { readHtml } from "../src/lib/page.js";
 import { JOBS, jobsNow, nextRun, runJobs } from "../src/services/jobs.js";
+import { kindOnPage } from "../src/services/organise.js";
 import { linkMaps } from "../src/services/link.js";
 import worker from "../src/index.js";
 import { harness, VIEWER, type Harness } from "./helpers.js";
@@ -36,7 +37,7 @@ describe("the Jobs page", () => {
     await db.run("INSERT INTO usage_daily (day, metric, amount) VALUES (?, 'd1_writes', 88000)", [noon.toISOString().slice(0, 10)]);
     const d = await jobsNow(h.env, noon), midnight = new Date(noon.getTime() + 30 * 60_000).toISOString();
     expect(d.paused).toEqual({ by: "writes", until: midnight });
-    expect(d.jobs.find((j) => j.id === "reader")).toMatchObject({ state: "paused", next_at: midnight.replace("00:00.", "01:00.") });
+    expect(d.jobs.find((j) => j.id === "reader")).toMatchObject({ state: "paused", next_at: midnight });
     // Other platforms are still told.
     expect(d.jobs.find((j) => j.id === "hooks")!.state).toBe("new");
     await db.run("UPDATE usage_daily SET amount = 70000", []);
@@ -51,7 +52,7 @@ describe("the Jobs page", () => {
   });
 
   it("notes real timers, and anyone who signs in can see it", async () => {
-    for (const cron of ["*/15 * * * *", "7,22,37,52 * * * *", "1-59/2 * * * *"]) {
+    for (const cron of ["*/15 * * * *", "7,22,37,52 * * * *", "* * * * *"]) {
       const jobs: Promise<unknown>[] = [];
       await worker.scheduled({ cron, scheduledTime: Date.now() } as ScheduledController, h.env, { waitUntil: (p: Promise<unknown>) => jobs.push(p) } as unknown as ExecutionContext);
       await Promise.all(jobs);
@@ -87,6 +88,23 @@ describe("facts that don't need a model", () => {
     expect(say("Est. 1902 | An 18 hole championship course")).toEqual([18, 1902]);
     for (const t of ["Two 18 hole courses", "Our 18 hole course and a 9 hole par 3 course", "18 holes £30", "18 hole putting course", "The club's new clubhouse was opened in 1999", "The club was founded in 1895 and the course opened in 1901. Established 1899", "Copyright 2026"]) expect(say(t), t).toEqual([]);
     expect(plainFacts("Founded in 1895", ["phone"])).toEqual([]);
+  });
+});
+
+describe("what a page is worth", () => {
+  const links = ["Home", "The Course", "Scorecard", "Contact", "Visitors", "Club history", "News"].map((text) => ({ text, url: `https://dunes.example.test/${text.toLowerCase().replace(/ /g, "-")}` }));
+  it("follows a link only for a scorecard or something we're missing", () => {
+    const pick = (want: string[]) => usefulLinks(links, want).map((l) => l.text);
+    expect(pick([])).toEqual(["Scorecard"]);
+    expect(pick(["opening_hours"])).toEqual(["Scorecard", "Contact"]);
+    expect(pick(["designer", "opened_year"])).toEqual(["Scorecard", "The Course", "Club history"]);
+    expect(pick(["opening_hours", "phone", "booking_url", "designer", "opened_year", "holes_total"])).toHaveLength(3);
+  });
+  it("says what a place is only when its website is plain about it", () => {
+    expect(kindOnPage("Our 18-hole parkland course welcomes visitors. Green fees from £20.")).toBe("course");
+    expect(kindOnPage("Golf simulators. Book a simulator. Four Trackman simulators and indoor golf leagues.")).toBe("indoor");
+    expect(kindOnPage("Driving range open daily. Toptracer range. Buy range balls. Our driving range has 24 bays.")).toBe("range");
+    for (const t of ["Golf lessons for all", "Play an 18 hole course on our simulators. Simulator hire, simulator leagues, Trackman. Tee times", "18 hole putting course. Visitors welcome", "We have a driving range"]) expect(kindOnPage(t), t).toBeNull();
   });
 });
 

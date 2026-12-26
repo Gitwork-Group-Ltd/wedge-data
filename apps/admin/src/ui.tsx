@@ -46,11 +46,13 @@ export function WedgeMark() {
 export function ErrorBox({ error, retry }: { error: ApiError; retry?: () => void }) {
   const signedOut = error.status === 401;
   const head = signedOut ? "You're signed out" : error.status === 403 ? "You don't have access to this" : error.status === 404 ? "Not found" : "That didn't load";
+  // The thing this page is about doesn't exist, so that's the page.
+  if (error.status === 404) return <><Title>{head}</Title><p role="alert">{error.message}</p></>;
   return (
     <div className="notice notice-bad" role="alert">
       <h2>{head}</h2>
       <p>{signedOut ? "Reload the page to sign in again." : error.message}</p>
-      {signedOut ? <button onClick={() => location.reload()}>Reload</button> : retry && error.status !== 403 && error.status !== 404 && <button onClick={retry}>Try again</button>}
+      {signedOut ? <button onClick={() => location.reload()}>Reload</button> : retry && error.status !== 403 && <button onClick={retry}>Try again</button>}
     </div>
   );
 }
