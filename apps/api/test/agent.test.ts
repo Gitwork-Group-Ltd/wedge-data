@@ -170,6 +170,19 @@ describe("from a web page to a proposal", () => {
 });
 
 describe("limits", () => {
+  it("follows robots.txt when it moves within the site, and says why when it can't", async () => {
+    const to = (location: string) => () => new Response("", { status: 301, headers: { location } });
+    const read = async (r: Parameters<typeof web>[0]) => {
+      await h.db.run("DELETE FROM site_visits");
+      web({ "https://dunes.example.test/": html(PAGE), ...r });
+      const i = await h.json("/admin/api/integrations", { ...post({ name: `Fictional moved ${++n}`, source_id: sourceId, kind: "page", url: "https://dunes.example.test/" }), as: ADMIN });
+      return (await act(i.body.id, "test")).body;
+    };
+    expect(await read({ "https://dunes.example.test/robots.txt": to("https://www.dunes.example.test/robots.txt"), "https://www.dunes.example.test/robots.txt": to("/rules/robots.txt"), "https://www.dunes.example.test/rules/robots.txt": () => new Response("") })).toMatchObject({ ok: true });
+    expect(await read({ "https://dunes.example.test/robots.txt": to("https://elsewhere.example.org/robots.txt") })).toMatchObject({ ok: false, detail: expect.stringMatching(/moved to another address/) });
+    expect(await read({ "https://dunes.example.test/robots.txt": to("/robots.txt") })).toMatchObject({ ok: false, detail: expect.stringMatching(/kept redirecting/) });
+  });
+
   it("leaves a page alone when robots.txt says no or can't be read", async () => {
     for (const robots of [() => new Response("User-agent: *\nDisallow: /"), () => new Response("", { status: 503 })]) {
       await h.db.run("DELETE FROM site_visits");

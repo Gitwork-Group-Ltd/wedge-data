@@ -99,24 +99,27 @@ async function readBytes(res: Response, max: number): Promise<ArrayBuffer | null
 }
 
 /** A site that has no robots.txt allows us. One whose robots.txt fails to load does not (RFC 9309). */
-async function robotsFor(db: SqlDb, url: string): Promise<string | null> {
+async function robotsFor(db: SqlDb, url: string): Promise<{ robots: string } | { why: string }> {
   const host = siteOf(url);
   const row = await db.first<{ robots: string | null; robots_at: string | null }>("SELECT robots, robots_at FROM site_visits WHERE host = ?", [host]);
-  if (row?.robots_at && row.robots !== null && Date.now() - Date.parse(row.robots_at) < 86_400_000) return row.robots;
-  let res = await get(`https://${host}/robots.txt`, {});
-  if (typeof res !== "string" && res.status >= 300 && res.status < 400) {
-    const to = res.headers.get("location");
+  if (row?.robots_at && row.robots !== null && Date.now() - Date.parse(row.robots_at) < 86_400_000) return { robots: row.robots };
+  let at = `https://${host}/robots.txt`;
+  let res = await get(at, {});
+  for (let hop = 0; hop < 3 && typeof res !== "string" && res.status >= 300 && res.status < 400; hop++) {
     try {
-      const next = checkUrl(new URL(to ?? "", `https://${host}/`).href);
-      res = sameSite(next, url) ? await get(next, {}) : "elsewhere";
+      at = checkUrl(new URL(res.headers.get("location") ?? "", at).href);
     } catch {
-      return null;
+      return { why: "it points to an address we can't use" };
     }
+    if (!sameSite(at, url)) return { why: "the site has moved to another address" };
+    res = await get(at, {});
   }
-  if (typeof res === "string" || res.status >= 500 || (res.status >= 300 && res.status < 400)) return null;
+  if (typeof res === "string") return { why: res === "Couldn't connect" ? "the site has no working secure address" : "the site didn't answer in time" };
+  if (res.status >= 500) return { why: `the site had a fault (${res.status})` };
+  if (res.status >= 300 && res.status < 400) return { why: "it kept redirecting" };
   const robots = res.ok ? (await readCapped(res, 100_000)).text.slice(0, 100_000) : "";
   await db.run("UPDATE site_visits SET robots = ?, robots_at = ? WHERE host = ?", [robots, nowIso(), host]);
-  return robots;
+  return { robots };
 }
 
 export async function fetchFor(env: Env, db: SqlDb, i: IntegrationRow, target: string, o: { nextPage?: boolean; pdf?: boolean } = {}): Promise<Fetched> {
@@ -137,8 +140,9 @@ export async function fetchFor(env: Env, db: SqlDb, i: IntegrationRow, target: s
 
   for (let hop = 0; ; hop++) {
     if (crawl) {
-      const robots = await robotsFor(db, url);
-      if (robots === null) return { ok: false, detail: "Couldn't read the site's robots.txt, so it was left alone" };
+      const rules = await robotsFor(db, url);
+      if ("why" in rules) return { ok: false, detail: `Couldn't read the site's robots.txt, so it was left alone: ${rules.why}` };
+      const { robots } = rules;
       if (!robotsAllows(robots, url, AGENT)) return { ok: false, detail: "The site's robots.txt asks us not to read this page" };
     }
     const res = await get(url, headers);

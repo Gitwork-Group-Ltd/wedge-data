@@ -51,7 +51,7 @@ export async function readOne(env: Env, db: SqlDb): Promise<string | null> {
     const { proposals } = await submitFindings(db, ME, item.id, useful);
     if ((await autopilot(db)).on) for (const p of proposals) await publishIfSafe(env, db, p);
   } else await skipItem(db, item.id, ME, `Nothing new on this page.${links ? ` ${links} linked ${links === 1 ? "page" : "pages"} to read next.` : ""}`);
-  return `Read ${item.about?.venue ? `the website of ${item.title ?? "a club"}` : item.title ?? "a page"}`;
+  return `Read ${item.about?.venue ? `the website of ${item.about.venue}` : item.title ?? "a page"}`;
 }
 
 /**
