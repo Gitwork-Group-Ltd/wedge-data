@@ -32,6 +32,11 @@ describe("venue file", () => {
     ], { area: "Test", release: "2026-12-16.0", checked: "2026-12-23" });
     expect(names(file)).toEqual(["Fictional Dunes Golf Club", "Imaginary Oaks Country Club"]);
   });
+  it("takes a course whose name doesn't say golf, in North America only", () => {
+    const us = (id: string, name: string, more: object = {}) => v(id, name, { country: "US", confidence: 0.95, website: "https://club.example.test/", ...more });
+    const { file } = hubFile([us("1", "Imaginary River Club"), us("2", "Imaginary River Tennis Club"), us("3", "Pretend Valley Club", { country: "NZ" }), us("4", "Madeup Creek", { website: null }), us("5", "Somebody")], { area: "Test", release: "2026-12-16.0", checked: "2026-12-23" });
+    expect(names(file)).toEqual(["Imaginary River Club"]);
+  });
   it("believes a company register only when it's nearly certain", () => {
     const only = (id: string, name: string, more: object = {}) => v(id, name, { from: ["BrightQuery", "Overture"], confidence: 0.99, website: "https://club.example.test/", ...more });
     const { file } = build([only("1", "Golf Club D'inventé E.v."), only("2", "Fictional Links Golf Club", { confidence: 0.9 }), only("3", "Madeup Golf Club", { website: null }), only("4", "Imaginary Golf Holdings")]);

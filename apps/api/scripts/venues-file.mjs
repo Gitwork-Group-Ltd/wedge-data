@@ -61,6 +61,11 @@ export function hiddenCourse(r) {
 /** A company register gives an office, not always the course. It's believed when the list is nearly certain and the club has a website. */
 const surelyAClub = (r) => r.kind === undefined && r.confidence >= 0.95 && !!website(r.website) && CLUB_NAME.test(r.name ?? "") && !NOT_THE_COURSE.test(r.name);
 
+const NAMED_LIKE_A_CLUB = /\b(club|course|greens|fairways|dunes|national|municipal|oaks|creek|hills?|ridge|valley|lakes?|pines|woods|springs?|ranch|landing|preserve|reserve|crossings?|plantation)\b/i;
+const ANOTHER_SPORT = /tennis|curling|beer|camper|rv park|\brange\b|villages|garden|\ba ?a\b|parfit|racquet|pickleball|padel|surf|sail|yacht|swim|pool|billiard|bowl|croquet|soccer|football|baseball|hockey|\bsk[iy]\b|gun|rod|shoot|riding|equest|horse|saddle|polo|fitness|social|sport|virtual|indoor|simulat|lounge|putt|swing|holey|green club|twirl|disc|bar\b|grill|condo|apartment|homes?\b|senior|elks|lodge|cannabis|dispensary/i;
+/** "Dismal River Club" is filed as a golf course and doesn't say so in its name. That's a North American habit. */
+const golfWithoutSaying = (r) => r.kind === undefined && ["US", "CA"].includes(r.country) && r.confidence >= 0.92 && !!website(r.website) && NAMED_LIKE_A_CLUB.test(r.name) && !ANOTHER_SPORT.test(r.name) && !NOT_THE_COURSE.test(r.name);
+
 export function choose(rows, countries) {
   const left = {};
   const out = (why) => { left[why] = (left[why] ?? 0) + 1; return false; };
@@ -68,7 +73,7 @@ export function choose(rows, countries) {
     if (countries && !countries.includes(r.country)) return out("in another country");
     if (r.status === "permanently_closed") return out("closed for good");
     if (r.from.includes("BrightQuery") && !r.from.some((d) => ["meta", "Foursquare", "Microsoft"].includes(d)) && !surelyAClub(r)) return out("only on a company register");
-    if (!r.name || !(GOLF.test(r.name) || (PLACE.test(r.name) && /golf/i.test(website(r.website) ?? "")))) return out("no golf in the name");
+    if (!r.name || !(GOLF.test(r.name) || (PLACE.test(r.name) && /golf/i.test(website(r.website) ?? "")) || golfWithoutSaying(r))) return out("no golf in the name");
     if (NOT_A_VENUE.test(r.name) || NOT_A_VENUE_LOCAL.test(r.name) || (ONLY_PRACTICE.test(r.name) && !COURSE.test(r.name.replace(/driving range|academy/gi, "")))) return out("a shop, coach, society or similar");
     if (r.kind !== undefined && !hiddenCourse(r)) return out("filed as something else, and not clearly a course");
     if (r.confidence < 0.6) return out("Overture isn't sure it exists");
