@@ -101,6 +101,18 @@ describe("reading club websites", () => {
     for (let i = 0; i < 3; i++) await readerTurn(h.env, db);
     expect(await db.all("SELECT venue_id, kind, accepted_by FROM venue_sorts ORDER BY venue_id")).toEqual([{ venue_id: "a", kind: "course", accepted_by: "autopilot" }, { venue_id: "b", kind: "unsure", accepted_by: "someone" }]);
   });
+  it("learns what a Japanese club calls itself in English, from its own footer", async () => {
+    const body = "<p>" + "作文カントリー倶楽部へようこそ。美しい丘陵コースです。".repeat(4) + "</p>";
+    await venue("a", "作文カントリー倶楽部", "https://dunes.example.test/"); await venue("b", "架空ゴルフ倶楽部", "https://moor.example.test/");
+    sites = {
+      "https://dunes.example.test/": () => page(`<title>作文カントリー倶楽部</title>${body}<p>Copyright © SAKUBUN COUNTRY CLUB All Rights Reserved.</p>`),
+      "https://moor.example.test/": () => page(`${body}<p>Our sister courses: Sakubun Country Club, Fictional Moor Golf Club, Pretend Golf Club</p>`),
+    };
+    await (await roster()).on();
+    for (let i = 0; i < 6; i++) { await db.run("UPDATE site_visits SET last_at = '2026-01-01'"); await readerTurn(h.env, db); }
+    expect(await db.all("SELECT id, english_name, normalised_name FROM venues ORDER BY id")).toEqual([
+      { id: "a", english_name: "Sakubun Country Club", normalised_name: expect.stringContaining("sakubun country club") }, { id: "b", english_name: null, normalised_name: "架空ゴルフ倶楽部" }]);
+  });
   it("keeps the booking link without asking the model, and serves it once published", async () => {
     const { venueId } = await seedVenue(h);
     await db.run("UPDATE venues SET website = 'https://dunes.example.test/' WHERE id = ?", [venueId]);

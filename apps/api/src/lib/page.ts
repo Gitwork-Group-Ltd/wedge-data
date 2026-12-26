@@ -28,7 +28,26 @@ export interface PageContent {
    * Found without a model. `booking_url` is where the page sends golfers to book a tee time, often on a booking company's site, so
    * it's kept apart from the links worth reading. The rest is what the club put in its page for search engines.
    */
-  facts: { booking_url?: string; phone?: string; opening_hours?: string };
+  facts: { booking_url?: string; phone?: string; opening_hours?: string; english_name?: string };
+}
+
+const IN_ENGLISH = /(?<![\p{L}\d])((?:(?:[A-Z][\p{L}'’-]*|&|and|of|the) +){1,5}(?:Golf *(?:&|and) *Country *Club|Country *Club|Golf *(?:Club|Course|Links|Resort)))(?![\p{L}])/giu;
+/**
+ * What a club that writes in another alphabet calls itself in English, often in its title or copyright line. Only when the
+ * page uses one such name and no other, because a list of sister courses has plenty.
+ */
+export function nameInEnglish(title: string, text: string): string | null {
+  if ((text.match(/[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}\p{sc=Thai}\p{sc=Cyrillic}\p{sc=Greek}\p{sc=Arabic}]/gu)?.length ?? 0) < 50) return null;
+  const lines = [title, ...text.split("\n")], said = new Map<string, { name: string; n: number }>();
+  for (const l of lines) for (const m of l.matchAll(IN_ENGLISH)) {
+    const words = m[1]!.replace(/\s+/g, " ").replace(/^(copyright|welcome to|and|of|&|all rights reserved)\s+/i, "").split(" ");
+    if (!words.every((w) => /^[A-Z&]|^(and|of|the)$/.test(w)) || words.length < 3) continue;
+    const name = words.map((w) => (/^(and|of|the)$/i.test(w) ? w.toLowerCase() : w.length > 3 && w === w.toUpperCase() ? w[0] + w.slice(1).toLowerCase() : w)).join(" ").replace(/^the /, "The ");
+    const key = name.toLowerCase().replace(/^the /, "");
+    said.set(key, { name, n: (said.get(key)?.n ?? 0) + (l === title || /©|copyright|\(c\)/i.test(l) ? 2 : 1) });
+  }
+  const only = [...said.values()];
+  return only.length === 1 && only[0]!.n >= 2 ? only[0]!.name : null;
 }
 
 /** True for the same site, with or without www, and its subdomains. */
@@ -312,12 +331,13 @@ export function readHtml(html: string, base: string, maxText = 40_000): PageCont
   });
   const text = dropEmails(tidy(out.join(""))).slice(0, maxText);
   const hours = weekOnPage(text);
+  const english = nameInEnglish(line(title), text);
   const booking = bookingLink(all.map((l) => ({ url: l.url, text: line(l.text) })));
   return {
     title: title.trim() ? line(title).slice(0, 200) : null,
     text,
     links: [...links, ...pictures].map(([url, t]) => ({ url, text: line(t).slice(0, 80) })),
-    facts: { ...(booking && { booking_url: booking }), ...(phones.size === 1 && { phone: [...phones.values()][0] }), ...(hours && { opening_hours: hours }), ...marked(html) },
+    facts: { ...(booking && { booking_url: booking }), ...(phones.size === 1 && { phone: [...phones.values()][0] }), ...(hours && { opening_hours: hours }), ...(english && { english_name: english }), ...marked(html) },
   };
 }
 

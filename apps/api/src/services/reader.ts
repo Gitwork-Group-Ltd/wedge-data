@@ -21,13 +21,13 @@ import { queueClubSites } from "./sites.js";
 
 type Found = Awaited<ReturnType<typeof readDetails>>[number];
 const ME = READER;
-const GAPS = ["opening_hours", "phone", "designer", "opened_year", "holes_total", "booking_url"];
+const GAPS = ["opening_hours", "phone", "designer", "opened_year", "holes_total", "booking_url", "english_name"];
 
 /** The facts a website could add to this item's venue: ones it doesn't have, and that aren't already waiting in Review. */
 async function missing(db: SqlDb, item: string): Promise<string[]> {
-  const v = await db.first<Record<string, unknown>>(`SELECT ${GAPS.join(", ")}, (SELECT json_group_array(c.field) FROM claims c WHERE c.entity_type = 'venue' AND c.entity_id = v.id AND c.status = 'pending') AS waiting FROM venues v WHERE id = (SELECT venue_id FROM work_items WHERE id = ?)`, [item]);
+  const v = await db.first<Record<string, unknown>>(`SELECT name, ${GAPS.join(", ")}, (SELECT json_group_array(c.field) FROM claims c WHERE c.entity_type = 'venue' AND c.entity_id = v.id AND c.status = 'pending') AS waiting FROM venues v WHERE id = (SELECT venue_id FROM work_items WHERE id = ?)`, [item]);
   const waiting = v ? (JSON.parse(v.waiting as string) as string[]) : [];
-  return v ? GAPS.filter((f) => v[f] === null && !waiting.includes(f)) : [];
+  return v ? GAPS.filter((f) => v[f] === null && !waiting.includes(f) && (f !== "english_name" || !/[A-Za-z]{3}/.test(String(v.name)))) : [];
 }
 
 /** Says what a place is when its name didn't, from its own website. Only while nobody has decided. */
@@ -50,8 +50,8 @@ export async function readOne(env: Env, db: SqlDb, first = true, withoutAi = fal
   const want = known ? await missing(db, item.id) : [];
   // What the hub can find without a model: links and data the site marks up for search engines, always the last few lines, then plain sentences.
   const useful: Found[] = [];
-  for (const line of item.text.split("\n").slice(-3)) for (const [field, start] of Object.entries(FACT_LINES)) if (want.includes(field) && line.startsWith(start)) useful.push({ type: "venue", field, value: line.slice(start.length), quote: line });
-  const left = () => want.filter((f) => f !== "booking_url" && !useful.some((u) => u.field === f));
+  for (const line of item.text.split("\n").slice(-4)) for (const [field, start] of Object.entries(FACT_LINES)) if (want.includes(field) && line.startsWith(start)) useful.push({ type: "venue", field, value: line.slice(start.length), quote: line });
+  const left = () => want.filter((f) => f !== "booking_url" && f !== "english_name" && !useful.some((u) => u.field === f));
   if (known) useful.push(...plainFacts(item.text, left()));
   if (known) useful.push(...(await readDetails(item, ask, left())));
   // A name like "Golf Centre" doesn't say what a place is. Its own website usually does.

@@ -7,7 +7,7 @@ export const PAGE = 50;
 /** The most names compared when guessing at a typing mistake. */
 const MOST_ALIKE = 1500;
 export interface PlaceRow {
-  id: string; name: string | null; english_name: string | null; country_code: string | null; region: string | null; locality: string | null; status: string; version: number | null;
+  id: string; name: string | null; english_name?: string | null; country_code: string | null; region: string | null; locality: string | null; status: string; version: number | null;
   courses: { id: string; name: string | null; holes_count: number | null; par_total: number | null; version: number | null }[];
 }
 
