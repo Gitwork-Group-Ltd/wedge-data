@@ -7,6 +7,7 @@ import { str } from "../lib/body.js";
 import { D1Adapter } from "../lib/db.js";
 import { badRequest } from "../lib/errors.js";
 import { v1 } from "../routes/v1.js";
+import { holesAt } from "./layered.js";
 import { mostWanted } from "./requests.js";
 import { brainDb, readNote, searchNotes, shelves } from "./brain.js";
 
@@ -59,4 +60,10 @@ const NOTES: ReadTool[] = [
   { name: "list_note_sources", description: "Where the notes come from, how many there are and when each was last updated.", inputSchema: obj({}), run: async (env) => ({ sources: await shelves(brainDb(env)) }) },
 ];
 
-export const readTools = (notes: boolean): ReadTool[] => (notes ? [...GOLF, ...NOTES] : GOLF);
+/** Worked out from OpenStreetMap, so it stays on the hub's own screens until its licence is settled. */
+const MAPS: ReadTool[] = [{
+  name: "holes_at_venue", description: "Every mapped hole at one golf club: par, stroke index, yards from each tee, which way it bends, green size, bunkers, water to carry, and how far the green is above the tee. Measured from a map, not taken from a scorecard. Use it for how a course or hole plays, its longest or shortest holes, or its hazards.",
+  inputSchema: obj({ venue_id: text }, ["venue_id"]), run: (env, _t, a) => holesAt(env, str(a, "venue_id", { required: true, max: 100 })!),
+}];
+
+export const readTools = (o: { notes?: boolean; maps?: boolean }): ReadTool[] => [...GOLF, ...(o.maps ? MAPS : []), ...(o.notes ? NOTES : [])];

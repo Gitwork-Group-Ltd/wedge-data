@@ -47,6 +47,19 @@ describe("asking the hub", () => {
     expect((await ask("")).status).toBe(400); expect((await ask("x".repeat(501))).status).toBe(400);
   });
 
+  it("reads mapped holes on our own screens with credit, and never through a key", async () => {
+    await h.db.run("INSERT INTO sources (id, name, kind, licence, terms_url, date_checked, attribution, can_store, can_redistribute, can_use_with_ai, share_alike, review_status, created_by, created_at, updated_at) VALUES ('osm', 'Fictional map', 'osm', 'x', 'https://example.test/', '2026-11-01', 'x', 1, 0, 1, 1, 'approved', 'test', '2026-01-01', '2026-01-01')");
+    const hole = (n: number) => ({ n, ref: String(n), par: 4, si: n, course: null, line: "_c`|@_gayB?{T" });
+    await h.env.OSM_DB!.prepare("INSERT INTO osm_courses (id, wedge_id, name, latitude, longitude, grade, holes, holes_par, holes_si, greens, tees, holes_json, shapes_json, data_date) VALUES ('way/9', ?, 'Fictional Map', 1, 1, 'A', 2, 2, 2, 0, 0, ?, '{}', '2026-12-14')").bind(ids.venueId, JSON.stringify([hole(1), hole(2)])).run();
+    script = [{ next: "look_up", lookup: "holes_at_venue", arguments: { venue_id: ids.venueId } }, { next: "answer", answer: "It has two mapped holes.", used: [ids.venueId] }];
+    const r = await ask("How do the holes play?");
+    expect(prompts[1]).toContain("Fictional Map"); expect(prompts[1]).toMatch(/1: par 4, SI 1, \d+ yd/); expect(r.body.osm).toBe(true);
+    prompts = [];
+    await h.json("/v1/ask", { ...post({ question: "How do the holes play?" }), token: h.tokens.read_api });
+    expect(prompts[0]).not.toContain("holes_at_venue");
+    await h.env.OSM_DB!.prepare("DELETE FROM osm_courses").run();
+  });
+
   it("says so when the day's allowance is gone", async () => {
     await h.db.run("INSERT INTO usage_daily (day, metric, amount) VALUES (?, 'ai_neurons', 9000) ON CONFLICT(day, metric) DO UPDATE SET amount = 9000", [new Date().toISOString().slice(0, 10)]);
     expect(await ask("Hello?")).toMatchObject({ status: 503, body: { error: { code: "ai_unavailable" } } });

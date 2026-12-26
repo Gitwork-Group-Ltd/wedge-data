@@ -103,7 +103,7 @@ mcp.post("/", async (c) => {
   const me = c.var.actor;
   if (me.kind !== "token") throw badRequest("unknown_tool", "Use a key");
   const reading = me.scope === "read_api";
-  const tools = reading ? readTools(me.notes && !!c.env.BRAIN_DB) : TOOLS;
+  const tools = reading ? readTools({ notes: me.notes && !!c.env.BRAIN_DB }) : TOOLS;
   switch (m.method) {
     case "initialize":
       return reply({ result: { protocolVersion: VERSIONS.includes(params.protocolVersion as string) ? params.protocolVersion : VERSIONS[1], capabilities: { tools: {} }, serverInfo: { name: "golf-data-hub", version: "1.1.0" }, instructions: reading ? READ_RULES : `Call next_page, read it, then submit_values or skip_page. Repeat until next_page returns null. ${RULES}` } });

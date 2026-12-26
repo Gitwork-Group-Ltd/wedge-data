@@ -2,10 +2,10 @@ import { useRef, useState } from "react";
 import { api, type ApiError } from "../api.js";
 import { Title } from "../ui.js";
 
-interface Answer { answer: string; from: { kind: string; id: string; name: string }[]; looked_up: string[]; unsupported: string[] }
+interface Answer { answer: string; from: { kind: string; id: string; name: string }[]; looked_up: string[]; unsupported: string[]; osm?: true }
 interface Turn { question: string; answer?: Answer; error?: string }
 
-const TRY = ["Which golf clubs are within 20 km of St Andrews?", "What loft is the Tour Edge driver?", "Which courses do our golfers ask for most in Ireland?", "What did we last decide about scorecards?"];
+const TRY = ["Which golf clubs are within 20 km of St Andrews?", "What loft is the Tour Edge driver?", "Which holes at Sage Valley have water to carry?", "Which courses do our golfers ask for most in Ireland?", "What did we last decide about scorecards?"];
 
 /** Questions in plain words. The model looks things up in the hub and answers from what it finds. */
 export function Ask() {
@@ -39,6 +39,7 @@ export function Ask() {
                   <p className="answer">{t.answer.answer}</p>
                   {t.answer.unsupported.length > 0 && <p className="notice notice-warn">Check before you use this. {t.answer.unsupported.join(", ")} {t.answer.unsupported.length === 1 ? "isn't" : "aren't"} in anything it looked up.</p>}
                   {t.answer.from.length > 0 && <p className="muted">From {t.answer.from.map((f, n) => <span key={f.id}>{n > 0 && ", "}<a href={`#/${f.kind}/${encodeURIComponent(f.id)}`}>{f.name}</a></span>)}</p>}
+                  {t.answer.osm && <p className="muted">Hole details worked out from map data <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer noopener">© OpenStreetMap contributors<span className="visually-hidden"> (opens in a new tab)</span></a>, ODbL.</p>}
                   {!t.answer.looked_up.length && <p className="notice notice-warn">It didn't look anything up, so don't rely on this answer.</p>}
                 </>
               )}

@@ -1,17 +1,9 @@
+import { decodeLine, guideFor, summary, type HoleGuide } from "@hub/scoring";
 import { useId, useMemo, useState } from "react";
 import type { MapHole, OsmCourse } from "../api.js";
 import { plural } from "../ui.js";
 
 type Pt = [number, number];
-
-/** Undo the encoded line format used for map shapes: latitude, longitude pairs to 5 decimal places. */
-export function decodeLine(s: string): Pt[] {
-  const out: Pt[] = [];
-  let i = 0, lat = 0, lon = 0;
-  const next = () => { let b = 0, shift = 0, v = 0; do { b = s.charCodeAt(i++) - 63; v |= (b & 31) << shift; shift += 5; } while (b >= 32); return v & 1 ? ~(v >> 1) : v >> 1; };
-  while (i < s.length) { lat += next(); lon += next(); out.push([lat / 1e5, lon / 1e5]); }
-  return out;
-}
 
 const LAYERS = ["edge", "water", "fairway", "tee", "green", "bunker"] as const;
 const metres = (l: Pt[]) => l.slice(1).reduce((n, p, i) => { const q = l[i]!, r = Math.PI / 180; return n + 6371000 * Math.hypot((p[0] - q[0]) * r, (p[1] - q[1]) * r * Math.cos(p[0] * r)); }, 0);
@@ -70,5 +62,36 @@ export function CourseMap({ course }: { course: OsmCourse }) {
         Map data <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer noopener">© OpenStreetMap contributors<span className="visually-hidden"> (opens in a new tab)</span></a>, ODbL. Kept in its own database.
       </figcaption>
     </figure>
+  );
+}
+
+const yards = (m: number) => Math.round(m * 1.0936);
+const label = (h: HoleGuide) => h.n ?? h.ref ?? "?";
+const tees = (h: HoleGuide) => (h.tees_m.length > 1 ? `${yards(h.tees_m.at(-1)!)} to ${yards(h.tees_m[0]!)}` : h.tees_m.length ? String(yards(h.tees_m[0]!)) : `${yards(h.length_m)}`);
+const watch = (h: HoleGuide) => [
+  h.dogleg && `bends ${h.dogleg.way} at ${yards(h.dogleg.at_m)}`,
+  h.water && (h.water.carry_m ? `water to carry, clear at ${yards(h.water.carry_m)}` : `water from ${yards(h.water.from_m)}`),
+  h.bunkers.fairway > 0 && plural(h.bunkers.fairway, "fairway bunker"), h.bunkers.green > 0 && plural(h.bunkers.green, "greenside bunker"),
+  h.climb_m !== null && Math.abs(h.climb_m) >= 3 && `${h.climb_m > 0 ? "up" : "down"} ${Math.abs(Math.round(h.climb_m))} m`,
+].filter(Boolean).join(", ");
+
+/** How each hole plays, worked out from the map. Measured, so it won't match the card to the yard. */
+export function HoleTable({ course }: { course: OsmCourse }) {
+  const id = useId();
+  const holes = useMemo(() => guideFor(course.holes_list, course.shapes, course.climbs ?? null), [course]);
+  if (holes.length < 3) return null;
+  const s = summary(holes), several = new Set(holes.map((h) => h.course)).size > 1;
+  return (
+    <details className="recipe"><summary id={id}>Hole by hole<span className="muted">{[s.par && `Par ${s.par}`, `${yards(s.length_m).toLocaleString("en-GB")} yards measured on the map`].filter(Boolean).join(", ")}</span></summary>
+      <div className="table-wrap" tabIndex={0} role="region" aria-labelledby={id}>
+        <table className="figures holes">
+          <thead><tr>{several && <th scope="col">Course</th>}<th scope="col">Hole</th><th scope="col">Par</th><th scope="col">Stroke index</th><th scope="col">Yards</th><th scope="col">Green, deep × wide</th><th scope="col">What to watch</th></tr></thead>
+          <tbody>{holes.map((h, i) => (
+            <tr key={i}>{several && <td>{h.course ?? "–"}</td>}<th scope="row">{label(h)}</th><td>{h.par ?? "–"}</td><td>{h.si ?? "–"}</td><td>{tees(h)}</td><td>{h.green ? `${yards(h.green.depth_m)} × ${yards(h.green.width_m)}` : "–"}</td><td>{watch(h) || "–"}</td></tr>
+          ))}</tbody>
+        </table>
+      </div>
+      <p className="muted">Yards are measured from each tee to the green, so expect a few yards' difference from the card. All distances are in yards, along the line of play. Worked out from the OpenStreetMap shapes above, © OpenStreetMap contributors.</p>
+    </details>
   );
 }

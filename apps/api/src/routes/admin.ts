@@ -399,7 +399,7 @@ admin.post("/notes/:id/keep-out", requireUser("admin"), async (c) => {
 
 admin.post("/ask", requireUser("viewer"), async (c) => {
   const b = await jsonBody(c, 20_000);
-  return c.json(await ask(c.env, str(b, "question", { required: true, max: 500 })!, { before: b.before, notes: true }));
+  return c.json(await ask(c.env, str(b, "question", { required: true, max: 500 })!, { before: b.before, notes: true, maps: true }));
 });
 
 /** The switch that lets the hub press its own safe buttons. */
