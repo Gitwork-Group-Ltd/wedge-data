@@ -13,6 +13,8 @@ import { openapi } from "../openapi.js";
 import { EDITION, findGuide, GUIDE, GUIDE_NOTE } from "../content/guide.js";
 import { ask } from "../services/ask.js";
 import { conditionsAt } from "../services/conditions.js";
+import { aboutVenue } from "../services/describe.js";
+import { cardSummary } from "../services/card-summary.js";
 import { placeOf, recalls, whenToPlay } from "../services/places.js";
 import { picturesOf } from "../services/photos.js";
 import { richnessOf } from "../services/richness.js";
@@ -134,7 +136,7 @@ v1.get("/courses/:id/scorecard", async (c) => {
             length: length ? { value: length.value, unit: length.unit } : null,
           };
         }),
-      })),
+      })).map((t) => ({ ...t, summary: cardSummary(t.holes) })),
       attribution: await attributions(db, s),
     },
     `${row.snapshot_hash.slice(0, 28)}s${row.version}`,
@@ -246,6 +248,16 @@ v1.get("/venues/:id/conditions", async (c) => {
 v1.get("/venues/:id/place", async (c) => {
   c.header("Cache-Control", "private, max-age=3600");
   return c.json(await placeOf(new D1Adapter(c.env.CORE_DB), c.req.param("id"), fixtureFilter(c.env, "v")));
+});
+
+/** A few sentences about a venue, ready to show. */
+v1.get("/venues/:id/about", async (c) => {
+  const db = new D1Adapter(c.env.CORE_DB);
+  const row = await head(c, db, "venue", c.req.param("id"));
+  const a = await aboutVenue(db, c.req.param("id"), fixtureFilter(c.env, "v"));
+  if (!a) throw notFound("Venue not found");
+  const { place: _, credits, ...rest } = a;
+  return send(c, { ...rest, attribution: [...(await attributions(db, JSON.parse(row.snapshot_json) as Snapshot)), ...credits] });
 });
 
 /** Golf products that have been recalled. */

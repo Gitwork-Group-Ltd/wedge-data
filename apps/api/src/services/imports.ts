@@ -128,6 +128,15 @@ function changedStmts(actor: string, now: string, note: string, fixture: number,
   ];
 }
 
+/** What public lists get wrong: flags and thumbs in names, and Korean or British numbers written as if they were American. */
+export function tidyRow(row: VenueRow): VenueRow {
+  const { phone, ...values } = row.values;
+  const name = String(values.name).replace(/[\p{Extended_Pictographic}\u{1f3fb}-\u{1f3ff}\ufe0f\u200d]/gu, (c) => (/[©®™]/.test(c) ? c : " ")).replace(/\s+/g, " ").trim();
+  // Every real number in +1 countries has an area code from 2 to 9.
+  const wrong = /^\+1[01]/.test(String(phone ?? ""));
+  return { ...row, values: { ...values, name: name || values.name!, ...(phone !== undefined && !wrong && { phone }) } };
+}
+
 /** Publishes the next part. Call until done. A part either publishes whole or not at all. */
 export async function publishNextPart(db: SqlDb, actor: string, id: string, added?: (venues: NewVenue[]) => Promise<unknown>): Promise<BatchRow> {
   const b = await getBatch(db, id);
@@ -140,7 +149,7 @@ export async function publishNextPart(db: SqlDb, actor: string, id: string, adde
     return getBatch(db, id);
   }
   const record = (await db.first<{ fetched_at: string; is_fixture: number }>("SELECT fetched_at, is_fixture FROM source_records WHERE id = ?", [b.source_record_id]))!;
-  const rows = JSON.parse(next.rows_json) as VenueRow[];
+  const rows = (JSON.parse(next.rows_json) as VenueRow[]).map(tidyRow);
 
   const live = await liveFor(db, rows);
   const known = new Set((await db.all<{ k: string }>(

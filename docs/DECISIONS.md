@@ -164,3 +164,6 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - A scorecard that doesn't give its unit is taken as yards in Britain, the US, Canada and Japan, and as metres in Austria, Australia, Belgium, Czechia, Denmark, Finland, France, Germany, Italy, the Netherlands, Norway, Sweden and Switzerland. Anywhere else it has no lengths we can use, and a page that mentions the other unit is left alone.
 - Reading a club website costs 14% fewer database writes: one index and some repeat updates went. The hub's own reading is noted on each page, not in the audit log. What it leads to is still logged.
 - A known club's only scorecard is copied without the AI. Once the AI's daily allowance is used up, sites in languages the code reads by itself carry on being read.
+- Every venue has a short description for the app (`/v1/venues/{id}/about`), written by code from facts we hold and credit. No AI, nothing from the provider or OpenStreetMap, and it says less when we know less.
+- Scorecards come with each tee's totals. A total with a hole missing is null, never a guess.
+- Names from public lists lose their emoji, and phone numbers that can't exist (+1 followed by 0 or 1) are dropped.

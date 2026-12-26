@@ -1,6 +1,6 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Conditions } from "./Conditions.js";
-import { Surroundings } from "./Place.js";
+import { InShort, Surroundings } from "./Place.js";
 import { fv, roleAtLeast, type CourseSnapshot, type VenueSnapshot } from "@hub/schema";
 import { api, useLoad, type ApiError, type Counts, type CourseDetail, type Licensed, type Me, type OsmCourse, type Place, type Picture, type Places, type Richness, type Tournament } from "../api.js";
 import { Choose, Table, useKept, type Column, type Sort } from "../Table.js";
@@ -163,6 +163,7 @@ export function Venue({ id, me }: { id: string; me: Me }) {
               <div><dt>Holes mapped</dt><dd>{maps.reduce((n, o) => n + o.holes, 0) || "None yet"}</dd></div>
               <div><dt>Green positions</dt><dd>{p?.courses.reduce((n, c) => n + c.greens, 0) || "None yet"}</dd></div>
             </dl>
+            <InShort id={id} />
             <Pictures list={d.pictures} me={me} reload={load.reload} />
             <Completeness r={d.richness} />
             <section className="panel">
