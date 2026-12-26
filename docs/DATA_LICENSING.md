@@ -61,6 +61,7 @@ These are kept in the main database, by map square, each with its credit shown w
 | IGN BD TOPO | Licence Ouverte 2.0. Name IGN and the date | Course outlines in France |
 | Kadaster TOP10NL | CC BY 4.0 | Course outlines in the Netherlands |
 | LIPAS, University of Jyväskylä | CC BY 4.0 | Course outlines in Finland |
+| Kartverket N50 Kartdata | CC BY 4.0. Credit "Kartverket (Norwegian Mapping Authority)" | Course outlines in Norway |
 | US Census Bureau TIGER/Line | Public domain. Credit asked for | Outlines of some courses in the United States |
 | Natural Resources Canada CanVec | Open Government Licence, Canada | Older outlines of some courses in Canada |
 | US CPSC and GOV.UK | Public domain, Open Government Licence v3.0 | Golf product recalls |

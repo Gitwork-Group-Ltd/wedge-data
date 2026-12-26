@@ -137,6 +137,13 @@ export function tidyRow(row: VenueRow): VenueRow {
   return { ...row, values: { ...values, name: name || values.name!, ...(phone !== undefined && !wrong && { phone }) } };
 }
 
+const OTHER_SPORTS = /(dis[ck]|frisbee|swin|soccer|voetbal|boeren|farmer|bauernhof|fu(ß|ss)ball|fotballs?|fotbolls?|(?<!winged )\bfoot)[ -]?golf|\bdisc course|フリスビーゴルフ|ディスクゴルフ|グラウ?ンド[・･\s]*ゴルフ|(マレット|パーク)\s*ゴルフ|디스크\s?골프|(?<!에스)파크\s?골프(?=장|클럽|협회|$)/giu;
+/** Disc golf, foot golf, swin golf, Japan's ground golf and Korea's park golf aren't golf, unless the name says golf as well. */
+export function isOtherSport(name: string): boolean {
+  const rest = name.replace(OTHER_SPORTS, " ");
+  return rest !== name && !/\bgolf\b|ゴルフ|골프/iu.test(rest);
+}
+
 /** Publishes the next part. Call until done. A part either publishes whole or not at all. */
 export async function publishNextPart(db: SqlDb, actor: string, id: string, added?: (venues: NewVenue[]) => Promise<unknown>): Promise<BatchRow> {
   const b = await getBatch(db, id);
@@ -149,7 +156,7 @@ export async function publishNextPart(db: SqlDb, actor: string, id: string, adde
     return getBatch(db, id);
   }
   const record = (await db.first<{ fetched_at: string; is_fixture: number }>("SELECT fetched_at, is_fixture FROM source_records WHERE id = ?", [b.source_record_id]))!;
-  const rows = (JSON.parse(next.rows_json) as VenueRow[]).map(tidyRow);
+  const rows = (JSON.parse(next.rows_json) as VenueRow[]).map(tidyRow).filter((r) => !isOtherSport(String(r.values.name)));
 
   const live = await liveFor(db, rows);
   const known = new Set((await db.all<{ k: string }>(
