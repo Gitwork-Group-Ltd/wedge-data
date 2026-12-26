@@ -2,6 +2,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { D1Adapter } from "../src/lib/db.js";
 import { airportsFor, blockOf, CLIMATE, FINE, climateCell, climbsAt, HEIGHT, HYGIENE, kitchensAt, nearest, readRecalls, readUkRecalls, RECALLS, RECALLS_UK, refreshRecalls, type Airport, type Kitchen, landInWords, type Spot } from "../src/services/places.js";
+import { groundOf, GROUNDS, isOn, points, sameClub, type Ground } from "../src/services/grounds.js";
 import { ADMIN, fixtureSource, harness, post, seedVenue, VIEWER, type Harness } from "./helpers.js";
 
 const LAT = 51.123, LON = -0.5;
@@ -24,6 +25,28 @@ describe("finding what's near", () => {
     const uk = (more: object) => ({ title: "Product Recall: Imaginary Golf Buggy (2604-0136) ", link: "/product-safety-alerts-reports-recalls/imaginary-buggy", public_timestamp: "2026-04-22T12:55:00Z", description: "It can tip over. ", ...more });
     expect(readUkRecalls({ results: [uk({}), uk({ title: "Product Safety Report: Imaginary Phone Charger (2208-0389)" }), uk({ link: "//elsewhere.example.test/x" }), null] }))
       .toEqual([{ id: "2604-0136", country: "GB", date: "2026-04-22", title: "Product Recall: Imaginary Golf Buggy (2604-0136)", product: "Imaginary Golf Buggy", hazard: "It can tip over.", remedy: null, units: null, url: "https://www.gov.uk/product-safety-alerts-reports-recalls/imaginary-buggy" }]);
+  });
+});
+
+/** A square of land, `size` hundred-thousandths of a degree a side, from its south-west corner. */
+const square = (lat: number, lon: number, size: number) => [Math.round(lat * 1e5), Math.round(lon * 1e5), size, 0, 0, size, -size, 0, 0, -size];
+const land = (name: string | null, lat = LAT - 0.005, lon = LON - 0.005, holes: number[][] = []): Ground => [name, 60, [[square(lat, lon, 1000), ...holes]], [[LAT, LON - 0.005, 1], [LAT, LON + 0.005, 0]]];
+
+describe("the land a course is on", () => {
+  it("reads an outline back, and knows inside from outside and from a hole in the middle", () => {
+    expect(points(square(LAT, LON, 1000))).toEqual([[51.123, -0.5], [51.133, -0.5], [51.133, -0.49], [51.123, -0.49], [51.123, -0.5]]);
+    const g = land("Fictional Links", undefined, undefined, [square(LAT + 0.002, LON + 0.002, 100)]);
+    expect([isOn(g, LAT, LON), isOn(g, LAT + 0.0025, LON + 0.0025), isOn(g, LAT + 0.02, LON), isOn(g, LAT, LON - 0.006)]).toEqual([true, false, false, false]);
+  });
+  it("only gives a venue its own land", () => {
+    const g = land("Fictional Dunes Golf Course"), bare = land(null), edge = LON + 0.005, off = (m: number) => edge + m / 69_800;
+    const at = (all: Ground[], name: string, lon: number) => groundOf(all, name, LAT, lon) !== null;
+    expect(at([g], "Another Name Entirely", LON)).toBe(true); // it's standing on it
+    expect(at([g], "Fictional Dunes Golf Club", off(300))).toBe(true); // over the road, same name
+    expect(at([g], "Imaginary Heath Golf Club", off(40))).toBe(false); // next door, someone else's
+    expect(at([g], "Fictional Dunes Golf Club", off(1500))).toBe(false);
+    expect([sameClub("Imaginary Common Golf Club", "Royal Imaginary Golf Course"), sameClub("Golf Club", "Golf Course"), sameClub("Imaginary Links 1889", "Imaginary Park Golf Course")]).toEqual([false, false, true]);
+    expect([at([bare], "Imaginary Heath Golf Club", off(40)), at([bare], "Imaginary Heath Golf Club", off(300))]).toEqual([true, false]);
   });
 });
 
@@ -87,6 +110,20 @@ describe("a venue's surroundings", () => {
     const osm = new D1Adapter(h.env.OSM_DB);
     await osm.run("INSERT INTO osm_heights (block, json) VALUES (?, ?)", [blockOf(5, 54.99, 0.01), JSON.stringify({ "way/1": [30, 12, [4, null, -7]] })]);
     expect(await climbsAt(osm, 55.0, 0.0, ["way/1", "way/2"])).toEqual({ "way/1": [30, 12, [4, null, -7]] });
+  });
+
+  it("gives a course its outline and entrances, and says which course somebody is standing on", async () => {
+    const here = async (at: string) => h.json(`/v1/here?at=${at}`, { token: h.tokens.read_api });
+    expect((await here(`${LAT},${LON}`)).body).toMatchObject({ on_course: null, venue_id: null, venues: [{ venue_id: id }], attribution: [] });
+    await put("grounds", blockOf(0.5, LAT, LON), GROUNDS, [land("Fictional Links")]);
+    expect((await get()).body.grounds).toBeNull();
+    await approve(GROUNDS);
+    const { grounds, attribution } = (await get()).body;
+    expect(grounds).toMatchObject({ hectares: 60, outline: { type: "MultiPolygon" }, entrances: [{ latitude: LAT, longitude: LON - 0.005, by_car: true }, { by_car: false }] });
+    expect(grounds.outline.coordinates[0][0][0]).toEqual([LON - 0.005, 51.118]); expect(attribution.map((a: { name: string }) => a.name)).toContain(GROUNDS);
+    expect((await here(`${LAT + 0.003},${LON + 0.003}`)).body).toMatchObject({ on_course: true, venue_id: id, venues: [{ venue_id: id }], attribution: [{ name: GROUNDS }] });
+    expect((await here(`${LAT + 0.02},${LON}`)).body).toMatchObject({ on_course: false, venue_id: null, venues: [{ venue_id: id }] });
+    for (const bad of ["", "51", "95,0", "a,b"]) expect((await here(bad)).status).toBe(400);
   });
 });
 describe("what's nearby", () => {

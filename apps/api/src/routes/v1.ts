@@ -15,6 +15,7 @@ import { ask } from "../services/ask.js";
 import { conditionsAt } from "../services/conditions.js";
 import { aboutVenue } from "../services/describe.js";
 import { cardSummary } from "../services/card-summary.js";
+import { whereAmI } from "../services/grounds.js";
 import { placeOf, recalls, whenToPlay } from "../services/places.js";
 import { picturesOf } from "../services/photos.js";
 import { richnessOf } from "../services/richness.js";
@@ -243,6 +244,12 @@ v1.post("/match", async (c) => {
 v1.get("/venues/:id/conditions", async (c) => {
   c.header("Cache-Control", "private, max-age=600");
   return c.json(await conditionsAt(c.env, new D1Adapter(c.env.CORE_DB), c.req.param("id"), fixtureFilter(c.env, "v")));
+});
+
+/** Which course somebody is standing on. The position isn't kept. */
+v1.get("/here", async (c) => {
+  c.header("Cache-Control", "private, no-store");
+  return c.json(await whereAmI(new D1Adapter(c.env.CORE_DB), c.req.query("at") ?? "", fixtureFilter(c.env, "v")));
 });
 
 /** The year's weather, the best months to play, height above sea level, and the kitchen's hygiene rating. */

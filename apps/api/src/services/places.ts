@@ -8,17 +8,18 @@ import type { SqlDb } from "../lib/db.js";
 import { badRequest, notFound } from "../lib/errors.js";
 import { nowIso } from "../lib/ids.js";
 import { get } from "./fetcher.js";
+import { groundsAt } from "./grounds.js";
 
 export const CLIMATE = "NASA POWER climate averages", HEIGHT = "Copernicus ground height", HYGIENE = "Food hygiene ratings (UK)", RECALLS = "Golf product recalls (US)", RECALLS_UK = "Golf product recalls (UK)", LAND = "ESA WorldCover land cover", FINE = "CHELSA climate averages";
 /** Degrees along each side of a square. */
-export const SIDE = { climate: 5, height: 5, land: 5, fine: 2, hygiene: 2, near: 1 } as const;
+export const SIDE = { climate: 5, height: 5, land: 5, fine: 2, hygiene: 2, near: 1, grounds: 0.5 } as const;
 type Kind = keyof typeof SIDE;
 
 export const blockOf = (side: number, lat: number, lon: number) => `${Math.floor(lat / side) * side || 0},${Math.floor(lon / side) * side || 0}`;
 
 export interface Credit { name: string; licence: string; attribution: string | null; terms_url: string | null }
 
-async function read<T>(db: SqlDb, kind: Kind | "recalls" | "airports" | "areas", block: string): Promise<{ data: T; credit: Credit; at: string } | null> {
+export async function readBlock<T>(db: SqlDb, kind: Kind | "recalls" | "airports" | "areas", block: string): Promise<{ data: T; credit: Credit; at: string } | null> {
   const r = await db.first<Credit & { json: string; at: string }>(
     `SELECT b.json, b.at, s.name, s.licence, s.attribution, s.terms_url FROM place_blocks b JOIN sources s ON s.name = b.source
      WHERE b.kind = ? AND b.block = ? AND s.review_status = 'approved' AND s.can_store = 1`, [kind, block]);
@@ -33,7 +34,7 @@ export const climateCell = (lat: number, lon: number) => `${Math.round((lat + 90
 type ClimateBlock = Record<string, number[][]>;
 
 async function climate(db: SqlDb, lat: number, lon: number) {
-  const [b, closer] = await Promise.all([read<ClimateBlock>(db, "climate", blockOf(SIDE.climate, lat, lon)), atPlace<number[][]>(db, "fine", lat, lon)]);
+  const [b, closer] = await Promise.all([readBlock<ClimateBlock>(db, "climate", blockOf(SIDE.climate, lat, lon)), atPlace<number[][]>(db, "fine", lat, lon)]);
   const wide = b?.data[climateCell(lat, lon)];
   if (!b || !wide || wide.length !== 7) return null;
   // Inland, a hill or a valley can be ten degrees away from the average around it. The closer figures cover the
@@ -47,7 +48,7 @@ async function climate(db: SqlDb, lat: number, lon: number) {
 const NEAR_M = 1500;
 /** What's kept for the nearest place we hold, from a square of figures by position. */
 async function atPlace<T>(db: SqlDb, kind: "height" | "land" | "fine", lat: number, lon: number): Promise<{ v: T; credit: Credit } | null> {
-  const b = await read<Record<string, T>>(db, kind, blockOf(SIDE[kind], lat, lon));
+  const b = await readBlock<Record<string, T>>(db, kind, blockOf(SIDE[kind], lat, lon));
   if (!b) return null;
   let best: { v: T; m: number } | null = null;
   for (const [k, v] of Object.entries(b.data)) {
@@ -96,7 +97,7 @@ export function kitchensAt(all: Kitchen[], name: string, lat: number, lon: numbe
 }
 
 async function kitchens(db: SqlDb, name: string, lat: number, lon: number) {
-  const b = await read<Kitchen[]>(db, "hygiene", blockOf(SIDE.hygiene, lat, lon));
+  const b = await readBlock<Kitchen[]>(db, "hygiene", blockOf(SIDE.hygiene, lat, lon));
   if (!b) return null;
   const at = kitchensAt(b.data, name, lat, lon);
   return at.length ? { ratings: at.map(([n, , , rating, inspected, id, scheme]) => ({ name: n, rating, out_of: scheme === "FHRS" && /^\d$/.test(rating) ? 5 : null, inspected_on: inspected, url: `https://ratings.food.gov.uk/business/${id}` })), credit: b.credit } : null;
@@ -132,7 +133,7 @@ export function airportsFor(all: Airport[], lat: number, lon: number): (Near & {
 async function nearby(db: SqlDb, lat: number, lon: number) {
   // A place just over the line is in the next square.
   const squares = [...new Set([-0.1, 0.1].flatMap((a) => [-0.15, 0.15].map((o) => blockOf(SIDE.near, lat + a, lon + o))))];
-  const [spots, air] = await Promise.all([Promise.all(squares.map((b) => read<Spot[]>(db, "near", b))), read<Airport[]>(db, "airports", "all")]);
+  const [spots, air] = await Promise.all([Promise.all(squares.map((b) => readBlock<Spot[]>(db, "near", b))), readBlock<Airport[]>(db, "airports", "all")]);
   const got = spots.flatMap((b) => b ?? []);
   if (!got.length && !air) return null;
   const at = nearest(got.flatMap((b) => b.data), lat, lon);
@@ -148,13 +149,13 @@ export async function placeOf(db: SqlDb, venueId: string, live: string) {
     `SELECT v.id, v.name, v.country_code, v.latitude, v.longitude FROM venues v WHERE v.id = ? AND v.status = 'published' ${live}`, [venueId]);
   if (!v) throw notFound("Venue not found");
   if (v.latitude === null || v.longitude === null) throw notFound("We don't know where this venue is yet");
-  const [year, high, ground, food, near] = await Promise.all([climate(db, v.latitude, v.longitude), height(db, v.latitude, v.longitude), land(db, v.latitude, v.longitude), v.country_code === "GB" ? kitchens(db, v.name ?? "", v.latitude, v.longitude) : null, nearby(db, v.latitude, v.longitude)]);
+  const [year, high, ground, food, near, own] = await Promise.all([climate(db, v.latitude, v.longitude), height(db, v.latitude, v.longitude), land(db, v.latitude, v.longitude), v.country_code === "GB" ? kitchens(db, v.name ?? "", v.latitude, v.longitude) : null, nearby(db, v.latitude, v.longitude), groundsAt(db, v.name ?? "", v.latitude, v.longitude)]);
   const strip = <T extends { credit: Credit }>(x: T | null) => { if (!x) return null; const { credit: _, ...rest } = x; return rest; };
   const weather = strip(year); if (weather) delete (weather as Partial<typeof weather>).closer;
   return {
-    venue_id: v.id, name: v.name, altitude_m: high?.altitude_m ?? null, relief_m: high?.relief_m ?? null, setting: strip(ground), climate: weather as Omit<NonNullable<typeof weather>, "closer"> | null, hygiene: food?.ratings ?? [],
+    venue_id: v.id, name: v.name, altitude_m: high?.altitude_m ?? null, relief_m: high?.relief_m ?? null, setting: strip(ground), climate: weather as Omit<NonNullable<typeof weather>, "closer"> | null, hygiene: food?.ratings ?? [], grounds: strip(own),
     nearby: near && { stay: near.stay, station: near.station, airports: near.airports, golf_shops: near.golf_shops, driving_ranges: near.driving_ranges, indoor_golf: near.indoor_golf, attribution: near.credits },
-    attribution: [...[year, year?.closer ? { credit: year.closer } : null, high, ground, food].flatMap((x) => (x ? [x.credit] : [])), ...(near?.credits ?? [])],
+    attribution: [...[year, year?.closer ? { credit: year.closer } : null, high, ground, food, own].flatMap((x) => (x ? [x.credit] : [])), ...(near?.credits ?? [])],
   };
 }
 
@@ -202,7 +203,7 @@ export async function refreshRecalls(db: SqlDb): Promise<string | null> {
 }
 
 export async function recalls(db: SqlDb, q: string | null) {
-  const lists = (await Promise.all(LISTS.map((l) => read<Recall[]>(db, "recalls", l.block)))).flatMap((b) => b ?? []);
+  const lists = (await Promise.all(LISTS.map((l) => readBlock<Recall[]>(db, "recalls", l.block)))).flatMap((b) => b ?? []);
   const words = (q ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   const all = lists.flatMap((b) => b.data).map((r) => ({ ...r, country: r.country ?? "US" })).sort((a, b) => b.date.localeCompare(a.date));
   return {
@@ -227,7 +228,7 @@ const BEST = (months: Area[3]) => { const top = Math.max(...months.map((m) => m[
 /** Where the weather usually suits golf. With a month, the best places in it come first. */
 export async function whenToPlay(db: SqlDb, month: number | null, country: string | null) {
   if (month !== null && !(Number.isInteger(month) && month >= 1 && month <= 12)) throw badRequest("bad_month", "month is a number from 1 to 12");
-  const b = await read<Area[]>(db, "areas", "all");
+  const b = await readBlock<Area[]>(db, "areas", "all");
   const rows = (b?.data ?? []).filter((a) => !country || a[1] === country.toUpperCase()).map(([name, country_code, courses, months]) => {
     const best = BEST(months);
     return { name, country_code, courses, best_months: best, best_in_words: monthsInWords(best) || null, months: months.map(([score, high_c, rain_mm, wind_ms, daylight_h], i) => ({ month: i + 1, score, high_c, rain_mm, wind_ms, daylight_h })) };
