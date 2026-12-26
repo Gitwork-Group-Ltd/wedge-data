@@ -2,7 +2,8 @@ import { type ApiError, useLoad } from "../api.js";
 import { fmtTime } from "../ui.js";
 
 interface Hour { time: string; temp_c: number | null; wind_ms: number | null; gust_ms: number | null; wind_from_deg: number | null; rain_mm: number | null; rain_chance: number | null; warnings: string[]; carry_percent: number | null }
-interface Forecast { forecast_from: string; daylight: { sunrise: string; sunset: string }[]; best_time: { from: string; to: string } | null; ground: { last_24h_mm: number; last_7d_mm: number; gauge_km: number } | null; hours: Hour[]; attribution: { name: string; licence: string; attribution: string | null; terms_url: string | null }[] }
+interface Alert { kind: string; level: string; title: string; area: string | null; from: string | null; until: string | null; url: string }
+interface Forecast { forecast_from: string; alerts: Alert[] | null; daylight: { sunrise: string; sunset: string }[]; best_time: { from: string; to: string } | null; ground: { last_24h_mm: number; last_7d_mm: number; gauge_km: number } | null; hours: Hour[]; attribution: { name: string; licence: string; attribution: string | null; terms_url: string | null }[] }
 
 const POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const point = (deg: number | null) => (deg === null ? "" : ` ${POINTS[Math.round(deg / 45) % 8]}`);
@@ -22,6 +23,8 @@ export function Conditions({ id }: { id: string }) {
       <div className="section-head"><h2 id="weather">Weather</h2></div>
       {e ? <p className="muted">{e.message}</p> : !d ? <p className="loading" role="status">Getting the forecast…</p> : (
         <>
+          {!!d.alerts?.length && <div className="notice notice-warn"><h3>Warnings nearby</h3><ul>{d.alerts.map((a) => (
+            <li key={a.title + a.area}><a href={a.url} target="_blank" rel="noreferrer">{a.title}</a>{a.area && `, ${a.area}`}{a.until ? `. Until ${fmtTime(a.until)}` : a.from && `. Updated ${fmtTime(a.from)}`}</li>))}</ul></div>}
           <dl className="facts">
             <div><dt>Best time to play</dt><dd>{d.best_time ? `${fmtTime(d.best_time.from)} to ${clock(d.best_time.to)}` : "None in the next two days"}</dd></div>
             {d.daylight[0] && <div><dt>Daylight</dt><dd>{clock(d.daylight[0].sunrise)} to {clock(d.daylight[0].sunset)}</dd></div>}

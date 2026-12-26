@@ -1,6 +1,6 @@
 /**
- * What a venue's surroundings say about it: the weather through the year, height above sea level, and the kitchen's
- * hygiene rating. Also product recalls. All of it is kept by map square and looked up when asked for.
+ * What a venue's surroundings say about it: the weather through the year, height above sea level, the kitchen's
+ * hygiene rating, and what's nearby. Also product recalls. All of it is kept by map square and looked up when asked for.
  */
 import { distanceM, keyWords, similarity } from "@hub/matching";
 import { monthsInWords, yearOfGolf, type MonthIn } from "@hub/scoring";
@@ -9,16 +9,16 @@ import { notFound } from "../lib/errors.js";
 import { nowIso } from "../lib/ids.js";
 import { get } from "./fetcher.js";
 
-export const CLIMATE = "NASA POWER climate averages", HEIGHT = "Copernicus ground height", HYGIENE = "Food hygiene ratings (UK)", RECALLS = "Golf product recalls (US)";
+export const CLIMATE = "NASA POWER climate averages", HEIGHT = "Copernicus ground height", HYGIENE = "Food hygiene ratings (UK)", RECALLS = "Golf product recalls (US)", RECALLS_UK = "Golf product recalls (UK)";
 /** Degrees along each side of a square. */
-export const SIDE = { climate: 5, height: 5, hygiene: 2 } as const;
+export const SIDE = { climate: 5, height: 5, hygiene: 2, near: 1 } as const;
 type Kind = keyof typeof SIDE;
 
 export const blockOf = (side: number, lat: number, lon: number) => `${Math.floor(lat / side) * side || 0},${Math.floor(lon / side) * side || 0}`;
 
 export interface Credit { name: string; licence: string; attribution: string | null; terms_url: string | null }
 
-async function read<T>(db: SqlDb, kind: Kind | "recalls", block: string): Promise<{ data: T; credit: Credit; at: string } | null> {
+async function read<T>(db: SqlDb, kind: Kind | "recalls" | "airports", block: string): Promise<{ data: T; credit: Credit; at: string } | null> {
   const r = await db.first<Credit & { json: string; at: string }>(
     `SELECT b.json, b.at, s.name, s.licence, s.attribution, s.terms_url FROM place_blocks b JOIN sources s ON s.name = b.source
      WHERE b.kind = ? AND b.block = ? AND s.review_status = 'approved' AND s.can_store = 1`, [kind, block]);
@@ -79,21 +79,62 @@ async function kitchens(db: SqlDb, name: string, lat: number, lon: number) {
   return at.length ? { ratings: at.map(([n, , , rating, inspected, id, scheme]) => ({ name: n, rating, out_of: scheme === "FHRS" && /^\d$/.test(rating) ? 5 : null, inspected_on: inspected, url: `https://ratings.food.gov.uk/business/${id}` })), credit: b.credit } : null;
 }
 
+/** What a place is: s somewhere to stay, t a train station, g a golf shop, r a driving range, i indoor golf. */
+export type Spot = [kind: "s" | "t" | "g" | "r" | "i", name: string, lat: number, lon: number, site: string | null];
+/** [name, code, latitude, longitude, passengers a year in thousands]. */
+export type Airport = [string, string, number, number, number];
+export interface Near { name: string; km: number; url: string | null }
+/** How far is still worth knowing about, in km, and how many to show. */
+const REACH = { s: [10, 4], t: [8, 1], g: [25, 2], r: [15, 2], i: [25, 2] } as const;
+const km = (lat: number, lon: number, a: number, o: number) => Math.round(distanceM({ lat, lon }, { lat: a, lon: o }) / 100) / 10;
+
+/** The nearest few of each kind. A venue's own range or hotel shares its spot, so it comes out at 0 km. */
+export function nearest(all: Spot[], lat: number, lon: number): Record<Spot[0], Near[]> {
+  const out: Record<Spot[0], Near[]> = { s: [], t: [], g: [], r: [], i: [] };
+  for (const [k, name, a, o, site] of all) {
+    if (Math.abs(a - lat) > 0.25 || !out[k]) continue;
+    const d = km(lat, lon, a, o);
+    if (d <= REACH[k][0]) out[k].push({ name, km: d, url: site && `https://${site}` });
+  }
+  for (const k of Object.keys(out) as Spot[0][]) out[k] = out[k].sort((a, b) => a.km - b.km).slice(0, REACH[k][1]);
+  return out;
+}
+/** The nearest airport, and a bigger one if it isn't much further: nobody flies to a golf trip through an airfield. */
+export function airportsFor(all: Airport[], lat: number, lon: number): (Near & { code: string })[] {
+  const by = all.map(([name, code, a, o, size]) => ({ name, code, km: km(lat, lon, a, o), size, url: null })).filter((x) => x.km <= 200).sort((a, b) => a.km - b.km);
+  const first = by[0], big = by.find((x) => x.size >= 5000 && x.km <= 120);
+  return [first, big !== first ? big : undefined].flatMap((x) => (x ? [{ name: x.name, code: x.code, km: x.km, url: x.url }] : []));
+}
+
+async function nearby(db: SqlDb, lat: number, lon: number) {
+  // A place just over the line is in the next square.
+  const squares = [...new Set([-0.1, 0.1].flatMap((a) => [-0.15, 0.15].map((o) => blockOf(SIDE.near, lat + a, lon + o))))];
+  const [spots, air] = await Promise.all([Promise.all(squares.map((b) => read<Spot[]>(db, "near", b))), read<Airport[]>(db, "airports", "all")]);
+  const got = spots.flatMap((b) => b ?? []);
+  if (!got.length && !air) return null;
+  const at = nearest(got.flatMap((b) => b.data), lat, lon);
+  return {
+    stay: at.s, station: at.t[0] ?? null, airports: air ? airportsFor(air.data, lat, lon) : [], golf_shops: at.g, driving_ranges: at.r, indoor_golf: at.i,
+    credits: [...(got[0] ? [got[0].credit] : []), ...(air ? [air.credit] : [])],
+  };
+}
+
 /** Everything about where a venue is. Parts we don't have are null. */
 export async function placeOf(db: SqlDb, venueId: string, live: string) {
   const v = await db.first<{ id: string; name: string | null; country_code: string | null; latitude: number | null; longitude: number | null }>(
     `SELECT v.id, v.name, v.country_code, v.latitude, v.longitude FROM venues v WHERE v.id = ? AND v.status = 'published' ${live}`, [venueId]);
   if (!v) throw notFound("Venue not found");
   if (v.latitude === null || v.longitude === null) throw notFound("We don't know where this venue is yet");
-  const [year, high, food] = await Promise.all([climate(db, v.latitude, v.longitude), height(db, v.latitude, v.longitude), v.country_code === "GB" ? kitchens(db, v.name ?? "", v.latitude, v.longitude) : null]);
+  const [year, high, food, near] = await Promise.all([climate(db, v.latitude, v.longitude), height(db, v.latitude, v.longitude), v.country_code === "GB" ? kitchens(db, v.name ?? "", v.latitude, v.longitude) : null, nearby(db, v.latitude, v.longitude)]);
   const strip = <T extends { credit: Credit }>(x: T | null) => { if (!x) return null; const { credit: _, ...rest } = x; return rest; };
   return {
     venue_id: v.id, name: v.name, altitude_m: high?.altitude_m ?? null, relief_m: high?.relief_m ?? null, climate: strip(year), hygiene: food?.ratings ?? [],
-    attribution: [year, high, food].flatMap((x) => (x ? [x.credit] : [])),
+    nearby: near && { stay: near.stay, station: near.station, airports: near.airports, golf_shops: near.golf_shops, driving_ranges: near.driving_ranges, indoor_golf: near.indoor_golf, attribution: near.credits },
+    attribution: [...[year, high, food].flatMap((x) => (x ? [x.credit] : [])), ...(near?.credits ?? [])],
   };
 }
 
-export interface Recall { id: string; date: string; title: string; product: string | null; hazard: string | null; remedy: string | null; units: string | null; url: string }
+export interface Recall { id: string; country: "US" | "GB"; date: string; title: string; product: string | null; hazard: string | null; remedy: string | null; units: string | null; url: string }
 
 const text = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.replace(/\s+/g, " ").trim().slice(0, max) : null);
 /** The US regulator's list. Toys and party games with "golf" in the name aren't golf equipment. */
@@ -101,30 +142,49 @@ const text = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v
 export const readRecalls = (body: any): Recall[] => (Array.isArray(body) ? body : []).flatMap((r: any): Recall[] => {
   const title = text(r?.Title, 300), url = text(r?.URL, 400), date = text(r?.RecallDate, 40)?.slice(0, 10);
   if (!title || !date || !/^\d{4}-\d\d-\d\d$/.test(date) || !url?.startsWith("https://www.cpsc.gov/") || !/\bgolf/i.test(title) || /\btoys?\b|billiard|lead paint/i.test(title)) return [];
-  return [{ id: String(r.RecallNumber ?? r.RecallID).slice(0, 40), date, title, product: text(r.Products?.[0]?.Name, 200), hazard: text(r.Hazards?.[0]?.Name, 400), remedy: text(r.Remedies?.[0]?.Name, 400), units: text(r.Products?.[0]?.NumberOfUnits, 200), url }];
+  return [{ id: String(r.RecallNumber ?? r.RecallID).slice(0, 40), country: "US", date, title, product: text(r.Products?.[0]?.Name, 200), hazard: text(r.Hazards?.[0]?.Name, 400), remedy: text(r.Remedies?.[0]?.Name, 400), units: text(r.Products?.[0]?.NumberOfUnits, 200), url }];
 }).sort((a, b) => b.date.localeCompare(a.date));
 
+/** The UK's list, from GOV.UK. Its search also finds things that only mention golf in passing. */
+/* eslint-disable-next-line @typescript-eslint/no-explicit-any -- as above */
+export const readUkRecalls = (body: any): Recall[] => (Array.isArray(body?.results) ? body.results : []).flatMap((r: any): Recall[] => {
+  const title = text(r?.title, 300), date = text(r?.public_timestamp, 40)?.slice(0, 10), link = String(r?.link ?? "");
+  const m = /^Product (?:Safety Report|Recall)s?: (.+?)\s*\((\d{4}-\d{4})\)$/.exec(title ?? "");
+  if (!m || !date || !/^\d{4}-\d\d-\d\d$/.test(date) || !/^\/product-safety-alerts-reports-recalls\/[\w-]+$/.test(link) || !/\bgolf/i.test(`${title} ${r.description ?? ""}`)) return [];
+  return [{ id: m[2]!, country: "GB", date, title: title!, product: m[1]!, hazard: text(r.description, 400), remedy: null, units: null, url: `https://www.gov.uk${link}` }];
+}).sort((a: Recall, b: Recall) => b.date.localeCompare(a.date));
+
+const LISTS = [
+  { source: RECALLS, block: "all", url: "https://www.saferproducts.gov/RestWebServices/Recall?format=json&RecallTitle=golf", read: readRecalls },
+  { source: RECALLS_UK, block: "gb", url: "https://www.gov.uk/api/search.json?q=golf&filter_format=product_safety_alert_report_recall&count=100", read: readUkRecalls },
+];
 const WEEK = 7 * 24 * 3600_000;
-/** Looks for new recalls once a week. Says what it did, or null when it isn't time. */
+/** Looks for new recalls once a week, one country's list at a time. Says what it did, or null when it isn't time. */
 export async function refreshRecalls(db: SqlDb): Promise<string | null> {
-  if (!(await db.first("SELECT 1 FROM sources WHERE name = ? AND review_status = 'approved' AND can_store = 1", [RECALLS]))) return null;
-  const had = await db.first<{ json: string; at: string }>("SELECT json, at FROM place_blocks WHERE kind = 'recalls' AND block = 'all'");
-  if (had && Date.now() - Date.parse(had.at) < WEEK) return null;
-  const res = await get("https://www.saferproducts.gov/RestWebServices/Recall?format=json&RecallTitle=golf", { accept: "application/json" });
-  const list = typeof res === "string" || !res.ok ? [] : readRecalls(await res.json().catch(() => null));
-  const old = had ? (JSON.parse(had.json) as Recall[]) : [];
-  // An empty answer is far likelier to be a fault than every recall being withdrawn. Either way, it waits a week.
-  const keep = list.length ? list : old;
-  await db.run("INSERT INTO place_blocks (kind, block, source, json, at) VALUES ('recalls', 'all', ?, ?, ?) ON CONFLICT(kind, block) DO UPDATE SET json = excluded.json, at = excluded.at", [RECALLS, JSON.stringify(keep), nowIso()]);
-  const fresh = keep.filter((r) => !old.some((o) => o.id === r.id)).length;
-  return fresh ? `Found ${fresh} golf ${fresh === 1 ? "recall" : "recalls"}` : "Checked for recalls, none new";
+  const ok = await db.all<{ name: string }>("SELECT name FROM sources WHERE name IN (?, ?) AND review_status = 'approved' AND can_store = 1", [RECALLS, RECALLS_UK]);
+  for (const l of LISTS.filter((x) => ok.some((s) => s.name === x.source))) {
+    const had = await db.first<{ json: string; at: string }>("SELECT json, at FROM place_blocks WHERE kind = 'recalls' AND block = ?", [l.block]);
+    if (had && Date.now() - Date.parse(had.at) < WEEK) continue;
+    const res = await get(l.url, { accept: "application/json" });
+    const list = typeof res === "string" || !res.ok ? [] : l.read(await res.json().catch(() => null));
+    const old = had ? (JSON.parse(had.json) as Recall[]) : [];
+    // An empty answer is far likelier to be a fault than every recall being withdrawn. Either way, it waits a week.
+    const keep = list.length ? list : old;
+    await db.run("INSERT INTO place_blocks (kind, block, source, json, at) VALUES ('recalls', ?, ?, ?, ?) ON CONFLICT(kind, block) DO UPDATE SET json = excluded.json, at = excluded.at", [l.block, l.source, JSON.stringify(keep), nowIso()]);
+    const fresh = keep.filter((r) => !old.some((o) => o.id === r.id)).length;
+    return fresh ? `Found ${fresh} golf ${fresh === 1 ? "recall" : "recalls"}` : "Checked for recalls, none new";
+  }
+  return null;
 }
 
 export async function recalls(db: SqlDb, q: string | null) {
-  const b = await read<Recall[]>(db, "recalls", "all");
+  const lists = (await Promise.all(LISTS.map((l) => read<Recall[]>(db, "recalls", l.block)))).flatMap((b) => b ?? []);
   const words = (q ?? "").toLowerCase().split(/\s+/).filter(Boolean);
-  const all = b?.data ?? [];
-  return { data: all.filter((r) => { const t = `${r.title} ${r.product ?? ""} ${r.date}`.toLowerCase(); return words.every((w) => t.includes(w)); }), checked_at: b?.at ?? null, attribution: b ? [b.credit] : [] };
+  const all = lists.flatMap((b) => b.data).map((r) => ({ ...r, country: r.country ?? "US" })).sort((a, b) => b.date.localeCompare(a.date));
+  return {
+    data: all.filter((r) => { const t = `${r.title} ${r.product ?? ""} ${r.date}`.toLowerCase(); return words.every((w) => t.includes(w)); }),
+    checked_at: lists.map((b) => b.at).sort()[0] ?? null, attribution: lists.map((b) => b.credit),
+  };
 }
 
 export type Climb = [altitude_m: number, range_m: number, holes: (number | null)[]];

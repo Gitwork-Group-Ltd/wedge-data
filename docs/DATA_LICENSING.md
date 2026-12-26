@@ -46,6 +46,22 @@ So the hub:
 - Apache-2.0 asks for a copy of the licence and a note of changes with any copy we pass on. The attribution says the rows were changed by Wedge. The licence text still has to be added before a bulk export leaves Wedge.
 - Emails and social links are never read. Mobile numbers are dropped, because they are often a person's.
 
+## Places around a course
+
+These are kept in the main database, by map square, each with its credit shown where it appears.
+
+| Source | Licence | What we take |
+|---|---|---|
+| NASA POWER | CC BY 4.0 | Average weather by month |
+| Copernicus 30 m height model | Free, including commercial use, with its credit line | Height above sea level, and how much the ground varies |
+| Food Standards Agency | Open Government Licence v3.0 | Kitchen hygiene ratings |
+| US CPSC and GOV.UK | Public domain, Open Government Licence v3.0 | Golf product recalls |
+| Environment Agency and US National Weather Service | Open Government Licence v3.0, public domain | Flood and weather warnings, asked for live |
+| Overture Maps places | CDLA-Permissive-2.0 and Apache-2.0 | Names, positions and websites of places nearby |
+| Wikidata | CC0 1.0 | Airports |
+
+How far each mapped hole climbs is worked out from OpenStreetMap lines, so it's in the OpenStreetMap database and not here.
+
 ## The AI agent
 
 - It only reads sources marked `can_use_with_ai`.
