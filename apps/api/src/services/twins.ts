@@ -58,6 +58,7 @@ async function merge(env: Env, db: SqlDb, by: string, drop: Listing, keep: Listi
   // The provider's club and the course map follow, unless the one that stays already has its own.
   if (env.LICENSED_DB && (await allowed(env, "provider_reference"))) await new D1Adapter(env.LICENSED_DB).run("UPDATE lic_clubs SET wedge_id = ?1 WHERE wedge_id = ?2 AND NOT EXISTS (SELECT 1 FROM lic_clubs WHERE wedge_id = ?1)", [keep.id, drop.id]);
   if (await allowed(env, "osm")) await new D1Adapter(env.OSM_DB).run("UPDATE osm_courses SET wedge_id = CASE WHEN EXISTS (SELECT 1 FROM osm_courses WHERE wedge_id = ?1) THEN NULL ELSE ?1 END WHERE wedge_id = ?2", [keep.id, drop.id]);
+  if (await allowed(env, "open_cards")) await new D1Adapter(env.OSM_DB).run("UPDATE open_cards SET wedge_id = ? WHERE wedge_id = ?", [keep.id, drop.id]);
 }
 
 /** Today's look, once. Returns how many it merged. */

@@ -101,6 +101,10 @@ export interface Source {
 }
 export interface MapHole { n: number | null; ref: string | null; par: number | null; si: number | null; course: string | null; line: string }
 export interface OsmCourse { id: string; name: string | null; grade: "A" | "B" | "C" | "D"; holes: number; holes_par: number; holes_si: number; greens: number; tees: number; latitude: number; longitude: number; data_date: string; /** Metres each green is above its tee, in the order of holes_list. */ climbs?: (number | null)[] | null; holes_list: MapHole[]; shapes: Record<string, string[] | undefined> }
+export interface OpenCard {
+  id: string; name: string; club: string | null; holes: number; par: number | null; data_date: string;
+  card: { par: number[]; si: number[] | null; par_w?: number[]; si_w?: number[]; tees: { name: string; yards: number; lengths: number[]; pars?: Record<string, number>; ratings: { who: "men" | "women" | null; rating: number | null; slope: number | null }[] }[] };
+}
 export interface LicCourse { id: string; name: string | null; holes_count: number | null; par_total: number | null; has_card: 0 | 1; greens: number; problems: string | null }
 export interface Licensed { club: { id: string; name: string; country_code: string | null; region: string | null; locality: string | null; latitude: number | null; longitude: number | null; address: string | null; postcode: string | null; website: string | null; phone: string | null; maybe_id: string | null; linked: number }; courses: LicCourse[] }
 type Pair<T> = { men: T; women: T };

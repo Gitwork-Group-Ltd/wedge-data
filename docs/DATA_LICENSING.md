@@ -11,6 +11,7 @@ Nothing is imported unless its source is in the registry, a person has approved 
 | Open data | If its licence allows | If its licence allows | Attribution is served with the data |
 | Club websites | Individual facts, with link and date | If the registry entry allows | No descriptions, photos, logos or maps |
 | OpenStreetMap | In its own database only | Off until confirmed | See below |
+| yardage-hub scorecards | In the OpenStreetMap database only | Off until confirmed | See below |
 | golfapi.io | Yes, in its own database only | No. Shown to people who sign in | Its terms allow storing and combining, and forbid passing it on as a dataset or API. See below |
 | Other paid providers | No | No | Compare only |
 | Wedge's notes (wiki, meetings, releases) | In their own database only | No | People who sign in, and keys an admin allows |
@@ -38,6 +39,8 @@ So the hub:
 - Bulk data comes from Geofabrik extracts, not public Overpass servers. Geofabrik cut every connection from the build machine on 23 December 2026, so the first check used the OpenStreetMap layer in the Overture Maps release instead. It is the same data under the same licence, and the same rules apply. The course maps came from the planet file that OpenStreetMap's own AWS bucket serves for bulk use.
 - Anything worked out from OpenStreetMap positions counts as OpenStreetMap-derived. That includes ground heights read at the greens it maps.
 - OpenStreetMap is never used to pick, correct or remove rows in the venue directory.
+- The scorecards from [yardage-hub](https://github.com/lukhed/yardage-hub-data) are under the ODbL too, because they're built on OpenStreetMap. They sit in the same separate database, under the same rules, as a source of their own that can be blocked without losing the maps. Credit: "Course data from yardage-hub (lukeheide.com/sports/yardage-hub), including OpenStreetMap data (© OpenStreetMap contributors), under the ODbL."
+- yardage-hub says its yardages, ratings and slopes come from published scorecards and contributors. Its record of where each value came from is in its release file, which hasn't been checked yet.
 
 ## Overture Maps venues
 

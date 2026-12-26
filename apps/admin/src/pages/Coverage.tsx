@@ -5,7 +5,7 @@ import { countryName, Empty, fmtDate, fmtTime, Loaded, StatCard, Tag, Title } fr
 
 interface Against { clubs: number; matched: number; cards: number; own_cards: number; green_clubs: number; mapped: number }
 interface Row extends Against { code: string; venues: number; holes: number; websites: number; history: number }
-interface Data extends StandingData { at: string; countries: Row[]; maps: number; days: (Against & { day: string })[] }
+interface Data extends StandingData { at: string; countries: Row[]; maps: number; open_cards: number; days: (Against & { day: string })[] }
 
 const n = (x: number) => x.toLocaleString("en-GB");
 const FIRST = 25;
@@ -71,8 +71,9 @@ export function Coverage() {
               <ul className="stats">
                 <StatCard icon="map" label="Our own venues" value={sum("venues")} caption={`In ${d.countries.filter((c) => c.venues).length} countries. ${n(sum("websites"))} with a website`} href="#/courses" />
                 <StatCard icon="golf-hole" label="Our own scorecards" value={sum("own_cards")} caption="Read from club websites, or sent in, and approved" href="#/courses" />
+                <StatCard icon="document" label="Open scorecards" value={d.open_cards} caption="Free, from yardage-hub. United States only so far" href="#/courses" />
                 <StatCard icon="globe" label="Course maps" value={d.maps} caption="From OpenStreetMap" href="#/courses" />
-                <StatCard icon="document" label="Holes known" value={sum("holes")} caption={`${n(sum("history"))} with a designer or opening year`} href="#/sources" />
+                <StatCard icon="golf-hole" label="Holes known" value={sum("holes")} caption={`${n(sum("history"))} with a designer or opening year`} href="#/sources" />
               </ul>
               <section className="panel" aria-labelledby="by-country">
                 <div className="section-head"><div>

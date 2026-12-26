@@ -2,9 +2,10 @@ import { useRef, useState, type ReactNode } from "react";
 import { Conditions } from "./Conditions.js";
 import { InShort, Surroundings } from "./Place.js";
 import { fv, roleAtLeast, type CourseSnapshot, type VenueSnapshot } from "@hub/schema";
-import { api, useLoad, type ApiError, type Counts, type CourseDetail, type Licensed, type Me, type OsmCourse, type Place, type Picture, type Places, type Richness, type Tournament } from "../api.js";
+import { api, useLoad, type ApiError, type Counts, type CourseDetail, type Licensed, type Me, type OpenCard, type OsmCourse, type Place, type Picture, type Places, type Richness, type Tournament } from "../api.js";
 import { Choose, Table, useKept, type Column, type Sort } from "../Table.js";
 import { countryName, Dialog, Empty, ErrorBox, fmtDate, fmtTime, fmtValue, Initials, Loaded, plural, Score, Search, Tag, Title, useSettled, WedgeMark } from "../ui.js";
+import { OpenCards } from "./OpenCards.js";
 import { CourseMap, HoleTable } from "./CourseMap.js";
 import { Scorecard } from "./Scorecard.js";
 
@@ -144,7 +145,7 @@ function Hosted({ list }: { list: Tournament[] }) {
 }
 
 export function Venue({ id, me }: { id: string; me: Me }) {
-  const load = useLoad<CourseDetail & { courses: Place["courses"]; ids: { system: string; value: string; method: string }[]; licensed: Licensed | null; osm: OsmCourse[]; richness: Richness; pictures: Picture[]; tournaments: Tournament[]; merged: { id: string; name: string | null } | null }>(`/venues/${id}`);
+  const load = useLoad<CourseDetail & { courses: Place["courses"]; ids: { system: string; value: string; method: string }[]; licensed: Licensed | null; osm: OsmCourse[]; open: OpenCard[]; richness: Richness; pictures: Picture[]; tournaments: Tournament[]; merged: { id: string; name: string | null } | null }>(`/venues/${id}`);
   return (
     <Loaded load={load}>
       {(d) => {
@@ -166,7 +167,7 @@ export function Venue({ id, me }: { id: string; me: Me }) {
             <Title sub={d.current ? `Version ${d.current.version}, published ${fmtDate(d.history[0]?.published_at)}` : "From the provider. We don't hold our own data on this venue yet."}>{String((s && fv(s.fields, "name")) ?? p?.club.name ?? "Unnamed venue")}</Title>
             <dl className="facts">
               <div><dt>Courses</dt><dd>{p?.courses.length || d.courses.length || "None yet"}</dd></div>
-              <div><dt>Scorecards</dt><dd>{p?.courses.filter((c) => c.has_card).length || "None yet"}</dd></div>
+              <div><dt>Scorecards</dt><dd>{(p?.courses.filter((c) => c.has_card).length ?? 0) + d.open.length || "None yet"}</dd></div>
               <div><dt>Holes mapped</dt><dd>{maps.reduce((n, o) => n + o.holes, 0) || "None yet"}</dd></div>
               <div><dt>Green positions</dt><dd>{p?.courses.reduce((n, c) => n + c.greens, 0) || "None yet"}</dd></div>
             </dl>
@@ -175,7 +176,7 @@ export function Venue({ id, me }: { id: string; me: Me }) {
             <Completeness r={d.richness} />
             <section className="panel">
               <div className="section-head"><h2>Courses here</h2></div>
-              {d.courses.length === 0 && !p?.courses.length ? <Empty title="No courses yet">No source we hold has a scorecard for this venue.</Empty> : (
+              {d.courses.length === 0 && !p?.courses.length ? <Empty title="No courses yet">{d.open.length > 0 ? "There's an open scorecard further down." : "No source we hold has a scorecard for this venue."}</Empty> : (
                 <ul className="rows">
                   {d.courses.map((c) => {
                     const body = <><span className="row-title">{c.name ?? "Unnamed course"}</span><span className="row-meta">{[c.holes_count && `${c.holes_count} holes`, c.par_total && `par ${c.par_total}`].filter(Boolean).join(", ")}</span>{c.version ? <Tag tone="good">Version {c.version}</Tag> : <Tag>Not published</Tag>}</>;
@@ -194,6 +195,7 @@ export function Venue({ id, me }: { id: string; me: Me }) {
             <Hosted list={d.tournaments} />
             <Conditions id={id} />
             <Surroundings id={id} />
+            <OpenCards list={d.open} />
             {maps.map((o) => <section className="panel" key={o.id}><div className="section-head"><h2>{o.name ?? "Course map"}</h2></div><CourseMap course={o} /><HoleTable course={o} /></section>)}
             <section className="panel">
               <div className="section-head"><h2>Details</h2></div>

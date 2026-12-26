@@ -21,9 +21,18 @@ export interface Card {
   tees: { name: string | null; colour: string | null; lengths: (number | null)[]; rating: { men: number | null; women: number | null }; slope: { men: number | null; women: number | null } }[];
 }
 
+/** What the open scorecards' source is called in the registry. */
+export const OPEN_CARDS = "yardage-hub";
+export interface OpenCard {
+  par: number[]; si: number[] | null; par_w?: number[]; si_w?: number[];
+  tees: { name: string; yards: number; lengths: number[]; /** Holes whose par is different from these tees. */ pars?: Record<string, number>; ratings: { who: "men" | "women" | null; rating: number | null; slope: number | null }[] }[];
+}
+
 /** Fails closed: block the source on the Sources page and its data is gone from every screen at once. */
-export async function allowed(env: Env, kind: "provider_reference" | "osm"): Promise<boolean> {
-  return !!(await new D1Adapter(env.CORE_DB).first("SELECT 1 AS ok FROM sources WHERE kind = ? AND review_status = 'approved' AND can_store = 1 LIMIT 1", [kind]));
+export async function allowed(env: Env, kind: "provider_reference" | "osm" | "open_cards"): Promise<boolean> {
+  // The open scorecards share the map's licence and its database, but they're a source of their own to approve or block.
+  const cards = kind === "open_cards";
+  return !!(await new D1Adapter(env.CORE_DB).first(`SELECT 1 AS ok FROM sources WHERE kind = ?1 AND name ${cards ? "=" : "<>"} ?2 AND review_status = 'approved' AND can_store = 1 LIMIT 1`, [cards ? "osm" : kind, OPEN_CARDS]));
 }
 
 const COURSE_COLS = "id, name, holes_count, par_total, has_card, greens, problems";
@@ -57,13 +66,30 @@ export async function osmVenue(env: Env, wedgeId: string) {
   return rows.map(({ holes_json, shapes_json, ...r }) => ({ ...r, holes_list: JSON.parse(holes_json) as MapHoleIn[], shapes: JSON.parse(shapes_json) as Record<string, string[]>, climbs: high[r.id]?.[2] ?? null, altitude_m: high[r.id]?.[0] ?? null }));
 }
 
+/** Scorecards under the map's open licence. A club with three nines has a card for each pair, so there can be several. */
+export async function openCards(env: Env, wedgeId: string) {
+  if (!(await allowed(env, "open_cards"))) return [];
+  const rows = await new D1Adapter(env.OSM_DB).all<{ id: string; name: string; club: string | null; holes: number; par: number | null; card_json: string; data_date: string }>(
+    "SELECT id, name, club, holes, par, card_json, data_date FROM open_cards WHERE wedge_id = ? ORDER BY holes DESC, name LIMIT 8", [wedgeId]);
+  return rows.map(({ card_json, ...r }) => ({ ...r, card: JSON.parse(card_json) as OpenCard }));
+}
+
 /** The mapped holes at a venue in words and yards, for the AI. Whole course maps would be far too much to read. */
 export async function holesAt(env: Env, wedgeId: string) {
   const maps = (await osmVenue(env, wedgeId)).filter((m) => m.holes > 0).slice(0, 3);
   const yd = (m: number) => Math.round(m * 1.0936);
+  const cards = (await openCards(env, wedgeId)).slice(0, 3);
   return {
     venue_id: wedgeId, source: "OpenStreetMap", measured: "Yards along the line of play, from a map",
     ...(maps.length ? {} : { note: "No holes are mapped here yet" }),
+    ...(cards.length ? {
+      scorecards_from: "yardage-hub, printed on the club's card. Where it disagrees with the map, the card is right",
+      scorecards: cards.map((c) => ({
+        name: c.name, holes: c.holes, par: c.par,
+        tees: c.card.tees.map((t) => [`${t.name}: ${t.yards} yd`, ...t.ratings.map((r) => [r.who, r.rating !== null && `course rating ${r.rating}`, r.slope !== null && `slope ${r.slope}`].filter(Boolean).join(" "))].join(", ")),
+        each: c.card.par.map((p, i) => `${i + 1}: par ${p}${c.card.si ? `, SI ${c.card.si[i]}` : ""}, ${c.card.tees.map((t) => t.lengths[i]).join("/")} yd`),
+      })),
+    } : {}),
     courses: maps.map((m) => {
       const g = guideFor(m.holes_list, m.shapes, m.climbs), s = summary(g);
       return {

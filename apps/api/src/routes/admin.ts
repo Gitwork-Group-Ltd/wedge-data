@@ -45,7 +45,7 @@ import { aboutVenue } from "../services/describe.js";
 import { placeOf, recalls, whenToPlay } from "../services/places.js";
 import { decideClaim, headSnapshot, proposalDetail, rejectProposal, submitProposal, type ClaimInput } from "../services/proposals.js";
 import { publishProposal, rollback, type WarningAck } from "../services/publish.js";
-import { licensedCourse, licensedTotals, licensedVenue, osmTotals, osmVenue, browse, tallyUp, searchEverything } from "../services/layered.js";
+import { licensedCourse, licensedTotals, licensedVenue, openCards, osmTotals, osmVenue, browse, tallyUp, searchEverything } from "../services/layered.js";
 
 export const admin = new Hono<AppBindings>();
 
@@ -568,14 +568,14 @@ admin.get("/:root{courses|venues|equipment}/:id", requireUser("viewer"), async (
     `SELECT id, version, published_by, published_at, note, rollback_of, proposal_id, snapshot_hash FROM publications WHERE root_type = ? AND root_id = ? ORDER BY version DESC`,
     [rootType, id],
   );
-  const [licensed, osm] = rootType === "venue" ? await Promise.all([licensedVenue(c.env, id), osmVenue(c.env, id)]) : [null, []];
+  const [licensed, osm, open] = rootType === "venue" ? await Promise.all([licensedVenue(c.env, id), osmVenue(c.env, id), openCards(c.env, id)]) : [null, [], []];
   const kept = !head && rootType === "equipment" ? await keptBack(db, rootType, id) : null;
   if (!head && history.length === 0 && !licensed && !kept) throw notFound();
   const where = rootType === "venue" ? (await db.first<{ name: string | null; latitude: number | null; longitude: number | null }>("SELECT name, latitude, longitude FROM venues WHERE id = ? AND status = 'published'", [id])) ?? (licensed ? { name: licensed.club.name, latitude: licensed.club.latitude, longitude: licensed.club.longitude } : { name: null, latitude: null, longitude: null }) : null;
   const more = rootType === "venue" ? {
     courses: await db.all(`SELECT c.id, c.name, c.holes_count, c.par_total, (SELECT p.version FROM published_heads h JOIN publications p ON p.id = h.publication_id WHERE h.root_type = 'course' AND h.root_id = c.id) AS version FROM courses c WHERE c.venue_id = ? ORDER BY c.normalised_name`, [id]),
     ids: await db.all("SELECT system, value, method FROM external_ids WHERE entity_type = 'venue' AND entity_id = ? AND status = 'linked' ORDER BY system", [id]),
-    licensed, osm, richness: (await richnessOf(c.env, [id])).get(id), pictures: await picturesOf(db, id),
+    licensed, osm, open, richness: (await richnessOf(c.env, [id])).get(id), pictures: await picturesOf(db, id),
     tournaments: await tournamentsAt(db, { id, ...where! }),
     merged: head ? null : await db.first("SELECT k.id, k.name FROM venues v JOIN venues k ON k.id = v.merged_into WHERE v.id = ?", [id]),
   } : {};

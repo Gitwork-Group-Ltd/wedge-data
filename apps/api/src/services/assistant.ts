@@ -69,7 +69,7 @@ const NOTES: ReadTool[] = [
 
 /** Worked out from OpenStreetMap, so it stays on the hub's own screens until its licence is settled. */
 const MAPS: ReadTool[] = [{
-  name: "holes_at_venue", description: "Every mapped hole at one golf club: par, stroke index, yards from each tee, which way it bends, green size, bunkers, water to carry, and how far the green is above the tee. Measured from a map, not taken from a scorecard. Use it for how a course or hole plays, its longest or shortest holes, or its hazards.",
+  name: "holes_at_venue", description: "Every hole we know at one golf club. From a map: par, stroke index, yards from each tee, which way it bends, green size, bunkers, water to carry, and how far the green is above the tee. From the printed scorecard, for some clubs in the United States: yards from every set of tees, course rating and slope. Use it for how a course or hole plays, its longest or shortest holes, its hazards, or its tees and ratings.",
   inputSchema: obj({ venue_id: text }, ["venue_id"]), run: (env, _t, a) => holesAt(env, str(a, "venue_id", { required: true, max: 100 })!),
 }];
 
