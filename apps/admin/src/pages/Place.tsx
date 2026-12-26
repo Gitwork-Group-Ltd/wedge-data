@@ -5,7 +5,7 @@ interface Month { month: number; high_c: number; low_c: number; rain_mm: number;
 interface Credit { name: string; licence: string; attribution: string | null; terms_url: string | null }
 interface Near { name: string; km: number; url: string | null }
 interface Nearby { stay: Near[]; station: Near | null; airports: (Near & { code: string })[]; golf_shops: Near[]; driving_ranges: Near[]; indoor_golf: Near[]; attribution: Credit[] }
-interface Grounds { hectares: number; outline: { coordinates: [number, number][][][] }; entrances: { latitude: number; longitude: number; by_car: boolean }[] }
+interface Grounds { hectares: number; source: string; outline: { coordinates: [number, number][][][] }; entrances: { latitude: number; longitude: number; by_car: boolean }[] }
 interface PlaceData {
   altitude_m: number | null; relief_m: number | null; climate: { exact: boolean; best_months: number[]; best_in_words: string | null; months: Month[] } | null;
   hygiene: { name: string; rating: string; out_of: number | null; inspected_on: string | null; url: string }[]; nearby: Nearby | null; attribution: Credit[];
@@ -49,7 +49,7 @@ function Outline({ g }: { g: Grounds }) {
   const gates = g.entrances.filter((e) => e.by_car);
   return (
     <svg className="outline" role="img" viewBox={`0 0 ${Math.round(wide * unit) + 20} ${Math.round(tall * unit) + 20}`}>
-      <title>{`Outline of the course, north at the top, with ${gates.length ? plural(gates.length, "entrance") : "no entrances"} for cars marked`}</title>
+      <title>{`Outline of the course, north at the top${gates.length ? `, with ${plural(gates.length, "entrance")} for cars marked` : ""}`}</title>
       <path fillRule="evenodd" d={g.outline.coordinates.flat().map((ring) => `M${ring.map((p) => px(p).join(" ")).join("L")}Z`).join("")} />
       {gates.map((e) => { const [x, y] = px([e.longitude, e.latitude]); return <circle key={`${x},${y}`} cx={x} cy={y} r="6" />; })}
     </svg>
@@ -65,7 +65,7 @@ function TheLand({ g, credits }: { g: Grounds; credits: Credit[] }) {
         <div><dt>Size</dt><dd>{Math.round(g.hectares)} hectares</dd><dd className="aside">{Math.round(g.hectares * 2.471)} acres</dd></div>
         {!!cars.length && <div><dt>Entrances for cars</dt>{cars.slice(0, 4).map((e, i) => <dd key={`${e.latitude},${e.longitude}`}><a href={`https://www.google.com/maps/search/?api=1&query=${e.latitude},${e.longitude}`} target="_blank" rel="noreferrer">{`Entrance ${i + 1} on a map`}</a></dd>)}</div>}
       </dl>
-      <p className="muted">The land the course sits on. Dots are entrances for cars. <Credits list={credits} /></p>
+      <p className="muted">The land the course sits on.{!!cars.length && " Dots are entrances for cars."} <Credits list={credits} /></p>
     </section>
   );
 }
@@ -80,7 +80,7 @@ export function InShort({ id }: { id: string }) {
 export function Surroundings({ id }: { id: string }) {
   const d = useLoad<PlaceData>(`/venues/${id}/place`).data;
   if (!d || (!d.climate && d.altitude_m === null && !d.setting && !d.hygiene.length && !d.nearby && !d.grounds)) return null;
-  const map = d.attribution.filter((a) => a.name === "OS Open Greenspace");
+  const map = d.attribution.filter((a) => a.name === d.grounds?.source);
   const credits = d.attribution.filter((a) => !map.includes(a) && !d.nearby?.attribution.some((x) => x.name === a.name));
   return (
     <>

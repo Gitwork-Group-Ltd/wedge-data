@@ -7,6 +7,7 @@ import { blockOf, readBlock, SIDE } from "./places.js";
 export const GROUNDS = "OS Open Greenspace";
 /** A loop of points in hundred-thousandths of a degree: latitude and longitude of the first, then the step to each one after. */
 export type Loop = number[];
+/** Other countries' maps come the same way, each under its own source: BD TOPO (France), TOP10NL (Netherlands) and LIPAS (Finland). Only the British one has gates. */
 /** Name on the map, hectares, each piece of land as its outside loop then any holes in it, and gates as [latitude, longitude, 1 for cars]. */
 export type Ground = [name: string | null, hectares: number, pieces: Loop[][], gates: [number, number, 0 | 1][]];
 
@@ -44,9 +45,9 @@ function metresTo(g: Ground, lat: number, lon: number): number {
 }
 
 const EXTRA = new Set("golf club course links park the and of at hotel resort spa country centre center complex leisure municipal public driving range golfing society ltd limited gc".split(" "));
-/** One name's own words all have to be in the other. Wimbledon Common and Royal Wimbledon are neighbours, not the same club. */
+/** "Golf d'Albi" is the golf course at Albi, not at "dalbi". One name's own words all have to be in the other. Wimbledon Common and Royal Wimbledon are neighbours, not the same club. */
 export function sameClub(a: string, b: string): boolean {
-  const [few, many] = [a, b].map((s) => keyWords(s).filter((w) => !EXTRA.has(w) && !/^\d+$/.test(w))).sort((x, y) => x.length - y.length) as [string[], string[]];
+  const [few, many] = [a, b].map((s) => keyWords(s.replace(/(^|[\s-])[dl]['’]/gi, "$1")).filter((w) => !EXTRA.has(w) && !/^\d+$/.test(w))).sort((x, y) => x.length - y.length) as [string[], string[]];
   return few.length > 0 && few.every((w) => many.some((m) => similarity(w, m) >= 0.85));
 }
 /** How far a venue's pin can be from its own land: a clubhouse is often over the road, and some pins are only for the village. */
@@ -63,7 +64,7 @@ export async function groundsAt(db: SqlDb, name: string, lat: number, lon: numbe
   const g = b && groundOf(b.data, name, lat, lon);
   if (!g) return null;
   return {
-    hectares: g[1],
+    hectares: g[1], source: b.credit.name,
     /** GeoJSON, so longitude comes first. */
     outline: { type: "MultiPolygon" as const, coordinates: g[2].map((piece) => piece.map((l) => points(l).map(([a, o]) => [o, a]))) },
     entrances: g[3].map(([latitude, longitude, car]) => ({ latitude, longitude, by_car: car === 1 })), credit: b.credit,
