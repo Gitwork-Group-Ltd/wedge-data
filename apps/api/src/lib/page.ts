@@ -100,8 +100,18 @@ const BOOK = /\btee[-\s]?(times?|off times?|bookings?|reservations?)\b|\b(book|r
 const NOT_GOLF = /lesson|coach|table|restaurant|event|wedding|room|hotel|stay|simulator|society|venue hire|member|log ?in|competition|voucher|range|foot ?golf|mini ?golf|adventure/i;
 /** Companies whose sites do nothing but take golf bookings. A plain "Book" is enough for these. */
 const BOOKERS = /(^|\.)(brsgolf\.com|golfnow\.[a-z.]+|teeofftimes\.co\.uk|chronogolf\.[a-z.]+|teesnap\.net|foreupsoftware\.com|ezlinksgolf\.com|cps\.golf|quick18\.com|miclub\.com\.au|teeitup\.(com|golf)|nexxchange\.com)$/i;
+/** Somewhere a golfer can really book: not a front page, a login, a price list, a contact form, crazy golf or a shortened link. */
+export function bookable(url: string): boolean {
+  let u: URL;
+  try { u = new URL(url); } catch { return false; }
+  const at = u.pathname + u.search, front = /^\/?$/.test(u.pathname) && !u.search;
+  const sure = /visitor-?_?booking|book-?_?a-?_?tee/i.test(u.pathname) && !/log-?in/i.test(at);
+  return sure || !(front && !(BOOKERS.test(u.hostname) && u.hostname.split(".").length > 2 && !u.hostname.startsWith("www."))) &&
+    !/contact|green-?_?fees?\b|prices|information|how-?to-?book|log-?in|returnurl|crazy|adventure|mini-?golf|foot-?golf|restaurant|lesson|simulator|enquir/i.test(at) &&
+    !/^(www\.)?(cutt\.ly|bit\.ly|tinyurl\.com|t\.co|goo\.gl|ow\.ly|rb\.gy|linktr\.ee|(www\.)?facebook\.com|instagram\.com)$/i.test(u.hostname);
+}
 function bookingLink(found: { url: string; text: string }[]): string | null {
-  const score = (l: { url: string; text: string }) => { const known = BOOKERS.test(new URL(l.url).hostname); return NOT_GOLF.test(l.text) ? 0 : BOOK.test(l.text) ? (known ? 3 : 2) : known && /\bbook/i.test(l.text) ? 1 : 0; };
+  const score = (l: { url: string; text: string }) => { if (!bookable(l.url)) return 0; const known = BOOKERS.test(new URL(l.url).hostname); return NOT_GOLF.test(l.text) ? 0 : BOOK.test(l.text) ? (known ? 3 : 2) : known && /\bbook/i.test(l.text) ? 1 : 0; };
   const best = found.map((l) => ({ l, n: score(l) })).filter((x) => x.n).sort((a, b) => b.n - a.n)[0];
   if (!best) return null;
   const u = new URL(best.l.url);

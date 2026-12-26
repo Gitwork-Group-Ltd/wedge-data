@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { plainFacts, usefulLinks } from "../../../agent/read.mjs";
 import { D1Adapter } from "../src/lib/db.js";
 import { problem } from "../src/lib/problems.js";
-import { readHtml } from "../src/lib/page.js";
+import { bookable, readHtml } from "../src/lib/page.js";
 import { JOBS, jobsNow, nextRun, runJobs } from "../src/services/jobs.js";
 import { kindOnPage } from "../src/services/organise.js";
 import { linkMaps } from "../src/services/link.js";
@@ -90,6 +90,10 @@ describe("facts that don't need a model", () => {
     expect(facts("<h2>Pro shop</h2><table><tr><td>Monday - Friday</td><td>06:30 - 22:00</td></tr><tr><td>Sat &amp; Sun</td><td>7am to dusk</td></tr></table>")).toEqual({ opening_hours: "Mon to Fri 06:30 to 22:00, Sat to Sun 07:00 to dusk" });
     expect(facts(`<h2>Golf course</h2><p>Mon - Sun 7am - 8pm</p><h2>Bar</h2><p>Mon - Sun 11am - 11pm</p>`)).toEqual({ opening_hours: "Mon to Sun 07:00 to 20:00" });
     for (const t of [list(all.slice(0, 5), () => "7am - 6pm"), `<h2>Restaurant</h2>${list(all, () => "12pm - 9pm")}`, list(all, () => "9 - 5"), `<p>Mon - Sun 7am - 8pm</p><p>Lovely</p><p>Mon - Sun 9am - 5pm</p>`]) expect(facts(t), t).toEqual({});
+  });
+  it("offers a booking link only when it goes somewhere you can book", () => {
+    for (const url of ["https://visitors.brsgolf.com/dunes", "https://dunes.example.test/green-fees/visitor-booking/", "https://1a2b.play.teeitup.golf/", "https://dunes.intelligentgolf.example/visitorbooking/"]) expect(bookable(url), url).toBe(true);
+    for (const url of ["https://dunes.example.test/", "https://dunes.example.test/contact", "https://members.brsgolf.com/dunes/login", "https://dunes.example.test/book?ref=CRAZYGOLF", "https://cutt.ly/abc", "nonsense"]) expect(bookable(url), url).toBe(false);
   });
   it("takes the phone number from a link you can ring, when there's only one", () => {
     const facts = (t: string) => readHtml(t, "https://dunes.example.test/").facts;

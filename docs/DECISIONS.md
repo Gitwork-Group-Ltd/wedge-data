@@ -158,3 +158,5 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - Opening times are kept only when they cover a whole normal week. The reader puts one together itself when a site lists its days in a table. One day's hours, holiday notices and price lists are dropped.
 - A designer has to be a person's name in a sentence about the course. Web agencies, committees and "designed to PGA standards" are dropped. The AI's answers go through the same checks as everything else.
 - Phone numbers come from a site's own "tap to call" links, when there's only one, so the AI is no longer asked for them.
+- A booking link has to lead somewhere a golfer can book. Front pages, logins, price lists, contact forms, crazy golf and shortened links are dropped.
+- A venue whose name plainly says it's a golf club or course, in any of the languages we cover, is sorted without the AI unless there's another place right beside it. That's about two thirds of them.

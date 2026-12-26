@@ -3,6 +3,7 @@
  * comes off the venue, and the club's website goes back on the reading list to be read properly.
  */
 import { designerIn, holesIn, wholeWeek, yearIn } from "../../../../agent/read.mjs";
+import { bookable } from "../lib/page.js";
 import type { SqlDb } from "../lib/db.js";
 import { nowIso } from "../lib/ids.js";
 import { withdraw } from "./publish.js";
@@ -16,6 +17,7 @@ export function stands(field: string, value: unknown, words: string): boolean {
   if (field === "opening_hours") return wholeWeek(String(value));
   if (field === "designer") return designerIn(words, String(value))?.value === value;
   if (field === "opened_year") return yearIn(words, Number(value));
+  if (field === "booking_url") return bookable(String(value));
   return field !== "holes_total" || holesIn(words, Number(value));
 }
 
@@ -28,7 +30,7 @@ export async function recheckFacts(db: SqlDb, actor: string): Promise<string | n
   const batch = await db.all<{ id: string }>("SELECT id FROM proposals WHERE id > ? AND created_via = 'agent' AND state = 'approved' ORDER BY id LIMIT ?", [after, TAKE]);
   const claims = await db.all<{ id: string; proposal_id: string; entity_id: string; field: string; value_json: string; evidence: string }>(
     `SELECT id, proposal_id, entity_id, field, value_json, evidence FROM claims WHERE proposal_id IN (SELECT value FROM json_each(?)) AND entity_type = 'venue' AND status = 'approved'
-       AND field IN ('designer','opened_year','holes_total','opening_hours') AND evidence IS NOT NULL ORDER BY proposal_id`, [JSON.stringify(batch.map((b) => b.id))]);
+       AND field IN ('designer','opened_year','holes_total','opening_hours','booking_url') AND evidence IS NOT NULL ORDER BY proposal_id`, [JSON.stringify(batch.map((b) => b.id))]);
   const wrong = claims.filter((c) => !stands(c.field, JSON.parse(c.value_json), c.evidence));
   const venues = [...new Set(wrong.map((c) => c.entity_id))].slice(0, FIX);
   for (const v of venues) await withdraw(db, actor, v, wrong.filter((c) => c.entity_id === v), "Read before the checks were tightened, and doesn't pass them now");
