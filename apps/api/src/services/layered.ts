@@ -98,7 +98,7 @@ function dress(p: PlaceRow, licensed: boolean, f: Fact[]): LayeredPlace {
     cards: f.filter((x) => x.has_card).length, greens: f.filter((x) => x.greens > 0).length, yards: long?.yards ?? null, par: long?.par_total ?? null, holes: long?.holes_count ?? null,
   };
 }
-const KIND = /^(course|range|indoor|mini_golf|shop_or_lessons|other|unsure)$/;
+const KIND = /^(course|short_course|range|indoor|mini_golf|shop_or_lessons|other|unsure)$/;
 /** Ours and the clubs only the provider has, added up. */
 function together(ours: Count[], known: Record<string, number>): Count[] {
   const count = new Map(ours.map((c) => [c.code, c.n]));

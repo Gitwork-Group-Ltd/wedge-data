@@ -11,6 +11,9 @@ it("says what it knows and nothing else", () => {
   expect(describe({ ...club, name: "Somewhere", locality: null, region: null, country_code: null, kind: "unsure" }, null, [])).toEqual([]);
   expect(describe({ ...club, designer: "Ada Fictional", opened_year: 1895, par: 72 }, null, [])[1]).toBe("It opened in 1895 and was designed by Ada Fictional, and the par is 72.");
 });
+it("doesn't let a pitch and putt pass for a full course", () => {
+  expect(describe({ ...club, name: "Madeup Pitch & Putt" }, null, [])[0]).toBe("Madeup Pitch & Putt is an 18-hole short golf course in Fife, the United Kingdom.");
+});
 it("counts tournaments by name", () => {
   const t = (series: string | null, year: number, name = "x") => ({ series, year, name });
   expect(describe(club, null, [t("The Invented Cup", 2001), t("The Invented Cup", 2005), t(null, 2007, "2007 Imaginary Masters")])[1]).toBe("It has hosted the Invented Cup (twice, last in 2005) and the Imaginary Masters (2007).");
@@ -38,4 +41,16 @@ it("serves it with the credit for every source used", async () => {
   expect(r.body.text).toContain("Fictional Links Golf Club is"); expect(r.body.attribution.length).toBeGreaterThan(0);
   expect((await h.json("/v1/venues/nope/about", { token: h.tokens.read_api })).status).toBe(404);
   expect((await h.json(`/admin/api/venues/${id}/about`, { as: VIEWER })).body.sentences).toEqual(r.body.sentences);
+});
+
+it("lists pitch and putts on their own, unless one has been filed as something else", async () => {
+  for (const [v, name] of [["v5", "madeup pitch and putt"], ["v6", "madeup par 3 range"]] as const) {
+    await h.db.run("INSERT INTO venues (id, status, name, normalised_name, country_code, is_fixture, created_at, updated_at) VALUES (?1, 'published', ?2, ?2, 'GB', 1, '2026-01-01', '2026-01-01')", [v, name]);
+    await h.db.run("INSERT INTO publications (id, root_type, root_id, version, snapshot_json, snapshot_hash, published_by, published_at, is_fixture) VALUES ('p' || ?1, 'venue', ?1, 1, '{}', ?1, 'x', '2026-01-01', 1)", [v]);
+    await h.db.run("INSERT INTO published_heads (root_type, root_id, publication_id, updated_at) VALUES ('venue', ?1, 'p' || ?1, '2026-01-01')", [v]);
+  }
+  await h.db.run("INSERT INTO venue_sorts (venue_id, kind, sorted_at, accepted_at) VALUES ('v6', 'range', '2026-01-01', '2026-01-01')", []);
+  const list = async (q: string) => (await h.json(`/v1/venues?${q}`, { token: h.tokens.read_api })).body.data.map((v: { id: string; short_course: boolean }) => [v.id, v.short_course]);
+  expect(await list("kind=short_course")).toEqual([["v5", true]]);
+  expect(await list("q=madeup")).toEqual([["v5", true], ["v6", false]]);
 });

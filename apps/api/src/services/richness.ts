@@ -8,6 +8,7 @@
 import type { Env } from "../env.js";
 import { D1Adapter, type SqlDb } from "../lib/db.js";
 import { allowed } from "./layered.js";
+import { SHORT_SQL } from "./organise.js";
 import { aerialCountries } from "./photos.js";
 
 /** `ours` reads a venue as v, `theirs` a provider's club as k. `osm` is a list worked out in OpenStreetMap's own database. */
@@ -94,7 +95,7 @@ export async function inBand(env: Env, o: Pick) {
   const [from, to] = o.band === "green" ? [GREEN, 101] : o.band === "amber" ? [AMBER, GREEN] : o.band === "red" ? [0, AMBER] : [0, 101];
   const words = o.words ?? [];
   const q = bind(`WITH mine AS MATERIALIZED (SELECT v.id, v.normalised_name AS name, ${mask("ours")} AS m FROM venues v WHERE v.status = 'published' AND (?5 = '' OR v.country_code = ?5)
-      AND (?8 = '' OR EXISTS (SELECT 1 FROM venue_sorts t WHERE t.venue_id = v.id AND t.kind = ?8))${words.map((_, i) => ` AND (v.normalised_name LIKE ?${i + 9} OR lower(v.locality) LIKE ?${i + 9})`).join("")}${o.among ? ` AND v.id ${o.among.not ? "NOT " : ""}IN (SELECT value FROM json_each(?${words.length + 9}))` : ""})
+      AND (?8 = '' OR ${o.kind === "short_course" ? `EXISTS (SELECT 1 FROM (SELECT 1) LEFT JOIN venue_sorts s ON s.venue_id = v.id WHERE ${SHORT_SQL})` : "EXISTS (SELECT 1 FROM venue_sorts t WHERE t.venue_id = v.id AND t.kind = ?8)"})${words.map((_, i) => ` AND (v.normalised_name LIKE ?${i + 9} OR lower(v.locality) LIKE ?${i + 9})`).join("")}${o.among ? ` AND v.id ${o.among.not ? "NOT " : ""}IN (SELECT value FROM json_each(?${words.length + 9}))` : ""})
     SELECT id, COUNT(*) OVER () AS n FROM (SELECT id, name, ${score("m")} AS s FROM mine)
     WHERE s >= ${from} AND s < ${to} ORDER BY ${o.named ? "" : `s ${o.up ? "" : "DESC"}, `}name LIMIT ?6 OFFSET ?7`, await lists(env, db, null));
   const rows = await db.all<{ id: string; n: number }>(q.sql, [...q.params, o.country, o.size, (o.page - 1) * o.size, o.kind ?? "", ...words.map((w) => `%${w}%`), ...(o.among ? [JSON.stringify(o.among.ids)] : [])]);

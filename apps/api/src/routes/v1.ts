@@ -20,7 +20,7 @@ import { picturesOf } from "../services/photos.js";
 import { richnessOf } from "../services/richness.js";
 import { SOURCE, tournaments, tournamentsAt } from "../services/tournaments.js";
 import { indexable, lookUp } from "../services/search.js";
-import { KINDS } from "../services/organise.js";
+import { KINDS, SHORT_SQL } from "../services/organise.js";
 import { csv, matchVenues, parsePoint, parseWanted, venuesNear } from "../services/lookup.js";
 
 export const v1 = new Hono<AppBindings>();
@@ -150,7 +150,8 @@ v1.get("/venues", async (c) => {
   const limit = Math.min(Math.max(Number(c.req.query("limit") ?? 50) || 50, 1), 200);
   const near = c.req.query("near");
   const kind = c.req.query("kind") ?? "";
-  if (kind && !(KINDS as readonly string[]).includes(kind)) throw badRequest("invalid_field", `kind must be one of ${KINDS.join(", ")}`);
+  const short = kind === "short_course";
+  if (kind && !short && !(KINDS as readonly string[]).includes(kind)) throw badRequest("invalid_field", `kind must be one of ${KINDS.join(", ")} or short_course`);
   if (near) {
     if (q || country || kind || c.req.query("cursor")) throw badRequest("invalid_field", "near can't be combined with q, country, kind or cursor");
     const km = Number(c.req.query("within_km") ?? 25);
@@ -159,16 +160,16 @@ v1.get("/venues", async (c) => {
   }
   // One or two letters match the start of a name. Three or more match anywhere in it.
   const named = !q ? "" : indexable(q) ? "AND v.rowid IN (SELECT rowid FROM venues_fts WHERE venues_fts MATCH ?)" : "AND v.normalised_name >= ? AND v.normalised_name < ?";
-  const rows = await db.all<{ id: string }>(
-    `SELECT v.id, v.name, v.english_name, v.country_code, v.region, v.locality, v.latitude, v.longitude, s.kind, s.part_of, p.version, p.published_at,
+  const rows = await db.all<{ id: string; short_course: 0 | 1 }>(
+    `SELECT v.id, v.name, v.english_name, v.country_code, v.region, v.locality, v.latitude, v.longitude, s.kind, ${SHORT_SQL} AS short_course, s.part_of, p.version, p.published_at,
        (SELECT COUNT(*) FROM courses c WHERE c.venue_id = v.id AND c.status = 'published' ${fixtureFilter(c.env, "c")}) AS course_count
      FROM venues v JOIN published_heads h ON h.root_type = 'venue' AND h.root_id = v.id JOIN publications p ON p.id = h.publication_id
        LEFT JOIN venue_sorts s ON s.venue_id = v.id AND s.accepted_at IS NOT NULL
-     WHERE v.status = 'published' ${fixtureFilter(c.env, "v")} AND v.id > ? AND (? = '' OR v.country_code = ?) ${named} AND (? = '' OR s.kind = ?)
+     WHERE v.status = 'published' ${fixtureFilter(c.env, "v")} AND v.id > ? AND (? = '' OR v.country_code = ?) ${named} AND ${short ? SHORT_SQL : "(? = '' OR s.kind = ?)"}
      ORDER BY v.id LIMIT ?`,
-    [c.req.query("cursor") ?? "", country, country, ...(q ? (indexable(q) ? [`normalised_name : ${lookUp([q])}`] : [q, `${q}\u{10ffff}`]) : []), kind, kind, limit + 1],
+    [c.req.query("cursor") ?? "", country, country, ...(q ? (indexable(q) ? [`normalised_name : ${lookUp([q])}`] : [q, `${q}\u{10ffff}`]) : []), ...(short ? [] : [kind, kind]), limit + 1],
   );
-  const page = rows.slice(0, limit);
+  const page = rows.slice(0, limit).map((r) => ({ ...r, short_course: !!r.short_course }));
   return send(c, { data: page, next_cursor: rows.length > limit ? page[page.length - 1]!.id : null });
 });
 

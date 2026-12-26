@@ -14,10 +14,12 @@ function show(c: Cell | undefined): ReactNode {
 /** The card as a golfer would read it, so a reviewer can check it against the source at a glance. */
 export function Scorecard({ holes, tees, unit }: { holes: CardHole[]; tees: { id: string; name: string }[]; unit?: string }) {
   if (holes.length === 0) return <p className="muted">No hole data.</p>;
-  const sum = (get: (h: CardHole) => Cell | undefined) => {
-    const v = holes.map((h) => get(h)).map((c) => (c?.conflict ? null : c?.now));
+  const sum = (get: (h: CardHole) => Cell | undefined, of = holes) => {
+    const v = of.map((h) => get(h)).map((c) => (c?.conflict ? null : c?.now));
     return v.every((x): x is number => typeof x === "number") ? v.reduce((a, b) => a + b, 0).toLocaleString("en-GB") : "";
   };
+  // Golfers add a card up in two halves, but only a full one has them.
+  const full = holes.length === 18;
   return (
     <div className="table-wrap" tabIndex={0} role="region" aria-label="Scorecard table">
       <table className="card">
@@ -34,7 +36,12 @@ export function Scorecard({ holes, tees, unit }: { holes: CardHole[]; tees: { id
             </tr>
           ))}
         </tbody>
-        <tfoot><tr><th scope="row">Total</th><td>{sum((h) => h.par)}</td>{tees.flatMap((t) => [<td key={t.id + "l"}>{sum((h) => h.tees[t.id]?.length)}</td>, <td key={t.id + "s"} />])}</tr></tfoot>
+        <tfoot>
+          {(["Out", "In", "Total"] as const).filter((n) => n === "Total" || full).map((n) => {
+            const of = n === "Out" ? holes.filter((h) => h.number <= 9) : n === "In" ? holes.filter((h) => h.number > 9) : holes;
+            return <tr key={n}><th scope="row">{n}</th><td>{sum((h) => h.par, of)}</td>{tees.flatMap((t) => [<td key={t.id + "l"}>{sum((h) => h.tees[t.id]?.length, of)}</td>, <td key={t.id + "s"} />])}</tr>;
+          })}
+        </tfoot>
       </table>
     </div>
   );

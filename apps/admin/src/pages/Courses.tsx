@@ -50,7 +50,7 @@ export function Courses() {
       <section className="panel">
         <Search label="Find a venue or course" hint="Any part of the name, course or town, in any order. Small spelling mistakes are fine." value={f.q} onChange={(v) => set({ q: v })} found={found}>
           <Choose label="Country" any="All countries" value={f.country} onChange={(country) => set({ country })} options={(d?.countries ?? []).map((c) => [c.code, `${countryName(c.code)} (${c.n.toLocaleString("en-GB")})`])} />
-          <Choose label="What it is" any="Anything" value={f.kind} onChange={(kind) => set({ kind })} options={[["course", "Golf courses"], ["range", "Driving ranges"], ["indoor", "Indoor golf"], ["mini_golf", "Mini golf"], ["shop_or_lessons", "Shops and lessons"], ["other", "Not places to play"], ["unsure", "AI isn't sure"]]} />
+          <Choose label="What it is" any="Anything" value={f.kind} onChange={(kind) => set({ kind })} options={[["course", "Golf courses"], ["short_course", "Pitch and putt, par 3"], ["range", "Driving ranges"], ["indoor", "Indoor golf"], ["mini_golf", "Mini golf"], ["shop_or_lessons", "Shops and lessons"], ["other", "Not places to play"], ["unsure", "AI isn't sure"]]} />
           <Choose label="How complete" any="Any" value={f.band} onChange={(band) => set({ band })} options={[["green", "Green, 75% and over"], ["amber", "Amber, 40% to 74%"], ["red", "Red, under 40%"]]} />
         </Search>
         <div className="bar-row">

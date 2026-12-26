@@ -3,7 +3,7 @@
  * nothing is made up, and it says less when we know less. Nothing from the provider or OpenStreetMap goes in.
  */
 import type { SqlDb } from "../lib/db.js";
-import { plainCourse } from "./organise.js";
+import { plainCourse, shortCourse } from "./organise.js";
 import { placeOf } from "./places.js";
 import { SOURCE, tournamentsAt, type Tournament } from "./tournaments.js";
 
@@ -23,7 +23,8 @@ const about = (n: number) => (n < 10 ? n : Math.round(n));
 export function describe(v: Known, place: Partial<Pick<Place, "altitude_m" | "relief_m" | "setting" | "climate" | "nearby">> | null, played: Pick<Tournament, "series" | "name" | "year">[]): string[] {
   const out: string[] = [];
   const course = v.kind === "course" || ((v.kind === null || v.kind === "unsure") && plainCourse(v.name));
-  const what = KIND[v.kind ?? ""] ?? (!course ? null : v.holes_total ? `${/^(8|11|18)/.test(String(v.holes_total)) ? "an" : "a"} ${v.holes_total}-hole golf course` : "a golf course");
+  const sort = shortCourse(`${v.name} ${v.english_name ?? ""}`) ? "short golf course" : "golf course";
+  const what = KIND[v.kind ?? ""] ?? (!course ? null : v.holes_total ? `${/^(8|11|18)/.test(String(v.holes_total)) ? "an" : "a"} ${v.holes_total}-hole ${sort}` : `a ${sort}`);
   const town = v.locality && !v.name.toLowerCase().includes(v.locality.toLowerCase()) ? v.locality : null;
   const where = [town, v.region !== v.locality ? v.region : null, countryName(v.country_code)].filter(Boolean).join(", ");
   if (what || where) out.push(`${v.name} is${what ? ` ${what}` : ""}${where ? ` in ${where}` : ""}.`);
