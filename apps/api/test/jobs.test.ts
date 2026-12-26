@@ -6,7 +6,7 @@ import { problem } from "../src/lib/problems.js";
 import { bookable, readHtml } from "../src/lib/page.js";
 import { JOBS, jobsNow, nextRun, runJobs } from "../src/services/jobs.js";
 import { kindOnPage } from "../src/services/organise.js";
-import { linkMaps } from "../src/services/link.js";
+import { linkMaps, linkCards } from "../src/services/link.js";
 import worker from "../src/index.js";
 import { harness, VIEWER, type Harness } from "./helpers.js";
 
@@ -133,4 +133,14 @@ it("gives a new venue the course map with its name, and never one that's taken o
     await osm.run("INSERT INTO osm_courses (id, wedge_id, name, latitude, longitude, grade, holes, holes_par, holes_si, greens, tees, holes_json, shapes_json, data_date) VALUES (?, ?, ?, ?, -1, 'A', 18, 18, 0, 18, 18, '[]', '{}', '2026-12-14')", [id, wedge, name, lat]);
   expect(await linkMaps(h.env, [{ id: "v1", name: "Fictional Heath Golf Club", lat: 51.0005, lon: -1.0005 }])).toBe(1);
   expect(await osm.all("SELECT id, wedge_id FROM osm_courses ORDER BY id", [])).toEqual([{ id: "way/1", wedge_id: "v1" }, { id: "way/2", wedge_id: null }, { id: "way/3", wedge_id: "other" }]);
+});
+
+it("gives a new venue every open scorecard that's its own, by the map it names or by the club's name", async () => {
+  await h.db.run("INSERT INTO sources (id, name, kind, licence, terms_url, date_checked, attribution, can_store, can_redistribute, can_use_with_ai, share_alike, review_status, created_by, created_at, updated_at) VALUES ('yh', 'yardage-hub', 'osm', 'x', 'https://example.test/', '2026-11-01', 'x', 1, 0, 1, 1, 'approved', 'test', '2026-01-01', '2026-01-01')");
+  const osm = new D1Adapter(h.env.OSM_DB);
+  // way/1 went to v1 in the test above, and way/3 belongs to another venue.
+  for (const [id, map, name, club] of [["a", "way/1", "Unnamed nine", null], ["b", null, "East", "Fictional Heath Golf Club"], ["c", null, "Imaginary Links", null], ["d", "way/3", "Fictional Heath Golf Club", null]] as const)
+    await osm.run("INSERT INTO open_cards VALUES (?, NULL, ?, ?, ?, 51.0004, -1, 9, 36, '{}', '2026-12-21')", [id, map, name, club]);
+  expect(await linkCards(h.env, [{ id: "v1", name: "Fictional Heath Golf Club", lat: 51.0005, lon: -1.0005 }])).toBe(2);
+  expect(await osm.all("SELECT id FROM open_cards WHERE wedge_id = 'v1' ORDER BY id", [])).toEqual([{ id: "a" }, { id: "b" }]);
 });

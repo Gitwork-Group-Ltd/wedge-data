@@ -57,6 +57,15 @@ describe("how complete each venue is", () => {
     await h.env.OSM_DB!.prepare("DELETE FROM osm_courses WHERE id IN ('h1','h2')").run();
   });
 
+  it("counts an open scorecard, because it's free", async () => {
+    const card = async () => (await richnessOf(h.env, ["b"])).get("b")!.parts.find((p) => p.key === "card")!.from;
+    const before = await card();
+    await h.env.OSM_DB!.prepare("INSERT INTO open_cards VALUES ('k1', 'b', NULL, 'Fictional', NULL, 40, -100, 18, 72, '{}', '2026-12-21')").run(); expect(await card()).toBe(before);
+    await h.db.run("INSERT INTO sources (id, name, kind, licence, terms_url, date_checked, attribution, can_store, can_redistribute, can_use_with_ai, share_alike, review_status, created_by, created_at, updated_at) VALUES ('yh', 'yardage-hub', 'osm', 'x', 'https://example.test/', '2026-11-01', 'x', 1, 0, 1, 1, 'approved', 'test', '2026-01-01', '2026-01-01')", []);
+    expect(await card()).toBe("wedge");
+    await h.db.run("DELETE FROM sources WHERE id = 'yh'", []); await h.env.OSM_DB!.prepare("DELETE FROM open_cards").run();
+  });
+
   it("adds up both sides the same way", async () => {
     const s = await standing(h.env);
     expect(s.ours).toMatchObject({ venues: 2, own: 1, amber: 1, red: 1, green: 0, average: 33, parts: { address: 2, website: 1, holes: 1, card: 0 } });

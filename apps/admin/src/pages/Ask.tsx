@@ -39,7 +39,7 @@ export function Ask() {
                   <p className="answer">{t.answer.answer}</p>
                   {t.answer.unsupported.length > 0 && <p className="notice notice-warn">Check before you use this. {t.answer.unsupported.join(", ")} {t.answer.unsupported.length === 1 ? "isn't" : "aren't"} in anything it looked up.</p>}
                   {t.answer.from.length > 0 && <p className="muted">From {t.answer.from.map((f, n) => <span key={f.id}>{n > 0 && ", "}<a href={`#/${f.kind}/${encodeURIComponent(f.id)}`}>{f.name}</a></span>)}</p>}
-                  {t.answer.osm && <p className="muted">Hole details worked out from map data <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer noopener">© OpenStreetMap contributors<span className="visually-hidden"> (opens in a new tab)</span></a>, ODbL.</p>}
+                  {t.answer.osm && <p className="muted">Hole details from map data and, for some clubs, scorecards from yardage-hub, <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer noopener">© OpenStreetMap contributors<span className="visually-hidden"> (opens in a new tab)</span></a>, ODbL.</p>}
                   {!t.answer.looked_up.length && <p className="notice notice-warn">It didn't look anything up, so don't rely on this answer.</p>}
                 </>
               )}

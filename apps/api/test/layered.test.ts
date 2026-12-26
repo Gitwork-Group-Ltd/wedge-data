@@ -4,6 +4,8 @@ import { cardProblems, SEARCH_SQL, toCard, wedgeId } from "../scripts/provider-f
 // @ts-expect-error plain JavaScript, no types
 import { linkCourse } from "../scripts/osm-file.mjs";
 // @ts-expect-error plain JavaScript, no types
+import { readCsv, toOpenCard } from "../scripts/cards-file.mjs";
+// @ts-expect-error plain JavaScript, no types
 import { countryCode, decodeLine, grid, inside } from "../scripts/geo.mjs";
 import { D1Adapter } from "../src/lib/db.js";
 import { ADMIN, fixtureSource, harness, post, VIEWER, type Harness } from "./helpers.js";
@@ -32,6 +34,7 @@ describe("the provider and map layers", () => {
     for (const [k, n] of Object.entries({ clubs: 1, linked: 0, courses: 1, cards: 1, greens: 1, "country:GB": 1 })) await lic.run("INSERT INTO lic_totals VALUES (?, ?)", [k, n]);
     await osm.run("INSERT INTO osm_courses (id, wedge_id, name, latitude, longitude, grade, holes, holes_par, holes_si, greens, tees, holes_json, shapes_json, data_date) VALUES ('way/1', 'w-1', 'Imaginary', 0.5, 0.5, 'A', 9, 9, 0, 9, 9, '[]', '{}', '2026-12-14')", []);
     await osm.run("INSERT INTO osm_totals VALUES ('courses', 1), ('holes', 9)", []);
+    await osm.run("INSERT INTO open_cards VALUES ('c1', 'w-1', 'way/1', 'East', 'Imaginary Links', 0.5, 0.5, 9, 36, ?, '2026-12-21')", [JSON.stringify({ par: Array(9).fill(4), si: null, tees: [{ name: "Blue", yards: 2700, lengths: Array(9).fill(300), ratings: [] }] })]);
   });
   afterAll(() => h.stop());
 
@@ -56,6 +59,16 @@ describe("the provider and map layers", () => {
     expect(venue.osm[0].id).toBe("way/1");
     expect((await view("/cards/golfapi:11")).body.course.card.par.men).toEqual([4]);
     expect((await view("/map")).body).toMatchObject({ licensed: { clubs: 1, cards: 1 }, osm: { courses: 1, holes: 9 } });
+  });
+
+  it("shows the open scorecards only once their own source is approved, whatever the map's state", async () => {
+    expect((await view("/venues/w-1")).body.open).toEqual([]);
+    const id = await approve("yardage-hub", "osm");
+    expect((await view("/venues/w-1")).body.open).toMatchObject([{ name: "East", club: "Imaginary Links", holes: 9, card: { tees: [{ yards: 2700 }] } }]);
+    const all = await h.db.all<{ id: string }>("SELECT id FROM sources WHERE kind = 'osm' AND id <> ?", [id]);
+    await h.db.run("UPDATE sources SET review_status = 'rejected' WHERE id = ?", [all[0]!.id]);
+    expect((await view("/venues/w-1")).body).toMatchObject({ osm: [], open: [{ id: "c1" }] });
+    await h.db.run("UPDATE sources SET review_status = 'approved' WHERE id = ?", [all[0]!.id]);
   });
 
   it("never serves either layer from the Data API", async () => {
@@ -94,5 +107,25 @@ describe("the bulk loaders", () => {
     expect(linkCourse({ name: "Imaginary Links", lat: 1.5, lon: 1.5, shapes: { edge: [SQUARE] } }, near)?.id).toBe("a");
     expect(linkCourse({ name: "Somewhere Else", lat: 1.5, lon: 1.5, shapes: { edge: [SQUARE] } }, near)).toBeNull();
     expect(linkCourse({ name: null, lat: 1.5, lon: 1.5, shapes: { edge: [SQUARE] } }, near)).toBeNull();
+  });
+});
+
+describe("open scorecards", () => {
+  const rows = (n: number, f: (i: number) => object) => Array.from({ length: n }, (_, i) => f(i + 1));
+  const holes = rows(9, (i) => ({ number: String(i), par: "4", handicap: String(i), women_par: i === 1 ? "5" : "", women_handicap: "" }));
+  const tee = (key: string, yards: number, total: string) => ({ tee: { tee_key: key, name: key, total_yardage: total }, lengths: rows(9, (i) => ({ tee_key: key, hole_number: String(i), yards: String(yards), par: "" })) });
+
+  it("keeps the tees that add up, and only indexes that make sense", () => {
+    const [good, wrong, short] = [tee("Blue", 300, "2705"), tee("White", 280, "2900"), tee("Red", 200, "")];
+    const card = toOpenCard(holes, [good.tee, wrong.tee, short.tee], [...good.lengths, ...wrong.lengths, ...short.lengths.slice(1)], [{ tee_key: "Blue", gender: "M", rating: "35.1", slope: "120" }, { tee_key: "Blue", gender: "", rating: "", slope: "300" }]);
+    expect(card.tees).toEqual([{ name: "Blue", yards: 2700, lengths: Array(9).fill(300), ratings: [{ who: "men", rating: 35.1, slope: 120 }] }]);
+    expect(card.si).toEqual([1, 2, 3, 4, 5, 6, 7, 8, 9]); expect(card.par_w[0]).toBe(5);
+    expect(toOpenCard(holes.map((h: object) => ({ ...h, handicap: "1" })), [good.tee], good.lengths, []).si).toBeNull();
+    expect(toOpenCard(holes.slice(1), [good.tee], good.lengths, [])).toBeNull();
+    expect(toOpenCard(holes, [wrong.tee], wrong.lengths, [])).toBeNull();
+  });
+
+  it("reads commas and quotes inside a name", () => {
+    expect(readCsv('id,name\r\n1,"Fictional ""Old"", North"\r\n2,Plain\n')).toEqual([{ id: "1", name: 'Fictional "Old", North' }, { id: "2", name: "Plain" }]);
   });
 });

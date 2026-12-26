@@ -22,7 +22,7 @@ export function linkCourse(c, near) {
 
 export const COLS = ["id", "wedge_id", "link_reason", "name", "country_code", "latitude", "longitude", "grade", "holes", "holes_par", "holes_si", "greens", "tees", "holes_json", "shapes_json", "data_date"];
 export const TOTALS_SQL = `DELETE FROM osm_totals;
-INSERT INTO osm_totals SELECT 'courses', COUNT(*) FROM osm_courses UNION ALL SELECT 'linked', COUNT(wedge_id) FROM osm_courses UNION ALL SELECT 'full', SUM(grade IN ('A','B')) FROM osm_courses UNION ALL SELECT 'holes', SUM(holes) FROM osm_courses UNION ALL SELECT 'greens', SUM(greens) FROM osm_courses;
+INSERT INTO osm_totals SELECT 'courses', COUNT(*) FROM osm_courses UNION ALL SELECT 'linked', COUNT(wedge_id) FROM osm_courses UNION ALL SELECT 'full', SUM(grade IN ('A','B')) FROM osm_courses UNION ALL SELECT 'holes', SUM(holes) FROM osm_courses UNION ALL SELECT 'greens', SUM(greens) FROM osm_courses UNION ALL SELECT 'cards', COUNT(*) FROM open_cards;
 `;
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

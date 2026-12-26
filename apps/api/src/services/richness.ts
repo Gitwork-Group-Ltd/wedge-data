@@ -11,7 +11,7 @@ import { allowed } from "./layered.js";
 import { SHORT_SQL } from "./organise.js";
 import { aerialCountries } from "./photos.js";
 
-/** `ours` reads a venue as v, `theirs` a provider's club as k. `osm` is a list worked out in OpenStreetMap's own database. */
+/** `ours` reads a venue as v, `theirs` a provider's club as k. The lists marked @ are worked out in OpenStreetMap's own database. */
 const LIST = [
   { key: "address", label: "Address", weight: 10, ours: "v.address IS NOT NULL OR (v.locality IS NOT NULL AND v.postcode IS NOT NULL)", theirs: "json_extract(k.detail_json,'$.address') IS NOT NULL" },
   { key: "position", label: "Position on the map", weight: 10, ours: "v.latitude IS NOT NULL", theirs: "k.latitude IS NOT NULL" },
@@ -21,7 +21,7 @@ const LIST = [
   { key: "photo", label: "Photo or aerial view", weight: 10, ours: `EXISTS (SELECT 1 FROM venue_photos x JOIN sources s ON s.id = x.source_id WHERE x.venue_id = v.id AND x.hidden_by IS NULL AND s.review_status = 'approved')
      OR EXISTS (SELECT 1 FROM json_each(@aerial) a WHERE v.country_code = json_extract(a.value,'$[0]') AND v.longitude BETWEEN json_extract(a.value,'$[1]') AND json_extract(a.value,'$[3]') AND v.latitude BETWEEN json_extract(a.value,'$[2]') AND json_extract(a.value,'$[4]'))`, theirs: "0" },
   { key: "holes", label: "Number of holes", weight: 10, ours: "v.holes_total IS NOT NULL OR EXISTS (SELECT 1 FROM courses c WHERE c.venue_id = v.id AND c.status = 'published' AND c.holes_count IS NOT NULL) OR v.id IN (SELECT value FROM json_each(@holes))", theirs: "EXISTS (SELECT 1 FROM lic_courses c WHERE c.club_id = k.id AND c.holes_count IS NOT NULL)" },
-  { key: "card", label: "Scorecard", weight: 20, ours: "EXISTS (SELECT 1 FROM courses c WHERE c.venue_id = v.id AND c.status = 'published' AND c.par_total IS NOT NULL)", theirs: "EXISTS (SELECT 1 FROM lic_courses c WHERE c.club_id = k.id AND c.has_card = 1)" },
+  { key: "card", label: "Scorecard", weight: 20, ours: "EXISTS (SELECT 1 FROM courses c WHERE c.venue_id = v.id AND c.status = 'published' AND c.par_total IS NOT NULL) OR v.id IN (SELECT value FROM json_each(@cards))", theirs: "EXISTS (SELECT 1 FROM lic_courses c WHERE c.club_id = k.id AND c.has_card = 1)" },
   { key: "map", label: "Greens mapped", weight: 10, ours: "v.id IN (SELECT value FROM json_each(@maps))", theirs: "EXISTS (SELECT 1 FROM lic_courses c WHERE c.club_id = k.id AND c.greens > 0)" },
   { key: "story", label: "Designer or year opened", weight: 5, ours: "v.opened_year IS NOT NULL OR v.designer IS NOT NULL", theirs: "0" },
 ] as const;
@@ -41,10 +41,14 @@ async function lists(env: Env, db: SqlDb, ids: string[] | null) {
   const osm = await allowed(env, "osm")
     ? await new D1Adapter(env.OSM_DB).all<{ w: string; map: number; hours: number; holes: number }>(`SELECT wedge_id AS w, MAX(greens >= 9) AS map, MAX(opening_hours IS NOT NULL) AS hours, MAX(holes IN (9,18,27,36,45,54)) AS holes FROM osm_courses WHERE wedge_id IS NOT NULL ${ids ? "AND wedge_id IN (SELECT value FROM json_each(?))" : "AND (greens >= 9 OR opening_hours IS NOT NULL)"} GROUP BY wedge_id`, ids ? [JSON.stringify(ids)] : [])
     : [];
-  return { maps: JSON.stringify(osm.filter((o) => o.map).map((o) => o.w)), hours: JSON.stringify(osm.filter((o) => o.hours).map((o) => o.w)), aerial: JSON.stringify(await aerialCountries(db)), holes: JSON.stringify(osm.filter((o) => o.holes).map((o) => o.w)) };
+  const cards = await allowed(env, "open_cards")
+    ? await new D1Adapter(env.OSM_DB).all<{ w: string }>(`SELECT DISTINCT wedge_id AS w FROM open_cards WHERE wedge_id ${ids ? "IN (SELECT value FROM json_each(?))" : "IS NOT NULL"}`, ids ? [JSON.stringify(ids)] : [])
+    : [];
+  // Two lists share the last parameter, so the numbers after it never move.
+  return { maps: JSON.stringify(osm.filter((o) => o.map).map((o) => o.w)), hours: JSON.stringify(osm.filter((o) => o.hours).map((o) => o.w)), aerial: JSON.stringify(await aerialCountries(db)), holes: JSON.stringify({ holes: osm.filter((o) => o.holes).map((o) => o.w), cards: cards.map((c) => c.w) }) };
 }
 /** D1 takes numbered parameters, not named ones. The lists always come first. */
-const bind = (sql: string, l: Awaited<ReturnType<typeof lists>>) => ({ sql: sql.replaceAll("@maps", "?1").replaceAll("@hours", "?2").replaceAll("@aerial", "?3").replaceAll("@holes", "?4"), params: [l.maps, l.hours, l.aerial, l.holes] as (string | number)[] });
+const bind = (sql: string, l: Awaited<ReturnType<typeof lists>>) => ({ sql: sql.replaceAll("@maps", "?1").replaceAll("@hours", "?2").replaceAll("@aerial", "?3").replaceAll("@holes", "?4, '$.holes'").replaceAll("@cards", "?4, '$.cards'"), params: [l.maps, l.hours, l.aerial, l.holes] as (string | number)[] });
 
 export interface Richness { score: number; band: Band; own: boolean; parts: { key: PartKey; label: string; from: "wedge" | "provider" | null }[]; with_provider: number }
 
