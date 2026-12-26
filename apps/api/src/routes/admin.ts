@@ -41,6 +41,7 @@ import { hidePhoto, picturesOf } from "../services/photos.js";
 import { richnessOf } from "../services/richness.js";
 import { ask } from "../services/ask.js";
 import { conditionsAt } from "../services/conditions.js";
+import { aboutVenue } from "../services/describe.js";
 import { placeOf, recalls, whenToPlay } from "../services/places.js";
 import { decideClaim, headSnapshot, proposalDetail, rejectProposal, submitProposal, type ClaimInput } from "../services/proposals.js";
 import { publishProposal, rollback, type WarningAck } from "../services/publish.js";
@@ -628,6 +629,7 @@ admin.post("/signin", requireUser("viewer"), async (c) => {
   return c.json({ go: await answer(db, a, me, b.allow === true, b.notes === true, originOf(c)) });
 });
 
+admin.get("/venues/:id/about", requireUser("viewer"), async (c) => { const a = await aboutVenue(new D1Adapter(c.env.CORE_DB), c.req.param("id"), ""); if (!a) throw notFound("Venue not found"); return c.json({ sentences: a.sentences }); });
 admin.get("/venues/:id/place", requireUser("viewer"), async (c) => c.json(await placeOf(new D1Adapter(c.env.CORE_DB), c.req.param("id"), "")));
 admin.get("/when-to-play", requireUser("viewer"), async (c) => c.json(await whenToPlay(new D1Adapter(c.env.CORE_DB), c.req.query("month") ? Number(c.req.query("month")) : null, c.req.query("country") ?? null)));
 admin.get("/recalls", requireUser("viewer"), async (c) => c.json(await recalls(new D1Adapter(c.env.CORE_DB), (c.req.query("q") ?? "").slice(0, 100))));

@@ -2,6 +2,7 @@
  * Reading got stricter, so what was read before is held to the same rules. A fact that wouldn't be accepted now
  * comes off the venue, and the club's website goes back on the reading list to be read properly.
  */
+import { standsAbroad } from "../../../../agent/abroad.mjs";
 import { designerIn, holesIn, wholeWeek, yearIn } from "../../../../agent/read.mjs";
 import { bookable } from "../lib/page.js";
 import type { SqlDb } from "../lib/db.js";
@@ -16,9 +17,9 @@ const KEY = "reader:rules", TAKE = 25, FIX = 3;
 export function stands(field: string, value: unknown, words: string): boolean {
   if (field === "opening_hours") return wholeWeek(String(value));
   if (field === "designer") return designerIn(words, String(value))?.value === value;
-  if (field === "opened_year") return yearIn(words, Number(value));
+  if (field === "opened_year") return yearIn(words, Number(value)) || standsAbroad(field, Number(value), words);
   if (field === "booking_url") return bookable(String(value));
-  return field !== "holes_total" || holesIn(words, Number(value));
+  return field !== "holes_total" || holesIn(words, Number(value)) || standsAbroad(field, Number(value), words);
 }
 
 /** A few at a time. Null once everything has been checked against the current rules. */

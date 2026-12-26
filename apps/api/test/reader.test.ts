@@ -168,6 +168,28 @@ describe("reading club websites", () => {
     expect(await pagesTurn({ ...h.env, AI_DAILY_NEURONS: "0" }, db)).toBeNull();
   });
 
+  it("carries on with sites the code can read by itself once the AI's day is used up", async () => {
+    await venue("a", "Fictional Dunes", "https://dunes.example.test/"); await venue("b", "Golf de Nulleparte", "https://nulleparte.example.test/");
+    await db.run("UPDATE venues SET country_code = 'FR' WHERE id = 'b'");
+    sites = { "https://dunes.example.test/": () => page("<p>An 18-hole course.</p>"), "https://nulleparte.example.test/": () => page("<p>Bienvenue sur notre parcours de 18 trous.</p>") };
+    await setAutopilot(db, "admin@example.test", false); await (await roster()).on(); await readerTurn(h.env, db);
+    const spent = { ...h.env, AI_DAILY_NEURONS: "0" };
+    expect(await pagesTurn(spent, db)).toBe("Read the website of Golf de Nulleparte");
+    expect(await pagesTurn(spent, db)).toBeNull();
+    expect(asked).toEqual([]);
+    expect(await db.all("SELECT entity_id, value_json FROM claims")).toEqual([{ entity_id: "b", value_json: "18" }]);
+  });
+
+  it("copies a known club's only scorecard without asking the model", async () => {
+    await venue("a", "Fictional Dunes", "https://dunes.example.test/");
+    sites = { "https://dunes.example.test/": () => page(card.replace("<p>", "<p>Fictional Dunes is an 18-hole course, par 70. ")) };
+    await setAutopilot(db, "admin@example.test", false); await (await roster()).on();
+    await readerTurn(h.env, db); await pagesTurn(h.env, db);
+    expect(asked).toEqual([]);
+    expect(await db.all("SELECT field, value_json FROM claims WHERE entity_type = 'course' ORDER BY field")).toEqual([{ field: "holes_count", value_json: "18" }, { field: "name", value_json: '"Fictional Dunes"' }, { field: "par_total", value_json: "70" }]);
+    expect(await db.first("SELECT COUNT(*) AS n FROM claims WHERE entity_type = 'hole' AND field = 'par'")).toEqual({ n: 9 });
+  });
+
   it("takes back a fact it read before the checks were tightened, keeps the rest, and reads the site again", async () => {
     const { venueId } = await seedVenue(h);
     await db.run("UPDATE venues SET website = 'https://dunes.example.test/' WHERE id = ?", [venueId]);

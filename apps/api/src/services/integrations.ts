@@ -83,16 +83,16 @@ export async function testConnection(env: Env, db: SqlDb, i: IntegrationRow): Pr
 }
 
 /** Puts addresses in the agent's queue. One already waiting or being read is left alone. */
-export async function queueWork(db: SqlDb, integrationId: string, items: { url: string; title: string | null }[], opts: { again: boolean; parentId?: string }): Promise<number> {
+export async function queueWork(db: SqlDb, integrationId: string, items: { url: string; title: string | null }[], opts: { again: boolean; parentId?: string; venueId?: string | null; courseId?: string | null }): Promise<number> {
   if (!items.length) return 0;
   const now = nowIso();
   const rows = JSON.stringify(items.map((x) => ({ id: uuidv7(), url: x.url, title: x.title })));
   const { changes } = await db.run(
-    `INSERT INTO work_items (id, integration_id, parent_id, url, title, created_at, updated_at)
-     SELECT json_extract(value,'$.id'), ?, ?, json_extract(value,'$.url'), json_extract(value,'$.title'), ?, ? FROM json_each(?) WHERE true
+    `INSERT INTO work_items (id, integration_id, parent_id, venue_id, course_id, url, title, created_at, updated_at)
+     SELECT json_extract(value,'$.id'), ?, ?, ?, ?, json_extract(value,'$.url'), json_extract(value,'$.title'), ?, ? FROM json_each(?) WHERE true
      ON CONFLICT(integration_id, url) DO UPDATE SET state = 'queued', attempts = 0, detail = NULL, updated_at = excluded.updated_at
        WHERE ? = 1 AND work_items.state NOT IN ('queued','reading')`,
-    [integrationId, opts.parentId ?? null, now, now, rows, opts.again ? 1 : 0],
+    [integrationId, opts.parentId ?? null, opts.venueId ?? null, opts.courseId ?? null, now, now, rows, opts.again ? 1 : 0],
   );
   return changes;
 }

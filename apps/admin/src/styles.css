@@ -379,6 +379,7 @@ table.list { min-inline-size: 44rem; }
 .panel > .facts + :is(.table-wrap, .recipe) { margin-block-start: var(--space-4); }
 .ask { display: grid; gap: var(--space-3); }
 .ask > * { margin: 0; }
+.in-short { text-wrap: pretty; }
 .answer { white-space: pre-line; overflow-wrap: anywhere; max-width: 70ch; }
 .ask textarea { width: 100%; field-sizing: content; min-height: 4.5rem; max-height: 16rem; }
 .tries { display: flex; flex-wrap: wrap; gap: var(--space-2); list-style: none; margin: 0; padding: 0; }

@@ -1,3 +1,4 @@
+import { tidyRow } from "../src/services/imports.js";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error plain JavaScript, no types
 import { hubFile, phone, website } from "../scripts/venues-file.mjs";
@@ -7,6 +8,12 @@ import { checkVenueRows } from "../src/services/imports.js";
 const v = (id: string, name: string, more: object = {}) => ({ id, name, lat: 1, lon: Number(id) / 10, confidence: 0.9, status: "open", address: "1 TEST LANE", locality: "TESTHAM", region: "GB-ENG", postcode: `te1 ${id}st`, country: "GB", phone: "+441234567890", website: `https://club${id}.example.test/`, from: ["meta"], ...more });
 const build = (rows: object[]) => hubFile(rows, { area: "Test", release: "2026-12-16.0", checked: "2026-12-23", countries: ["GB"] });
 const names = (f: any) => f.venues.flatMap((l: any) => l.rows.map((r: any) => r.values.name));
+
+it("tidies what public lists get wrong", () => {
+  const row = (name: string, phone?: string) => tidyRow({ id: { system: "x", value: "1" }, values: { name, ...(phone && { phone }) } } as never).values;
+  expect(row("⛳ Fictional Golf Club ⛳️", "+10515800300")).toEqual({ name: "Fictional Golf Club" });
+  expect(row("Course No 1 Ⓡ 2", "+12125550100")).toEqual({ name: "Course No 1 Ⓡ 2", phone: "+12125550100" });
+});
 
 describe("venue file", () => {
   it("keeps courses and leaves out shops, coaches, closed clubs and other countries", () => {

@@ -10,7 +10,7 @@
 import type { Env } from "../env.js";
 import type { SqlDb } from "../lib/db.js";
 import { HttpError } from "../lib/errors.js";
-import { nowIso } from "../lib/ids.js";
+import { firstIdOf, nowIso } from "../lib/ids.js";
 import { AuditRepo } from "../repo/audit.js";
 import { PART_SIZE, publishNextPart } from "./imports.js";
 import { linkNew } from "./link.js";
@@ -82,7 +82,7 @@ async function lookAgain(db: SqlDb): Promise<boolean> {
 
 /** Does what the AI decided about one change it was sure of. */
 async function decideNext(db: SqlDb): Promise<boolean> {
-  const spent = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM audit_log WHERE actor = ? AND action = 'review.suggestion_accepted' AND at >= ?", [PILOT, nowIso().slice(0, 10)]);
+  const spent = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM audit_log WHERE id >= ? AND actor = ? AND action = 'review.suggestion_accepted'", [firstIdOf(nowIso().slice(0, 10)), PILOT]);
   if (spent!.n >= DECISIONS) return false;
   const next = await db.all<{ id: string; advised_at: string }>(`SELECT p.id, t.advised_at FROM review_sorts t CROSS JOIN proposals p ON p.id = t.proposal_id WHERE p.state = 'needs_review' AND t.pile = 'look'
     AND json_extract(t.advice_json, '$.verdict') IN ('publish','reject') AND t.reasons_json NOT LIKE '%"kind":"identity"%' AND ${PUBLISHABLE} ORDER BY t.advised_at, p.id LIMIT 5`);

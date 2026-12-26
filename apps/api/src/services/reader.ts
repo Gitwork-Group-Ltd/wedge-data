@@ -3,14 +3,14 @@
  * scorecard's columns mean. Code copies the numbers, every value is checked against the page, and it all
  * ends in Review. It uses the same functions as an outside agent, so it can do no more than one.
  */
-import { cardPictures, findTables, plainFacts, readDetails, readPage, usefulLinks } from "../../../../agent/read.mjs";
+import { cardPictures, findTables, plainFacts, readDetails, readOwnCard, readPage, usefulLinks } from "../../../../agent/read.mjs";
 import type { Env } from "../env.js";
 import type { SqlDb } from "../lib/db.js";
 import { problem } from "../lib/problems.js";
 import { HttpError } from "../lib/errors.js";
 import { nowIso } from "../lib/ids.js";
 import { AuditRepo } from "../repo/audit.js";
-import { FACT_LINES, followLink, nextItem, skipItem, submitFindings } from "./agent.js";
+import { READER, FACT_LINES, followLink, nextItem, skipItem, submitFindings } from "./agent.js";
 import { autopilot, PILOT, publishIfSafe } from "./autopilot.js";
 import { adviseNext } from "./triage.js";
 import { aiReady, askAi } from "./ai.js";
@@ -20,7 +20,7 @@ import { recheckFacts } from "./recheck.js";
 import { queueClubSites } from "./sites.js";
 
 type Found = Awaited<ReturnType<typeof readDetails>>[number];
-const ME = "hub-reader";
+const ME = READER;
 const GAPS = ["opening_hours", "phone", "designer", "opened_year", "holes_total", "booking_url"];
 
 /** The facts a website could add to this item's venue: ones it doesn't have, and that aren't already waiting in Review. */
@@ -41,11 +41,11 @@ async function settleKind(db: SqlDb, item: string, text: string): Promise<void> 
 }
 
 /** Reads one page. Says what it did, or null when there was nothing to read. */
-export async function readOne(env: Env, db: SqlDb, first = true): Promise<string | null> {
-  const item = await nextItem(env, db, ME, first);
+export async function readOne(env: Env, db: SqlDb, first = true, withoutAi = false): Promise<string | null> {
+  const item = await nextItem(env, db, ME, first, withoutAi);
   if (!item) return null;
   const known = !!item.about?.venue;
-  const ask = (prompt: string, schema: unknown) => askAi(env, db, prompt, schema as Record<string, unknown>);
+  const ask = withoutAi ? async () => ({ facts: [] }) : (prompt: string, schema: unknown) => askAi(env, db, prompt, schema as Record<string, unknown>);
   // We already know where a listed club is. What's worth the model's time is a scorecard, and whatever we're still missing.
   const want = known ? await missing(db, item.id) : [];
   // What the hub can find without a model: links and data the site marks up for search engines, always the last few lines, then plain sentences.
@@ -62,7 +62,7 @@ export async function readOne(env: Env, db: SqlDb, first = true): Promise<string
   for (const l of next) {
     try { if ((await followLink(db, item.id, ME, l.url)).queued) links++; } catch (e) { if (!(e instanceof HttpError)) throw e; }
   }
-  if (!known || findTables(item.text).length) useful.push(...(await readPage(item, ask)).filter((v) => !known || v.type !== "venue"));
+  if (!known || findTables(item.text).length) useful.push(...((known && readOwnCard(item)) || (await readPage(item, ask))).filter((v) => !known || v.type !== "venue"));
   // A course name alone isn't worth anyone's time to review.
   if (useful.some((v) => v.type !== "course" || v.field !== "name")) {
     const { proposals } = await submitFindings(db, ME, item.id, useful);
@@ -96,6 +96,7 @@ export async function readerTurn(env: Env, db: SqlDb, sortFirst = false, first =
 export async function pagesTurn(env: Env, db: SqlDb, first = true): Promise<string | null> {
   const checked = (await autopilot(db)).on ? await recheckFacts(db, PILOT) : null;
   if (checked) return checked;
-  if (!(await aiReady(env, db))) return null;
+  // Once the AI's day is used up, there are still plenty of sites it isn't needed for.
+  if (!(await aiReady(env, db))) return env.AI ? readOne(env, db, true, true) : null;
   return (await readOne(env, db, first)) ?? readOne(env, db, !first);
 }

@@ -38,6 +38,12 @@ function Around({ n }: { n: Nearby }) {
   );
 }
 
+/** The same few sentences the app can show. Built from facts, so a venue we know little about gets one line. */
+export function InShort({ id }: { id: string }) {
+  const d = useLoad<{ sentences: string[] }>(`/venues/${id}/about`).data;
+  return d && d.sentences.length > 1 ? <p className="in-short">{d.sentences.join(" ")}</p> : null;
+}
+
 /** What a venue is usually like: the weather each month, when to go, how high it is, and the kitchen's rating. */
 export function Surroundings({ id }: { id: string }) {
   const d = useLoad<PlaceData>(`/venues/${id}/place`).data;
