@@ -1,4 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { D1Adapter } from "../src/lib/db.js";
+import { autopilotTurn } from "../src/services/autopilot.js";
 import { ADMIN, fixtureSource, harness, post, put, REVIEWER, VIEWER, type Harness } from "./helpers.js";
 
 // Every venue here is made up, in the sea off West Africa.
@@ -91,6 +93,17 @@ describe("bulk venue import", () => {
     const b = await h.json("/admin/api/imports", { ...post({ source_id: sourceId, title: "gap", fetched_at: "2026-12-20", file_hash: "i", parts: 2 }), as: REVIEWER });
     expect((await h.json(`/admin/api/imports/${b.body.id}/parts/2`, { ...put({ rows: [row("q", "Q", 6)] }), as: REVIEWER })).status).toBe(409);
     expect((await publish(b.body.id)).status).toBe(409);
+  });
+
+  it("puts a list of facts first, and looks at it again once the venues it was about are here", async () => {
+    const env = { ...h.env, VENUES_A_DAY: "20000" }, db = new D1Adapter(h.env.CORE_DB);
+    const facts = { ...row("f1", "Unlikely Sands Golf Club", 21, { holes_total: 18 }), id: { system: "madeup_facts", value: "f1" }, only_known: true };
+    const late = await send("later", [[row("L1", "Unlikely Sands Golf Club", 21)]]), first = await send("facts", [[facts]]);
+    await db.run("UPDATE import_batches SET go_first = 1 WHERE id = ?", [first.body.id]);
+    const order: string[] = [];
+    for (let i = 0; i < 8; i++) { const was = (await db.all<{ id: string }>("SELECT id FROM import_batches WHERE state = 'done'")).map((b) => b.id); await autopilotTurn({ ...env, VENUES_A_DAY: "1000" }, db); for (const b of await db.all<{ id: string }>("SELECT id FROM import_batches WHERE state = 'done'")) if (!was.includes(b.id)) order.push(b.id); }
+    expect(order.slice(0, 2)).toEqual([first.body.id, late.body.id]);
+    expect(await db.first("SELECT holes_total, (SELECT go_first FROM import_batches WHERE id = ?) AS go_first FROM venues WHERE name = 'Unlikely Sands Golf Club'", [first.body.id])).toEqual({ holes_total: 18, go_first: 0 });
   });
 
   it("rejects a list without publishing any of it", async () => {

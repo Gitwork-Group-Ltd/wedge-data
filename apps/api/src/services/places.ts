@@ -5,7 +5,7 @@
 import { distanceM, keyWords, similarity } from "@hub/matching";
 import { monthsInWords, yearOfGolf, type MonthIn } from "@hub/scoring";
 import type { SqlDb } from "../lib/db.js";
-import { notFound } from "../lib/errors.js";
+import { badRequest, notFound } from "../lib/errors.js";
 import { nowIso } from "../lib/ids.js";
 import { get } from "./fetcher.js";
 
@@ -18,7 +18,7 @@ export const blockOf = (side: number, lat: number, lon: number) => `${Math.floor
 
 export interface Credit { name: string; licence: string; attribution: string | null; terms_url: string | null }
 
-async function read<T>(db: SqlDb, kind: Kind | "recalls" | "airports", block: string): Promise<{ data: T; credit: Credit; at: string } | null> {
+async function read<T>(db: SqlDb, kind: Kind | "recalls" | "airports" | "areas", block: string): Promise<{ data: T; credit: Credit; at: string } | null> {
   const r = await db.first<Credit & { json: string; at: string }>(
     `SELECT b.json, b.at, s.name, s.licence, s.attribution, s.terms_url FROM place_blocks b JOIN sources s ON s.name = b.source
      WHERE b.kind = ? AND b.block = ? AND s.review_status = 'approved' AND s.can_store = 1`, [kind, block]);
@@ -215,4 +215,19 @@ export async function climbsAt(osm: SqlDb, lat: number, lon: number, ids: string
   const out: Record<string, Climb> = {};
   for (const r of rows) { const all = JSON.parse(r.json) as Record<string, Climb>; for (const id of ids) if (all[id]) out[id] = all[id]; }
   return out;
+}
+
+/** [part of the country or null, country, courses, twelve months of: score, high in C, rain in mm, wind in m/s, hours of daylight]. Each is the middle value across the area's courses. */
+export type Area = [name: string | null, country: string, courses: number, months: [number, number, number, number, number][]];
+const BEST = (months: Area[3]) => { const top = Math.max(...months.map((m) => m[0])); return top < 35 ? [] : months.flatMap((m, i) => (m[0] >= top - 15 ? [i + 1] : [])); };
+/** Where the weather usually suits golf. With a month, the best places in it come first. */
+export async function whenToPlay(db: SqlDb, month: number | null, country: string | null) {
+  if (month !== null && !(Number.isInteger(month) && month >= 1 && month <= 12)) throw badRequest("bad_month", "month is a number from 1 to 12");
+  const b = await read<Area[]>(db, "areas", "all");
+  const rows = (b?.data ?? []).filter((a) => !country || a[1] === country.toUpperCase()).map(([name, country_code, courses, months]) => {
+    const best = BEST(months);
+    return { name, country_code, courses, best_months: best, best_in_words: monthsInWords(best) || null, months: months.map(([score, high_c, rain_mm, wind_ms, daylight_h], i) => ({ month: i + 1, score, high_c, rain_mm, wind_ms, daylight_h })) };
+  });
+  if (month) rows.sort((x, y) => y.months[month - 1]!.score - x.months[month - 1]!.score || y.courses - x.courses);
+  return { data: rows, attribution: b ? [b.credit] : [] };
 }

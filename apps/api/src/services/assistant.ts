@@ -2,6 +2,7 @@
  * What an AI assistant can look up with a read key. Golf data comes through the Data API itself, so
  * an assistant can never see more than the API serves. Notes need a key an admin has allowed.
  */
+import type { whenToPlay } from "./places.js";
 import type { Env } from "../env.js";
 import { str } from "../lib/body.js";
 import { D1Adapter } from "../lib/db.js";
@@ -37,6 +38,10 @@ const GOLF: ReadTool[] = [
   { name: "get_venue", description: "Everything held on one golf club, with the source of each value and its courses.", inputSchema: obj({ id: text }, ["id"]), run: (e, t, a) => get(e, t, `/venues/${need(a, "id")}`) },
   { name: "conditions_at_venue", description: "Weather at a golf club for the next two days: wind, rain, warnings, official flood and weather alerts nearby, daylight and the best four hours to play. Times are UTC, wind is metres a second.", inputSchema: obj({ id: text }, ["id"]), run: (e, t, a) => get(e, t, `/venues/${need(a, "id")}/conditions`) },
   { name: "best_time_of_year", description: "What the weather is usually like at a golf club in each month, the best months to play there, its height above sea level, whether it's wooded, open or by the sea, its kitchen's hygiene rating in the UK, and what's nearby: hotels, the station, airports, driving ranges and golf shops. Distances are straight lines. Temperatures are Celsius, wind is metres a second.", inputSchema: obj({ id: text }, ["id"]), run: (e, t, a) => get(e, t, `/venues/${need(a, "id")}/place`) },
+  { name: "where_to_play", description: "Countries and regions where the usual weather suits golf in a given month, best first, with the usual high, rain, wind and daylight. Use it for questions like where to go for golf in February. The score out of 100 is Wedge's own.", inputSchema: obj({ month: { type: "integer", minimum: 1, maximum: 12 }, country: { ...text, description: "Two-letter code, to look at one country only" } }, ["month"]), run: async (e, t, a) => {
+    const r = (await get(e, t, "/when-to-play", { month: a.month, country: a.country })) as Awaited<ReturnType<typeof whenToPlay>>;
+    return { data: r.data.slice(0, 25).map(({ months, ...x }) => ({ ...x, that_month: months[Number(a.month) - 1] })), attribution: r.attribution };
+  } },
   { name: "recalls", description: "Golf carts, trolleys and golf gadgets that have been recalled as unsafe in the UK or the United States, newest first.", inputSchema: obj({ query: { ...text, description: "A brand or product" } }), run: (e, t, a) => get(e, t, "/recalls", { q: a.query }) },
   { name: "search_courses", description: "Find golf courses by course or club name.", inputSchema: obj({ query: text, country: text, ...page }), run: (e, t, a) => get(e, t, "/courses", { q: a.query, country: a.country, limit: a.limit ?? 20, cursor: a.cursor }) },
   { name: "get_course", description: "One course with its tees and the source of each value.", inputSchema: obj({ id: text }, ["id"]), run: (e, t, a) => get(e, t, `/courses/${need(a, "id")}`) },
