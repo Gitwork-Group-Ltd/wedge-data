@@ -4,6 +4,12 @@ import { cardsAgree, distanceM, keyWords, matchPlaces, nameScore } from "../src/
 const at = (name: string | null, lat = 51.5, lon = -0.5) => ({ name, lat, lon });
 
 describe("names", () => {
+  it("knows a club by its English name as well as its own", () => {
+    const [theirs, ours] = [at("Kakuu Country Club"), at("架空カントリー倶楽部")];
+    expect(matchPlaces(theirs, ours).verdict).toBe("maybe");
+    expect(matchPlaces(theirs, { ...ours, english: "Kakuu Country Club" }).verdict).toBe("same");
+    expect(matchPlaces(at("Souzou Golf Club", 51.51), { ...ours, english: "Kakuu Country Club" }).verdict).toBe("different");
+  });
   it("ignores the words every venue has", () => {
     expect(keyWords("The Fictional Heath Golf & Country Club")).toEqual(["fictional", "heath"]);
     expect(keyWords("The Golf Club")).toEqual(["the", "golf", "club"]);

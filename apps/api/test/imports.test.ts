@@ -85,6 +85,17 @@ describe("bulk venue import", () => {
     expect((await search("架空")).places.map((p: any) => p.name)).toEqual(["架空カントリークラブ"]);
   });
 
+  it("finds a club by its name in English when its own is in another alphabet", async () => {
+    const b = await send("english", [[row("30", "作文カントリー倶楽部", 30, { country_code: "JP", english_name: "Sakubun Country Club" })]]);
+    await publish(b.body.id);
+    for (const q of ["sakubun", "作文カントリー"]) expect((await search(q)).places.map((p: any) => [p.name, p.english_name])).toEqual([["作文カントリー倶楽部", "Sakubun Country Club"]]);
+    const listed = (await h.json("/v1/venues?q=sakubun", { token: h.tokens.read_api })).body.data;
+    expect(listed).toMatchObject([{ name: "作文カントリー倶楽部", english_name: "Sakubun Country Club" }]);
+    const match = await h.json("/v1/match", { ...post({ places: [{ name: "Sakubun CC", latitude: 30, longitude: 0.5 }] }), token: h.tokens.read_api });
+    expect(match.body.data[0]).toMatchObject({ verdict: "same", venue_id: listed[0].id });
+    expect((await h.json(`/v1/venues/${listed[0].id}/about`, { token: h.tokens.read_api })).body.text).toContain("Sakubun Country Club is");
+  });
+
   it("refuses bad rows, too many rows and a missing part", async () => {
     expect((await send("e", [[row("1", "Bad", 91)]])).body.error.message).toMatch(/latitude/);
     expect((await send("f", [[{ ...row("1", "Bad", 1), values: { name: "Only a name" } }]])).body.error.message).toMatch(/country_code/);

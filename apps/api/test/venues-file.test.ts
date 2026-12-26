@@ -24,6 +24,24 @@ describe("venue file", () => {
     expect(names(file)).toEqual(["Fictional Heath Golf Club", "Madeup Golf Course and Driving Range"]);
     expect(Object.values(left as Record<string, number>).reduce((a, b) => a + b, 0)).toBe(7);
   });
+  it("finds courses filed under another heading, and asks more of them", () => {
+    const under = (id: string, name: string, kind: string | null, more: object = {}) => v(id, name, { kind, ...more });
+    const { file } = hubFile([
+      under("1", "Fictional Dunes Golf Club", "hotel"), under("2", "Imaginary Oaks Country Club", "social_or_community_service", { country: "US" }), under("3", "Pretend Country Club", "social_or_community_service"),
+      under("4", "Madeup Golf Club", "sporting_goods_store"), under("5", "Unsure Golf Club", null, { confidence: 0.8, website: null }), under("6", "Fictional Bahnengolfclub", "sport_league"), under("7", "Golf Course Road Suites", "hotel"),
+    ], { area: "Test", release: "2026-12-16.0", checked: "2026-12-23" });
+    expect(names(file)).toEqual(["Fictional Dunes Golf Club", "Imaginary Oaks Country Club"]);
+  });
+  it("takes a course whose name doesn't say golf, in North America only", () => {
+    const us = (id: string, name: string, more: object = {}) => v(id, name, { country: "US", confidence: 0.95, website: "https://club.example.test/", ...more });
+    const { file } = hubFile([us("1", "Imaginary River Club"), us("2", "Imaginary River Tennis Club"), us("3", "Pretend Valley Club", { country: "NZ" }), us("4", "Madeup Creek", { website: null }), us("5", "Somebody"), us("6", "TPC Imaginary", { country: "MY", website: null, confidence: 0.8 }), us("7", "Pretendhurst No. 4"), us("8", "17th Hole TPC Imaginary"), us("10", "Winged Foot Golf Club", { lat: 9 }), us("11", "Somewhere Famous", { checked: true, lat: 12 }), us("9", "A Person PGA Golf Course Lessons")], { area: "Test", release: "2026-12-16.0", checked: "2026-12-23" });
+    expect(names(file).sort()).toEqual(["Imaginary River Club", "Pretendhurst No. 4", "Somewhere Famous", "TPC Imaginary", "Winged Foot Golf Club"]);
+  });
+  it("believes a company register only when it's nearly certain", () => {
+    const only = (id: string, name: string, more: object = {}) => v(id, name, { from: ["BrightQuery", "Overture"], confidence: 0.99, website: "https://club.example.test/", ...more });
+    const { file } = build([only("1", "Golf Club D'inventé E.v."), only("2", "Fictional Links Golf Club", { confidence: 0.9 }), only("3", "Madeup Golf Club", { website: null }), only("4", "Imaginary Golf Holdings")]);
+    expect(names(file)).toEqual(["Golf Club d'Inventé e.V."]);
+  });
   it("joins the same club pinned twice, but not two clubs with one postcode", () => {
     const { file } = build([v("1", "Fictional Heath Golf Club", { postcode: "TE1 1ST" }), v("2", "Fictional Heath GC", { postcode: "te11st", confidence: 0.7 }), v("3", "Imaginary Downs Golf Club", { postcode: "TE1 1ST" })]);
     expect(names(file)).toEqual(["Fictional Heath Golf Club", "Imaginary Downs Golf Club"]);

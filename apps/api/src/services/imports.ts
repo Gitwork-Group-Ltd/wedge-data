@@ -14,7 +14,7 @@ import type { SqlDb } from "../lib/db.js";
 import { badRequest, conflict, notFound } from "../lib/errors.js";
 import { nowIso, sha256Hex, stableStringify, uuidv7 } from "../lib/ids.js";
 import { problem } from "../lib/problems.js";
-import { normaliseName } from "../lib/normalise.js";
+import { venueKey } from "../lib/normalise.js";
 import { auditStmt } from "../repo/audit.js";
 import { SourcesRepo } from "../repo/sources.js";
 import { assertSourceUsable } from "./guard.js";
@@ -23,8 +23,8 @@ import type { NewVenue } from "./link.js";
 /** Small enough for one request's CPU and query limits. The upload page cuts files to this size. */
 export const PART_SIZE = 40;
 const MAX_PARTS = 2500;
-const FACTS = ["holes_total", "opened_year", "designer", "driving_range", "opening_hours", "booking_url"];
-const WORDING = new Set(["name", "address", "locality", "region", "latitude", "longitude", "website", "postcode", "opening_hours", "booking_url"]);
+const FACTS = ["holes_total", "opened_year", "designer", "driving_range", "opening_hours", "booking_url", "english_name"];
+const WORDING = new Set(["name", "address", "locality", "region", "latitude", "longitude", "website", "postcode", "opening_hours", "booking_url", "english_name"]);
 const SYSTEM_RE = /^[a-z][a-z0-9_]{1,30}$/;
 
 export interface VenueRow {
@@ -170,14 +170,14 @@ export async function publishNextPart(db: SqlDb, actor: string, id: string, adde
     if (d.clash.length) held.push({ row, like: { id: l.venue, name: l.snapshot.fields.name?.value ?? null }, clash: d.clash });
     if (!Object.keys(d.set).length) return;
     const json = stableStringify({ ...l.snapshot, fields: { ...l.snapshot.fields, ...Object.fromEntries(Object.keys(d.set).map((f) => [f, said(row, f)])) } } satisfies VenueSnapshot);
-    changed.push({ id: uuidv7(), root: l.venue, version: l.version + 1, json, hash: await sha256Hex(json), set: { ...d.set, ...(d.set.name ? { n: normaliseName(String(d.set.name)) } : {}) } });
+    changed.push({ id: uuidv7(), root: l.venue, version: l.version + 1, json, hash: await sha256Hex(json), set: { ...d.set, ...(d.set.name || d.set.english_name ? { n: venueKey(d.set.name ?? l.snapshot.fields.name?.value, d.set.english_name ?? l.snapshot.fields.english_name?.value) ?? undefined } : {}) } });
   };
   for (const row of rows) await improve(row, live.get(`${row.id.system}:${row.id.value}`));
 
   // Each row looks around itself, because an API's records can be in any order.
   const around = todo.length
-    ? await db.all<{ row: number; id: string; name: string | null; lat: number; lon: number }>(
-        `SELECT j.key AS row, v.id, v.name, v.latitude AS lat, v.longitude AS lon FROM json_each(?) j CROSS JOIN venues v INDEXED BY venues_place
+    ? await db.all<{ row: number; id: string; name: string | null; english: string | null; lat: number; lon: number }>(
+        `SELECT j.key AS row, v.id, v.name, v.english_name AS english, v.latitude AS lat, v.longitude AS lon FROM json_each(?) j CROSS JOIN venues v INDEXED BY venues_place
          WHERE v.latitude BETWEEN json_extract(j.value,'$[0]') - 0.03 AND json_extract(j.value,'$[0]') + 0.03 AND v.longitude BETWEEN json_extract(j.value,'$[1]') - 0.06 AND json_extract(j.value,'$[1]') + 0.06
          AND NOT EXISTS (SELECT 1 FROM external_ids e WHERE e.entity_type = 'venue' AND e.entity_id = v.id AND e.status = 'linked' AND e.system = ?)`,
         [JSON.stringify(todo.map((r) => [r.values.latitude, r.values.longitude])), todo[0]!.id.system],
@@ -188,7 +188,7 @@ export async function publishNextPart(db: SqlDb, actor: string, id: string, adde
   const links: { venue: string; row: VenueRow; score: number; reasons: string[] }[] = [];
   for (const [n, row] of todo.entries()) {
     const near = around.filter((v) => v.row === n);
-    const place = { name: String(row.values.name), lat: row.values.latitude as number, lon: row.values.longitude as number };
+    const place = { name: String(row.values.name), english: row.values.english_name as string | undefined, lat: row.values.latitude as number, lon: row.values.longitude as number };
     const best = near.map((v) => ({ v, m: matchPlaces(place, v) })).filter((x) => x.m.verdict !== "different").sort((x, y) => Number(y.m.verdict === "same") - Number(x.m.verdict === "same") || y.m.score - x.m.score)[0];
     if (best?.m.verdict === "same") { links.push({ venue: best.v.id, row, score: best.m.score, reasons: best.m.reasons }); continue; }
     if (best) { held.push({ row, like: { id: best.v.id, name: best.v.name }, reasons: best.m.reasons }); continue; }
@@ -202,7 +202,7 @@ export async function publishNextPart(db: SqlDb, actor: string, id: string, adde
   const matched = await liveById(db, links.map((l) => l.venue));
   for (const l of links) await improve(l.row, matched.get(l.venue), true);
 
-  const venues = JSON.stringify(fresh.map((f) => ({ id: f.id, n: normaliseName(String(f.row.values.name)), ...f.row.values })));
+  const venues = JSON.stringify(fresh.map((f) => ({ id: f.id, n: venueKey(f.row.values.name, f.row.values.english_name), ...f.row.values })));
   const pubs = JSON.stringify(fresh.map((f) => ({ id: uuidv7(), root: f.id, json: f.json, hash: f.hash })));
   const ids = JSON.stringify([
     ...fresh.map((f) => ({ id: uuidv7(), venue: f.id, ...f.row.id, score: 1, reasons: "added by this import" })),
@@ -246,7 +246,7 @@ export async function publishNextPart(db: SqlDb, actor: string, id: string, adde
     return getBatch(db, id);
   }
   // The venues are live by now. If matching them up elsewhere fails, that's no reason to say publishing did.
-  await added?.(fresh.map((f) => ({ id: f.id, name: String(f.row.values.name), lat: f.row.values.latitude as number, lon: f.row.values.longitude as number }))).catch((e: unknown) => problem("autopilot", "New venues weren't matched to golfapi.io or their maps", e));
+  await added?.(fresh.map((f) => ({ id: f.id, name: String(f.row.values.name), english: f.row.values.english_name as string | undefined, lat: f.row.values.latitude as number, lon: f.row.values.longitude as number }))).catch((e: unknown) => problem("autopilot", "New venues weren't matched to golfapi.io or their maps", e));
   return getBatch(db, id);
 }
 

@@ -1,7 +1,7 @@
 /** Weather through the year, height, kitchens and recalls. Every venue and figure here is made up. */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { D1Adapter } from "../src/lib/db.js";
-import { airportsFor, blockOf, CLIMATE, climateCell, climbsAt, HEIGHT, HYGIENE, kitchensAt, nearest, readRecalls, readUkRecalls, RECALLS, RECALLS_UK, refreshRecalls, type Airport, type Kitchen, landInWords, type Spot } from "../src/services/places.js";
+import { airportsFor, blockOf, CLIMATE, FINE, climateCell, climbsAt, HEIGHT, HYGIENE, kitchensAt, nearest, readRecalls, readUkRecalls, RECALLS, RECALLS_UK, refreshRecalls, type Airport, type Kitchen, landInWords, type Spot } from "../src/services/places.js";
 import { ADMIN, fixtureSource, harness, post, seedVenue, VIEWER, type Harness } from "./helpers.js";
 
 const LAT = 51.123, LON = -0.5;
@@ -56,6 +56,16 @@ describe("a venue's surroundings", () => {
     expect(b.attribution.map((a: { name: string }) => a.name)).toEqual([CLIMATE, HEIGHT, HYGIENE]);
     expect((await h.json(`/admin/api/venues/${id}/place`, { as: VIEWER })).status).toBe(200);
     expect((await h.json("/v1/venues/nope/place", { token: h.tokens.read_api })).status).toBe(404);
+  });
+  it("uses closer figures for a hill or a valley, and keeps the wind from the wider ones", async () => {
+    await approve(FINE);
+    await put("fine", blockOf(2, LAT, LON), FINE, { "51.124,-0.501": [year[0]!.map((x) => x - 50), year[1]!.map((x) => x - 50), year[2]!.map((x) => x - 50), year[3]!.map((x) => x * 2), year[6]] });
+    const b = (await get()).body;
+    expect(b.climate).toMatchObject({ exact: true }); expect(b.climate).not.toHaveProperty("closer");
+    expect(b.climate.months[6]).toMatchObject({ high_c: 19, low_c: 9, rain_mm: 90, wind_ms: 3.5 });
+    expect(b.attribution.map((a: { name: string }) => a.name)).toContain(FINE);
+    await h.db.run("DELETE FROM place_blocks WHERE kind = 'fine'");
+    expect((await get()).body.climate).toMatchObject({ exact: false });
   });
   it("looks for recalls once a week, and keeps the old list if the answer comes back empty", async () => {
     let body: unknown = [{ RecallNumber: "26-1", RecallDate: "2026-02-03", Title: "Imaginary Golf Carts Recalled", URL: "https://www.cpsc.gov/x" }], calls = 0;

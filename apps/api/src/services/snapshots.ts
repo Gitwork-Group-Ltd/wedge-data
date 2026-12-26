@@ -18,7 +18,7 @@ import {
 } from "@hub/schema";
 import type { SqlDb, Stmt } from "../lib/db.js";
 import { nowIso } from "../lib/ids.js";
-import { normaliseName } from "../lib/normalise.js";
+import { normaliseName, venueKey } from "../lib/normalise.js";
 
 export interface CourseIdentity {
   course_id: string;
@@ -217,11 +217,11 @@ export function materialiseStmts(snapshot: Snapshot): Stmt[] {
     const name = txt(fv(f, "name"));
     return [
       {
-        sql: `UPDATE venues SET status = 'published', name = ?, normalised_name = ?, country_code = ?, region = ?, locality = ?, latitude = ?, longitude = ?, website = ?, phone = ?, address = ?, postcode = ?, holes_total = ?, opened_year = ?, designer = ?, driving_range = ?, opening_hours = ?, booking_url = ?, updated_at = ? WHERE id = ?`,
+        sql: `UPDATE venues SET status = 'published', name = ?, normalised_name = ?, country_code = ?, region = ?, locality = ?, latitude = ?, longitude = ?, website = ?, phone = ?, address = ?, postcode = ?, holes_total = ?, opened_year = ?, designer = ?, driving_range = ?, opening_hours = ?, booking_url = ?, english_name = ?, updated_at = ? WHERE id = ?`,
         params: [
-          name, name ? normaliseName(name) : null, txt(fv(f, "country_code")), txt(fv(f, "region")), txt(fv(f, "locality")),
+          name, venueKey(name, fv(f, "english_name")), txt(fv(f, "country_code")), txt(fv(f, "region")), txt(fv(f, "locality")),
           num(fv(f, "latitude")), num(fv(f, "longitude")), txt(fv(f, "website")), txt(fv(f, "phone")), txt(fv(f, "address")), txt(fv(f, "postcode")),
-          num(fv(f, "holes_total")), num(fv(f, "opened_year")), txt(fv(f, "designer")), txt(fv(f, "driving_range")), txt(fv(f, "opening_hours")), txt(fv(f, "booking_url")), now, snapshot.id,
+          num(fv(f, "holes_total")), num(fv(f, "opened_year")), txt(fv(f, "designer")), txt(fv(f, "driving_range")), txt(fv(f, "opening_hours")), txt(fv(f, "booking_url")), txt(fv(f, "english_name")), now, snapshot.id,
         ],
       },
     ];

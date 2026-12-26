@@ -34,7 +34,7 @@ export function Courses() {
   const sort: Sort = heading ? { key: heading[0], dir: heading[1][0] === f.sort ? "ascending" : "descending" } : { key: "name", dir: "ascending" };
   const to = (p: Place) => { const live = p.courses.find((c) => c.version); return p.version || p.licensed ? `#/venues/${p.id}` : live ? `#/courses/${live.id}` : null; };
   const cols: Column<Place>[] = [
-    { key: "name", label: "Venue", far: true, show: (p) => { const name = p.name ?? "Unnamed venue", href = to(p); return <>{href ? <a href={href}>{name}</a> : name}{p.licensed && <span className="muted small">golfapi.io only</span>}</>; } },
+    { key: "name", label: "Venue", far: true, show: (p) => { const name = p.name ?? "Unnamed venue", href = to(p); return <>{href ? <a href={href}>{name}</a> : name}{p.english_name && <span className="muted small">{p.english_name}</span>}{p.licensed && <span className="muted small">golfapi.io only</span>}</>; } },
     { key: "town", label: "Town", show: (p) => p.locality ?? p.region },
     { key: "country", label: "Country", show: (p) => p.country_code && countryName(p.country_code) },
     { key: "courses", label: "Courses", show: (p) => p.courses.length || null, end: true },
@@ -123,7 +123,7 @@ function Pictures({ list, me, reload }: { list: Picture[]; me: Me; reload: () =>
   );
 }
 
-const DETAIL = [["address", "Address"], ["locality", "Town or city"], ["region", "County or region"], ["postcode", "Postcode"], ["country_code", "Country"], ["phone", "Phone"], ["website", "Website"], ["holes_total", "Holes"], ["opened_year", "Opened"], ["designer", "Designed by"], ["driving_range", "Driving range"], ["opening_hours", "Opening times"], ["booking_url", "Book a tee time"], ["latitude", "Latitude"], ["longitude", "Longitude"]] as const;
+const DETAIL = [["english_name", "Name in English"], ["address", "Address"], ["locality", "Town or city"], ["region", "County or region"], ["postcode", "Postcode"], ["country_code", "Country"], ["phone", "Phone"], ["website", "Website"], ["holes_total", "Holes"], ["opened_year", "Opened"], ["designer", "Designed by"], ["driving_range", "Driving range"], ["opening_hours", "Opening times"], ["booking_url", "Book a tee time"], ["latitude", "Latitude"], ["longitude", "Longitude"]] as const;
 
 const FROM_PROVIDER = { address: "address", locality: "locality", region: "region", postcode: "postcode", country_code: "country_code", phone: "phone", website: "website", latitude: "latitude", longitude: "longitude" } as Record<string, keyof Licensed["club"] | undefined>;
 

@@ -160,7 +160,7 @@ export async function skipItem(db: SqlDb, id: string, tokenId: string, reason: s
 }
 
 /** The hub adds this under a page's text when the page links to tee time booking. */
-export const FACT_LINES = { phone: "Phone, from the site's own data: ", opening_hours: "Opening hours, as the site gives them: ", booking_url: "Tee time booking link: " } as const;
+export const FACT_LINES = { phone: "Phone, from the site's own data: ", opening_hours: "Opening hours, as the site gives them: ", booking_url: "Tee time booking link: ", english_name: "What the club calls itself in English: " } as const;
 
 export const slug = (s: string) => s.normalize("NFKD").toLowerCase().replace(/\b(tees?)\b/g, " ").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
 

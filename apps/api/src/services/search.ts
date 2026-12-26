@@ -7,13 +7,13 @@ export const PAGE = 50;
 /** The most names compared when guessing at a typing mistake. */
 const MOST_ALIKE = 1500;
 export interface PlaceRow {
-  id: string; name: string | null; country_code: string | null; region: string | null; locality: string | null; status: string; version: number | null;
+  id: string; name: string | null; english_name?: string | null; country_code: string | null; region: string | null; locality: string | null; status: string; version: number | null;
   courses: { id: string; name: string | null; holes_count: number | null; par_total: number | null; version: number | null }[];
 }
 
 const COURSES = `(SELECT json_group_array(json_object('id', c.id, 'name', c.name, 'holes_count', c.holes_count, 'par_total', c.par_total, 'version',
   (SELECT p.version FROM published_heads h JOIN publications p ON p.id = h.publication_id WHERE h.root_type = 'course' AND h.root_id = c.id))) FROM courses c WHERE c.venue_id = v.id) AS courses`;
-const COLS = `v.id, v.name, v.country_code, v.region, v.locality, v.status,
+const COLS = `v.id, v.name, v.english_name, v.country_code, v.region, v.locality, v.status,
   (SELECT p.version FROM published_heads h JOIN publications p ON p.id = h.publication_id WHERE h.root_type = 'venue' AND h.root_id = v.id) AS version, ${COURSES}`;
 const parse = (r: Omit<PlaceRow, "courses"> & { courses: string }): PlaceRow => ({ ...r, courses: JSON.parse(r.courses) as PlaceRow["courses"] });
 

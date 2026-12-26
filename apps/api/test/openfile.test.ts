@@ -81,6 +81,9 @@ describe("open lists of venues", () => {
     const e = { documentName: "Golf Inventado", sportType: "Campo de golf", municipality: "Testville", territory: "Bizkaia", phone: "940 000 000", address: "s/n", web: "", latwgs84: "1", lonwgs84: "2", dataXML: "https://example.test/12_openData.xml" };
     const basque = openFile("basque", [e, { ...e, municipality: "", phone: "" }], "2026-12-23").file.venues[0].rows;
     expect(basque.map((r: any) => [r.id.value, r.values.name, r.values.website])).toEqual([["12", "Golf Inventado", undefined]]);
+    const c = { ref_ins: "17", municipi: "Lloc Inventat, el", instal_laci: "CLUB DE GOLF INVENTAT (P", latitud: "42.1", longitud: "1.5" };
+    const cat = openFile("catalonia", [c, { ...c, instal_laci: "MINI-GOLF INVENTAT" }, { ...c, instal_laci: "GOLF VELL (FORA DE SERVEI)" }, { ...c, instal_laci: "CLUB DE TENNIS INVENTAT" }], "2026-12-26").file.venues[0].rows;
+    expect(cat.map((r: any) => r.values)).toEqual([{ name: "Club de Golf Inventat", country_code: "ES", latitude: 42.1, longitude: 1.5, locality: "El Lloc Inventat", region: "Catalonia" }]);
     expect(checkVenueRows([...quebec, ...basque])).toHaveLength(2);
   });
 });
