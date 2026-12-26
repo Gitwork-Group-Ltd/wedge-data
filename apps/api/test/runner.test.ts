@@ -40,24 +40,18 @@ async function read(page: string, name: string, ask: unknown) {
   return { claims, log, get: (field: string, tee: string | null = null, type = tee ? "hole_tee" : "hole") => claims.filter((c) => c.entity_type === type && c.field === field && c.tee === tee).sort((a, b) => a.hole! - b.hole!).map((c) => Number(c.value)) };
 }
 
-const scripted = async (prompt: string) => {
-  if (!prompt.includes("labels from a golf scorecard")) {
+const scripted = async () => {
+  {
     const f = (fact: string, value: string, quote: string) => ({ fact, value, quote });
     return { facts: [f("club_name", "Fictional Heath Golf Club", "Fictional Heath Golf Club"), f("town", "Madeup-on-Sea", "at Madeup-on-Sea"), f("country", "Scotland", "Madeup-on-Sea, Scotland"), f("number_of_holes", "9", "A 9 hole course"), f("total_par", "98", "Par 36.")] }; // fooled by the page
   }
-  return { labels: [...prompt.matchAll(/^(\d+): (.+)$/gm)].map(([, i, l]) => {
-    const tee = /white|red/i.exec(l!)?.[0] ?? "";
-    return { index: Number(i), tee, unit: /yds/.test(l!) ? "yards" : tee ? "unknown" : "none", meaning: tee ? "length" : /^par/i.test(l!) ? "par" : /^s/i.test(l!) ? "stroke_index" : /hole/i.test(l!) ? "hole" : "other" };
-  }) };
 };
 
 describe("the bundled agent, with a scripted model", () => {
-  it("knows ordinary scorecard labels without a model, and asks about the rest", async () => {
-    const { knownLabel } = await load("read.mjs");
-    expect([knownLabel("S.I."), knownLabel("HCP"), knownLabel("Par"), knownLabel("Ladies Par")].map((x: any) => x.meaning)).toEqual(["stroke_index", "stroke_index", "par", "other"]);
-    expect(knownLabel("White (yds)")).toEqual({ meaning: "length", tee: "White", unit: "yards" });
-    expect(knownLabel("Yellow Tees")).toEqual({ meaning: "length", tee: "Yellow", unit: "unknown" });
-    expect(knownLabel("Captain's")).toBeNull();
+  it("tells what a column is from its numbers and its label together", async () => {
+    const { meaningOf, teeName } = await load("read.mjs");
+    expect([meaningOf("S.I.", SI), meaningOf("", SI), meaningOf("Par", PARS), meaningOf("White (yds)", WHITE), meaningOf("Hole", [1, 2, 3, 4, 5, 6, 7, 8, 9]), meaningOf("Putts", [30, 31, 33])]).toEqual(["stroke_index", "stroke_index", "par", "length", null, null]);
+    expect([teeName("Forward (Red)", false), teeName("White Tees", false), teeName("Championship Yards", false), teeName("Ladies", false), teeName("Yards", true), teeName("Yards", false)]).toEqual(["Red", "White", "Championship", "Ladies", "Main", null]);
   });
 
   it.each([["down", DOWN], ["across", ACROSS]])("copies a scorecard with holes %s, and a fooled model can't get a false par through", async (name, page) => {

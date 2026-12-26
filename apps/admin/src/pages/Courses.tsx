@@ -1,10 +1,11 @@
 import { useRef, useState, type ReactNode } from "react";
 import { Conditions } from "./Conditions.js";
+import { Surroundings } from "./Place.js";
 import { fv, roleAtLeast, type CourseSnapshot, type VenueSnapshot } from "@hub/schema";
 import { api, useLoad, type ApiError, type Counts, type CourseDetail, type Licensed, type Me, type OsmCourse, type Place, type Picture, type Places, type Richness, type Tournament } from "../api.js";
 import { Choose, Table, useKept, type Column, type Sort } from "../Table.js";
 import { countryName, Dialog, Empty, ErrorBox, fmtDate, fmtTime, fmtValue, Initials, Loaded, plural, Score, Search, Tag, Title, useSettled, WedgeMark } from "../ui.js";
-import { CourseMap } from "./CourseMap.js";
+import { CourseMap, HoleTable } from "./CourseMap.js";
 import { Scorecard } from "./Scorecard.js";
 
 interface Filters { q: string; country: string; band: string; kind: string; sort: string; who: string; page: number }
@@ -184,7 +185,8 @@ export function Venue({ id, me }: { id: string; me: Me }) {
             </section>
             <Hosted list={d.tournaments} />
             <Conditions id={id} />
-            {maps.map((o) => <section className="panel" key={o.id}><div className="section-head"><h2>{o.name ?? "Course map"}</h2></div><CourseMap course={o} /></section>)}
+            <Surroundings id={id} />
+            {maps.map((o) => <section className="panel" key={o.id}><div className="section-head"><h2>{o.name ?? "Course map"}</h2></div><CourseMap course={o} /><HoleTable course={o} /></section>)}
             <section className="panel">
               <div className="section-head"><h2>Details</h2></div>
               <dl className="details">

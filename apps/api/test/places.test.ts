@@ -1,0 +1,74 @@
+/** Weather through the year, height, kitchens and recalls. Every venue and figure here is made up. */
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { D1Adapter } from "../src/lib/db.js";
+import { blockOf, CLIMATE, climateCell, climbsAt, HEIGHT, HYGIENE, kitchensAt, readRecalls, RECALLS, refreshRecalls, type Kitchen } from "../src/services/places.js";
+import { ADMIN, fixtureSource, harness, post, seedVenue, VIEWER, type Harness } from "./helpers.js";
+
+const LAT = 51.123, LON = -0.5;
+const year = [[40, 45, 70, 100, 140, 170, 190, 190, 160, 120, 80, 50], [70, 80, 110, 150, 190, 220, 240, 240, 200, 150, 100, 70], [10, 10, 30, 50, 90, 120, 140, 140, 110, 80, 50, 20], [70, 50, 45, 45, 45, 45, 45, 50, 50, 70, 75, 75], [50, 50, 45, 40, 38, 35, 35, 35, 38, 42, 45, 48], [230, 230, 240, -1, 240, 240, 250, 250, 240, 230, 230, 230], [11, 10, 7, 3, 0, 0, 0, 0, 0, 1, 5, 9]];
+const kitchen = (name: string, dLat = 0, rating = "5"): Kitchen => [name, LAT + dLat, LON, rating, "2026-03-01", 123, "FHRS"];
+
+describe("finding what's near", () => {
+  it("names squares and cells the same way the files do", () => {
+    expect([blockOf(5, 56.3, -2.8), blockOf(5, -33.9, 151.2), blockOf(2, 0.5, -0.5)]).toEqual(["55,-5", "-35,150", "0,-2"]);
+    expect(climateCell(56.34, -2.8)).toBe("293,284"); expect(climateCell(0, 180)).toBe("180,0");
+  });
+  it("only gives a club its own kitchens", () => {
+    const at = (name: string, all: Kitchen[]) => kitchensAt(all, name, LAT, LON).map((k) => k[0]);
+    expect(at("Fictional Dunes Golf Club", [kitchen("Fictional Dunes G.C."), kitchen("Imaginary Heath Golf Club", 0.01), kitchen("Golf Club Restaurant", 0.002), kitchen("Golf Club Bar", 0.02), kitchen("Fictional Dunes Golf Club", 0.2)])).toEqual(["Fictional Dunes G.C.", "Golf Club Restaurant"]);
+  });
+  it("reads recalls, and leaves out toys and links that aren't the regulator's", () => {
+    const r = (more: object) => ({ RecallNumber: "26-001", RecallDate: "2026-02-03T00:00:00", Title: "Imaginary Carts Recalls Golf Carts", URL: "https://www.cpsc.gov/Recalls/x", Products: [{ Name: "Imaginary golf carts", NumberOfUnits: "About 10" }], Hazards: [{ Name: "The brakes can fail." }], Remedies: [], ...more });
+    expect(readRecalls([r({}), r({ Title: "Toy Golf Clubs Recalled" }), r({ URL: "https://elsewhere.example.test/" }), r({ RecallDate: "soon" }), null])).toEqual([{ id: "26-001", date: "2026-02-03", title: "Imaginary Carts Recalls Golf Carts", product: "Imaginary golf carts", hazard: "The brakes can fail.", remedy: null, units: "About 10", url: "https://www.cpsc.gov/Recalls/x" }]);
+    expect(readRecalls({ error: "down" })).toEqual([]);
+  });
+});
+
+describe("a venue's surroundings", () => {
+  let h: Harness, id: string, db: D1Adapter;
+  const get = () => h.json(`/v1/venues/${id}/place`, { token: h.tokens.read_api });
+  const put = (kind: string, block: string, source: string, data: unknown) => h.db.run("INSERT OR REPLACE INTO place_blocks (kind, block, source, json, at) VALUES (?, ?, ?, ?, '2026-12-26')", [kind, block, source, JSON.stringify(data)]);
+  const approve = async (name: string) => { const s = (await h.json("/admin/api/sources", { ...post({ ...fixtureSource, name }), as: ADMIN })).body.id; await h.json(`/admin/api/sources/${s}/review`, { ...post({ status: "approved" }), as: ADMIN }); };
+  beforeAll(async () => {
+    h = await harness(); db = new D1Adapter(h.env.CORE_DB); id = (await seedVenue(h)).venueId;
+    await h.db.run("UPDATE venues SET latitude = ?, longitude = ?, country_code = 'GB' WHERE id = ?", [LAT, LON, id]);
+    await put("climate", blockOf(5, LAT, LON), CLIMATE, { [climateCell(LAT, LON)]: year });
+    await put("height", blockOf(5, LAT, LON), HEIGHT, { "51.12,-0.5": [84, 31], "51.2,-0.5": [9, 1] });
+    await put("hygiene", blockOf(2, LAT, LON), HYGIENE, [kitchen("Fictional Links Golf Club", 0, "4")]);
+  });
+  afterEach(() => vi.unstubAllGlobals());
+  afterAll(() => h.stop());
+
+  it("shows nothing from a source nobody has approved", async () => {
+    expect((await get()).body).toMatchObject({ venue_id: id, altitude_m: null, climate: null, hygiene: [], attribution: [] });
+  });
+  it("gives the year, the height and the kitchen, each with its credit", async () => {
+    for (const s of [CLIMATE, HEIGHT, HYGIENE]) await approve(s);
+    const b = (await get()).body;
+    expect(b).toMatchObject({ altitude_m: 84, relief_m: 31, hygiene: [{ name: "Fictional Links Golf Club", rating: "4", out_of: 5, url: "https://ratings.food.gov.uk/business/123" }] });
+    expect(b.climate.months).toHaveLength(12);
+    expect(b.climate.months[6]).toMatchObject({ month: 7, high_c: 24, low_c: 14, rain_mm: 45, wind_ms: 3.5, wind_from_deg: 250 });
+    expect(b.climate.months[3].wind_from_deg).toBeNull();
+    expect(b.climate.best_in_words).toMatch(/^(April|May|June) to (September|October)$/);
+    expect(b.attribution.map((a: { name: string }) => a.name)).toEqual([CLIMATE, HEIGHT, HYGIENE]);
+    expect((await h.json(`/admin/api/venues/${id}/place`, { as: VIEWER })).status).toBe(200);
+    expect((await h.json("/v1/venues/nope/place", { token: h.tokens.read_api })).status).toBe(404);
+  });
+  it("looks for recalls once a week, and keeps the old list if the answer comes back empty", async () => {
+    let body: unknown = [{ RecallNumber: "26-1", RecallDate: "2026-02-03", Title: "Imaginary Golf Carts Recalled", URL: "https://www.cpsc.gov/x" }], calls = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => { calls++; return Response.json(body); }));
+    expect(await refreshRecalls(db)).toBeNull(); expect(calls).toBe(0);
+    await approve(RECALLS);
+    expect(await refreshRecalls(db)).toBe("Found 1 golf recall");
+    expect(await refreshRecalls(db)).toBeNull(); expect(calls).toBe(1);
+    await h.db.run("UPDATE place_blocks SET at = '2026-01-01T00:00:00Z' WHERE kind = 'recalls'", []); body = [];
+    expect(await refreshRecalls(db)).toBe("Checked for recalls, none new");
+    expect((await h.json("/v1/recalls?q=imaginary", { token: h.tokens.read_api })).body).toMatchObject({ data: [{ id: "26-1" }], attribution: [{ name: RECALLS }] });
+    expect((await h.json("/v1/recalls?q=nothing", { token: h.tokens.read_api })).body.data).toEqual([]);
+  });
+  it("finds the climb on each mapped hole, in whichever square the map was filed", async () => {
+    const osm = new D1Adapter(h.env.OSM_DB);
+    await osm.run("INSERT INTO osm_heights (block, json) VALUES (?, ?)", [blockOf(5, 54.99, 0.01), JSON.stringify({ "way/1": [30, 12, [4, null, -7]] })]);
+    expect(await climbsAt(osm, 55.0, 0.0, ["way/1", "way/2"])).toEqual({ "way/1": [30, 12, [4, null, -7]] });
+  });
+});

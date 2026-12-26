@@ -15,7 +15,7 @@ import { problem } from "../lib/problems.js";
 import { AuditRepo, auditStmt } from "../repo/audit.js";
 import { aiReady, askAi } from "./ai.js";
 import { autopilot, PILOT, venuesADay } from "./autopilot.js";
-import { secondOpinion } from "./check.js";
+import { secondOpinion, standsUp } from "./check.js";
 import { buildCandidate, claimsFor, getProposal, internalConflicts, proposalDetail, rejectProposal } from "./proposals.js";
 import { publishProposal } from "./publish.js";
 import { courseCard } from "./snapshots.js";
@@ -96,7 +96,8 @@ async function sortOne(env: Env, db: SqlDb, id: string): Promise<Reason[]> {
   if (d.proposal.root_type === "course" && d.venue) {
     const p = await getProposal(db, id), claims = (await claimsFor(db, id)).filter((c) => c.status !== "rejected"), clash = internalConflicts(claims);
     const { snapshot } = await buildCandidate(db, p, claims.filter((c) => !clash.has(`${c.entity_type}|${c.entity_id}|${c.field}`)), "preview");
-    differs = (await secondOpinion(env, d.venue.id, courseCard(snapshot as CourseSnapshot))).verdict === "differs";
+    const card = courseCard(snapshot as CourseSnapshot), theirs = await secondOpinion(env, d.venue.id, card);
+    differs = theirs.verdict === "differs" && !standsUp(card, theirs);
   }
   const reasons = reasonsFor(d, [...new Set(all.filter((c) => !allowed.has(c.source.id)).map((c) => c.source.name))], differs);
   const same = await whose(db, d);

@@ -4,6 +4,8 @@
  *
  * This does not work out a Handicap Index. Only a golf union or its licensed service issues those.
  */
+export * from "./climate.js";
+export * from "./holes.js";
 
 export interface TeeRating {
   /** Par of the tees being played, for the holes being played. */

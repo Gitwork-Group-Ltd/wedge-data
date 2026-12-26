@@ -21,6 +21,7 @@ export interface Check extends Opinion { /** Nothing left for a person to decide
 
 const CLOSE_YARDS = 5;
 const NEARLY = 0.9;
+const SAME_COURSE = 0.7;
 const MAX_LISTED = 20;
 const none = (): Opinion => ({ verdict: "none", course: null, pars: { same: 0, of: 0 }, stroke_indexes: { same: 0, of: 0 }, lengths: { same: 0, of: 0 }, differences: [] });
 
@@ -49,6 +50,22 @@ export function compareCards(ours: CourseCard, name: string | null, theirs: Card
   if (!out.pars.of && !out.stroke_indexes.of && !out.lengths.of) return none();
   out.differences = out.differences.slice(0, MAX_LISTED);
   return out;
+}
+
+/**
+ * A club's own card with nothing missing and nothing that contradicts itself: every hole has a par, every tee has
+ * all its lengths, and no stroke index comes up twice. Clubs change their courses, so a card like this is newer
+ * than the provider's when the two differ, as long as enough pars match for it to be the same course.
+ */
+export function standsUp(card: CourseCard, o: Opinion): boolean {
+  const n = card.holes.length;
+  if ((n !== 9 && n !== 18) || card.holes.some((h) => h.par === null) || !card.tee_sets.length) return false;
+  if (!o.pars.of || o.pars.same / o.pars.of < SAME_COURSE) return false;
+  return card.tee_sets.every((t) => {
+    const tees = card.holes.map((h) => h.tees.find((x) => x.tee_set_id === t.id));
+    const si = tees.flatMap((x) => (x && x.stroke_index !== null ? [x.stroke_index] : []));
+    return tees.every((x) => x && x.length !== null) && (si.length === 0 || (si.length === n && new Set(si).size === n));
+  });
 }
 
 const score = (o: Opinion) => (o.verdict === "agrees" ? 1e6 : 0) + (o.pars.same + o.stroke_indexes.same + o.lengths.same) / Math.max(1, o.pars.of + o.stroke_indexes.of + o.lengths.of);

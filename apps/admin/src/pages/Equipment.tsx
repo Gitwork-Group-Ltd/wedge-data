@@ -3,6 +3,7 @@ import { useLoad, type ClubRow, type CourseDetail, type EquipmentSummary, type M
 import { Choose, sorted, Table, tally, useKept, type Column, type Sort } from "../Table.js";
 import { Empty, fmtDate, fmtValue, Loaded, plural, Search, Tag, Title } from "../ui.js";
 import { History } from "./Courses.js";
+import { Recalls } from "./Place.js";
 import { CATEGORY, SpecTable } from "./SpecTable.js";
 
 /** A model nobody has named yet shows its identity key in words. */
@@ -98,6 +99,7 @@ export function EquipmentList() {
           );
         }}</Loaded>
       </section>
+      <Recalls />
     </>
   );
 }

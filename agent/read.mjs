@@ -1,101 +1,209 @@
 /**
  * Reads one page with a language model and returns values with the words they came from.
  *
- * Small local models are good at saying what a label means and poor at copying a table without
- * slips. So the model only labels a scorecard's rows or columns, and this code copies the numbers.
- * The hub then checks every value against the page again and a person approves it.
+ * Small models are poor at copying a table without slips, so scorecards never go near one: this code finds
+ * them, works out what each row and column is from its numbers and label, and copies them. The model only
+ * reads prose. The hub then checks every value against the page again before anything is used.
  */
 
 const cells = (line) => line.split("|").map((c) => c.trim());
 const whole = (s) => (/^\d{1,3}(,\d{3})+$|^\d+$/.test(s ?? "") ? Number(s.replace(/,/g, "")) : null);
+/** "1", "1st" and "Hole 1" are all hole 1. */
+const holeNo = (s) => { const n = Number(/^(?:hole\s*)?(?:no\.?\s*)?#?(\d{1,2})(?:st|nd|rd|th)?\.?$/i.exec(s ?? "")?.[1] ?? 0); return n >= 1 && n <= 18 ? n : null; };
+/** A figure on its own, with or without its unit. */
+const figure = (s) => { const m = /^(\d{1,2},\d{3}|\d{1,4})\s*(?:yds?|yards?|m|metres?|meters?)?\.?$/i.exec(s ?? ""); return m ? Number(m[1].replace(",", "")) : null; };
+const part = (line, from, to) => line.split("|").slice(from, to).join("|").trim();
+const unique = (list) => [...new Set(list.filter(Boolean))];
 
-/** Scorecard-like tables: holes down the side, or holes along the top. */
+/**
+ * Scorecards on a page, with holes down the side or along the top, one half beside the other or below it.
+ * Each is a list of columns (or rows): a label, and one cell a hole with the words that prove it.
+ */
 export function findTables(text) {
-  const blocks = [];
-  let block = [];
-  for (const line of [...text.split("\n"), ""]) {
-    if (cells(line).filter(Boolean).length >= 3) block.push(line);
-    else {
-      if (block.length >= 2) blocks.push(block);
-      block = [];
-    }
-  }
-  return blocks.map(shape).filter(Boolean);
-}
-
-function shape(lines) {
-  // Along the top: a row with six or more hole numbers in order.
-  const top = lines.findIndex((l) => cells(l).filter((c, i, all) => { const n = whole(c); return n !== null && n <= 18 && whole(all[i - 1]) === n - 1; }).length >= 5);
-  if (top >= 0) {
-    const header = lines[top];
-    const at = cells(header).map((c) => { const n = whole(c); return n !== null && n >= 1 && n <= 18 ? n : null; });
-    const rows = lines.slice(top + 1).filter((l) => cells(l).length === at.length);
-    return rows.length ? { across: true, header, at, rows, labels: rows.map((r) => cells(r)[0]) } : null;
-  }
-  // Down the side: rows starting with a hole number, under a row of headings.
-  const rows = lines.filter((l) => { const n = whole(cells(l)[0]); return n !== null && n >= 1 && n <= 18; });
-  if (rows.length < 3) return null;
-  const width = cells(rows[0]).length;
-  const heading = lines.slice(0, lines.indexOf(rows[0])).filter((l) => cells(l).length === width).pop();
-  return heading ? { across: false, rows: rows.filter((r) => cells(r).length === width), labels: cells(heading) } : null;
-}
-
-const LABELS = {
-  type: "object", required: ["labels"],
-  properties: { labels: { type: "array", items: { type: "object", required: ["index", "meaning", "tee", "unit"], properties: {
-    index: { type: "integer" }, meaning: { type: "string", enum: ["hole", "length", "par", "stroke_index", "other"] },
-    tee: { type: "string" }, unit: { type: "string", enum: ["yards", "metres", "unknown", "none"] },
-  } } } },
-};
-
-/** Labels anyone would recognise don't need a model. Returns null for the ones that do. */
-export function knownLabel(raw) {
-  const l = raw.toLowerCase().replace(/[^a-z ]/g, " ").replace(/\s+/g, " ").trim();
-  const is = (meaning, tee = "", unit = "none") => ({ meaning, tee, unit });
-  if (!l || /^(out|in|tot|total|front|back|score|name|marker|player|net|gross|initials)( (nine|9|total))?$/.test(l)) return is("other");
-  if (/^(ladies|women|womens|lady|red|girls)\b.*\b(par|si|s i|index|hcp|handicap)$/.test(l)) return is("other");
-  if (/^holes?( no| number)?$/.test(l)) return is("hole");
-  if (/^((mens?|gents) )?par$/.test(l)) return is("par");
-  if (/^((mens?|gents) )?(si|s i|s index|stroke|str index|stroke index|index|hcp|handicap)$/.test(l)) return is("stroke_index");
-  const m = /^(white|yellow|red|blue|black|gold|green|silver|purple|orange|championship|medal)( tees?)?( (yds|yards|yardage|m|metres|meters))?$/.exec(l);
-  return m ? is("length", m[1][0].toUpperCase() + m[1].slice(1), !m[4] ? "unknown" : m[4][0] === "y" ? "yards" : "metres") : null;
-}
-
-async function readTable(table, text, ask) {
-  const labels = table.labels.map((l, index) => ({ index, ...knownLabel(l) }));
-  const unsure = labels.filter((l) => !l.meaning);
-  const answer = unsure.length === 0 ? { labels: [] } : await ask(
-    `These are ${table.across ? "row" : "column"} labels from a golf scorecard:\n${unsure.map((l) => `${l.index}: ${table.labels[l.index]}`).join("\n")}\n\n` +
-    `Say what each one means. "length" is a hole's distance from one set of tees, and "tee" is then that tee's name on its own, such as White. A label that is just a colour or tee name is a length. ` +
-    `"stroke_index" may be written SI, S.I., index, HCP or handicap. Use "other" for totals, and for women's or ladies' par and stroke index when there is also a main one. ` +
-    `"unit" is yards or metres if the label says so, unknown for a length that doesn't say, and none for anything else.`,
-    LABELS,
-  );
-  for (const l of unsure) Object.assign(l, answer.labels.find((a) => a.index === l.index) ?? { meaning: "other", tee: "", unit: "none" });
-  const said = /\b(metres?|meters?)\b/i.test(text) ? (/\b(yards?|yds)\b/i.test(text) ? null : "metres") : /\b(yards?|yds|yardage)\b/i.test(text) ? "yards" : null;
-  const lengths = labels.filter((l) => l.meaning === "length" && l.tee.trim());
-  // Women's par and index are often on the same card. Without a clear main one, leave it for a person.
-  const only = (meaning) => { const all = labels.filter((l) => l.meaning === meaning); return all.length === 1 ? all[0] : null; };
-  const par = only("par"), si = only("stroke_index");
-  const out = [];
-  const add = (label, make) => {
-    if (!label) return;
-    const lines = table.across ? table.at.map((hole, i) => ({ hole, value: whole(cells(table.rows[label.index])[i]), quote: table.rows[label.index], header: table.header }))
-      : table.rows.map((r) => ({ hole: whole(cells(r)[0]), value: whole(cells(r)[label.index]), quote: r }));
-    for (const { hole, value, ...proof } of lines) if (hole && value) for (const v of make(value)) out.push({ hole, ...v, ...proof });
-  };
-  add(par, (value) => [{ type: "hole", field: "par", value }]);
-  add(si, (value) => lengths.map((l) => ({ type: "hole_tee", tee: l.tee, field: "stroke_index", value })));
-  for (const l of lengths) {
-    const unit = l.unit === "yards" || l.unit === "metres" ? l.unit : said;
-    if (unit) add(l, (value) => [{ type: "hole_tee", tee: l.tee, field: "length", value, unit }]);
-  }
-  for (const l of lengths) {
-    const quote = table.across ? table.rows[l.index] : table.labels.join(" | ");
-    if (quote.toLowerCase().includes(l.tee.toLowerCase())) out.push({ type: "tee_set", tee: l.tee, field: "name", value: l.tee, quote });
+  const lines = text.split("\n"), out = [];
+  let from = -1;
+  for (let i = 0; i <= lines.length; i++) {
+    const c = i < lines.length ? cells(lines[i]) : [];
+    if (c.length >= 4 || c.filter(Boolean).length >= 3) { if (from < 0) from = i; continue; }
+    if (from >= 0 && i - from >= 2) out.push(...across(lines.slice(from, i), lines.slice(Math.max(0, from - 4), Math.min(lines.length, i + 4)).join("\n")), ...down(lines.slice(from, i), lines.slice(Math.max(0, from - 4), Math.min(lines.length, i + 4)).join("\n")));
+    from = -1;
   }
   return out;
 }
+
+/** Holes that count up one at a time, as a list of where each one is. Empty when they don't. */
+function run(list, least) {
+  const at = list.map((c, i) => [i, holeNo(c)]).filter(([, n]) => n);
+  let best = 0, streak = 0; // pars go up by one now and then too, but never this many times in a row
+  at.forEach(([, n], k) => { streak = k > 0 && n === at[k - 1][1] + 1 ? streak + 1 : 0; best = Math.max(best, streak); });
+  if (best < least) return [];
+  const seen = new Set(); // men's and women's holes side by side would otherwise count twice
+  return at.filter(([, n]) => !seen.has(n) && seen.add(n));
+}
+
+/** Adds one half's rows to a card, or starts another when it has those holes already. */
+function put(cards, series, near) {
+  const holes = new Set(series.flatMap((s) => s.cells.map((c) => c.hole)));
+  let card = cards.at(-1);
+  if (!card || [...holes].some((h) => card.holes.has(h))) cards.push(card = { holes: new Set(), series: [], near });
+  for (const h of holes) card.holes.add(h);
+  const used = new Set();
+  for (const s of series) {
+    const what = (x) => { const m = meaningOf(x.label, x.cells.map((c) => c.value)); return m === "length" ? teeName(x.label, true) : m; };
+    let same = card.series.findIndex((x, i) => !used.has(i) && x.label.toLowerCase() === s.label.toLowerCase());
+    // "White" on the front nine and "White Tees" on the back.
+    if (same < 0 && what(s)) same = card.series.findIndex((x, i) => !used.has(i) && what(x) === what(s) && LADIES.test(x.label) === LADIES.test(s.label));
+    if (same < 0) { card.series.push(s); used.add(card.series.length - 1); } else { card.series[same].cells.push(...s.cells); used.add(same); }
+  }
+}
+
+function across(lines, near) {
+  const cards = [], tops = lines.map((l) => run(cells(l), 5));
+  lines.forEach((header, t) => {
+    const at = tops[t];
+    if (!at.length) return;
+    const last = at.at(-1)[0] + 1, series = [];
+    for (let r = t + 1; r < lines.length && !tops[r].length; r++) {
+      const c = cells(lines[r]);
+      if (c.length < last) continue;
+      const label = unique(c.slice(0, at[0][0])).join(" ");
+      series.push({ label, cells: at.map(([i, hole]) => ({ hole, value: figure(c[i]), quote: part(lines[r], 0, last), header: part(header, 0, last) })) });
+    }
+    if (series.length) put(cards, series, near);
+  });
+  return cards;
+}
+
+function down(lines, near) {
+  if (lines.some((l) => run(cells(l), 5).length)) return [];
+  const grid = lines.map(cells), width = Math.max(...grid.map((g) => g.length)), cards = [];
+  let starts = [];
+  for (let c = 0; c < width; c++) if (run(grid.map((g) => g[c]), 5).length) starts.push(c);
+  if (!starts.length && run(grid.map((g) => g[0]), 2).length) starts = [0];
+  // The hole numbers are sometimes repeated on the right, to make a wide card easier to read.
+  starts = starts.filter((c, i) => i === 0 || !grid.every((g) => holeNo(g[c]) === holeNo(g[starts[i - 1]]) || holeNo(g[c]) === null));
+  if (!starts.length) return [];
+  const first = grid.findIndex((g) => holeNo(g[starts[0]]) !== null);
+  const heads = grid.slice(Math.max(0, first - 4), first).filter((g) => g.filter((x) => /[a-z]/i.test(x)).length >= 1 && g.length >= width - 2);
+  const label = (c) => unique(heads.map((g) => g[c])).join(" ");
+  starts.forEach((c, k) => {
+    const to = starts[k + 1] ?? width, cols = [];
+    for (let i = c + 1; i < to; i++) cols.push(i);
+    const named = cols.some((i) => /[a-z]/i.test(label(i)));
+    let rows = [], seen = 0;
+    const flush = () => { if (rows.length) put(cards, cols.map((i) => ({ label: named || k === 0 ? label(i) : label(i - c + starts[0]), cells: rows.map((r) => ({ hole: holeNo(grid[r][c]), value: figure(grid[r][i]), quote: part(lines[r], c, to) })) })), near); rows = []; };
+    grid.forEach((g, r) => {
+      const n = holeNo(g[c]);
+      if (n === null) return;
+      if (n <= seen) flush();
+      rows.push(r); seen = n;
+    });
+    flush();
+  });
+  return cards;
+}
+
+const LADIES = /\b(ladies|lady|women|womens|female|girls|red)\b/i;
+const COLOUR = /\b(white|yellow|red|blue|black|gold|green|silver|purple|orange|bronze|brown|grey|pink|copper)\b/i;
+const title = (w) => w[0].toUpperCase() + w.slice(1).toLowerCase();
+const words = (raw) => raw.replace(/['\u2019]s\b/g, "s").replace(/[^a-z ]/gi, " ").replace(/\s+/g, " ").trim();
+
+/** What a row or column is, from its numbers and its label together. Null for totals, names and anything unclear. */
+export function meaningOf(label, values) {
+  const v = values.filter((x) => x !== null), l = words(label);
+  if (v.length < 2 || v.length < values.length / 2) return null;
+  if (v.every((x, i) => i === 0 || x === v[i - 1] + 1)) return null; // the hole numbers again
+  const si = /\b(s i|si|index|stroke|str|hcp|hcap|handicap|hdcp|hc)\b/i.test(l), par = /\bpar\b/i.test(l);
+  if (!si && v.every((x) => x >= 3 && x <= 6) && (par || !l || !COLOUR.test(l))) return "par";
+  if (!par && v.every((x) => x >= 1 && x <= 18) && new Set(v).size === v.length && (si || v.length >= 9)) return "stroke_index";
+  if (!par && !si && v.every((x) => x >= 40 && x <= 800) && v.reduce((a, b) => a + b, 0) / v.length >= 80) return "length";
+  return null;
+}
+
+/** The tee a column of lengths belongs to. */
+export function teeName(label, alone) {
+  const colour = COLOUR.exec(label)?.[1];
+  if (colour) return title(colour);
+  const left = words(label).replace(/\b(yards?|yds?|yardage|metres?|meters?|mtrs?|m|tees?|length|distance|card|score|sss|cr|the|of|from|play|golf|course|mens?|gents?|ladies|lady|womens?)\b/gi, " ").replace(/\s+/g, " ").trim();
+  if (left) return left.length <= 24 ? title(left) : null;
+  if (/\b(ladies|lady|womens?)\b/i.test(label)) return "Ladies";
+  if (/\b(mens?|gents?)\b/i.test(label)) return "Men";
+  return alone ? "Main" : null;
+}
+
+const YARDS = /\b(yards?|yds?|yardage)\b/i, METRES = /\b(metres?|meters?|mtrs?)\b/i;
+const oneUnit = (s) => (YARDS.test(s) === METRES.test(s) ? null : YARDS.test(s) ? "yards" : "metres");
+
+function readTable(card, text, usual) {
+  const stated = oneUnit(text);
+  // "Water 200 metres out" beside a British card says nothing about the card. "Distances in metres" does.
+  const close = oneUnit(card.near), near = close === "metres" && usual === "yards" && !/\b(in|\()\s*(metres|meters|mtrs?)\b/i.test(card.near) ? null : close;
+  const all = card.series.map((s, i) => ({ ...s, i, meaning: meaningOf(s.label, s.cells.map((c) => c.value)), ladies: LADIES.test(s.label) }));
+  const of = (m) => all.filter((s) => s.meaning === m);
+  const pars = of("par"), sis = of("stroke_index"), lengths = of("length");
+  const tees = new Set(), out = [];
+  /** Many cards give men and ladies a par and index each. Labels say whose is whose, and if not, where they sit does. */
+  const whose = (t, list) => {
+    if (list.length < 2) return list[0];
+    const mine = list.filter((x) => x.ladies === t.ladies);
+    if (list.some((x) => x.ladies) && mine.length) return mine[0];
+    if (list[0].i < lengths[0].i) return t.ladies ? list.at(-1) : list[0];
+    return list.find((x) => x.i > t.i) ?? list.at(-1);
+  };
+  const main = pars.find((p) => !p.ladies) ?? pars[0];
+  const add = (type, field, s, more = {}) => { for (const { hole, value, ...proof } of s.cells) if (value !== null) out.push({ type, field, hole, value, ...more, ...proof }); };
+  if (main) add("hole", "par", main);
+  for (const t of lengths) {
+    const tee = teeName(t.label, lengths.length === 1), unit = oneUnit(t.label) ?? near ?? (usual && stated !== "metres" ? usual : usual ? null : stated);
+    // Two columns for one tee would be a guess either way.
+    if (!tee || tees.has(tee)) continue;
+    tees.add(tee);
+    if (unit) add("hole_tee", "length", t, { tee, unit });
+    const si = whose(t, sis), par = whose(t, pars);
+    if (si) add("hole_tee", "stroke_index", si, { tee });
+    if (par && main && par.cells.some((c, k) => c.value !== main.cells[k]?.value)) add("hole_tee", "par", par, { tee });
+    const quote = text.split("\n").find((l) => l.toLowerCase().includes(tee.toLowerCase()) && l.length <= 300);
+    if (quote) out.push({ type: "tee_set", tee, field: "name", value: tee, quote });
+  }
+  return { out, tees, main, holes: card.holes };
+}
+
+/** "White: Course Rating 71.3, Slope Rating 128". Men's figures only, because a tee has one of each. */
+function ratings(text, tees) {
+  const out = [], seen = new Set();
+  for (const line of text.split("\n")) for (const m of line.matchAll(/\b([a-z]{3,8})\b[^|\n]{0,40}?\brating\b:?\s*(\d{2}\.\d)\b[^|\n]{0,20}?\bslope(?: rating)?\b:?\s*(\d{2,3})\b/gi)) {
+    const tee = title(m[1]), cr = Number(m[2]), slope = Number(m[3]);
+    if (!tees.has(tee) || seen.has(tee) || /ladies|women/i.test(line) || cr < 25 || cr > 85 || slope < 55 || slope > 155) continue;
+    seen.add(tee);
+    for (const [field, value] of [["course_rating", cr], ["slope_rating", slope]]) out.push({ type: "tee_set", tee, field, value, quote: m[0] });
+  }
+  return out;
+}
+
+/**
+ * The scorecard on a page, copied out without a model. `about` is the club, when that's known: its `venue` name, and the
+ * `usual_unit` where it is, for cards that don't say.
+ * A second card on the page counts only when it's plainly the same course: other holes, or the same pars.
+ */
+export function readCard(text, about = null) {
+  const club = about?.venue;
+  const out = [], tees = new Set(), taken = new Map();
+  for (const card of findTables(text).slice(0, 6)) {
+    const r = readTable(card, text, about?.usual_unit), pars = new Map((r.main?.cells ?? []).filter((c) => c.value !== null).map((c) => [c.hole, c.value]));
+    if (!r.out.length) continue;
+    const both = [...r.holes].filter((h) => taken.has(h));
+    if (both.length && (!pars.size || both.filter((h) => taken.get(h) === pars.get(h)).length < both.length * 0.8)) continue;
+    for (const h of r.holes) if (!taken.has(h)) taken.set(h, pars.get(h) ?? null);
+    for (const t of r.tees) tees.add(t);
+    out.push(...r.out);
+  }
+  if (!out.length) return [];
+  out.push(...ratings(text, tees));
+  const named = club && text.split("\n").find((l) => l.toLowerCase().includes(club.toLowerCase()) && l.length <= 300);
+  if (named) { const at = named.toLowerCase().indexOf(club.toLowerCase()); out.push({ type: "course", field: "name", value: named.slice(at, at + club.length), quote: named }); }
+  return once(out);
+}
+const once = (values) => { const seen = new Set(); return values.filter((v) => { const k = [v.type, v.tee?.toLowerCase(), v.hole, v.field].join(); return !seen.has(k) && seen.add(k); }); };
 
 const FACT_FIELDS = ["club_name", "town", "region", "country", "course_name", "number_of_holes", "total_par"];
 const FACTS = {
@@ -215,15 +323,10 @@ export async function readDetails(item, ask, want) {
   return out;
 }
 
-/** Every value found on a page. `ask(prompt, schema)` must return an object matching the schema. */
+/** Every value found on a page. `ask(prompt, schema)` must return an object matching the schema. Only the prose needs a model. */
 export async function readPage(item, ask, maxChars = 12_000) {
-  const tables = findTables(item.text);
-  const inTable = new Set(tables.flatMap((t) => (t.header ? [t.header, ...t.rows] : t.rows)));
-  const prose = item.text.split("\n").filter((l) => !inTable.has(l)).join("\n").slice(0, maxChars);
-  const values = await readFacts(`${item.title ? `${item.title}\n` : ""}${prose}`, ask);
-  for (const t of tables.slice(0, 4)) values.push(...(await readTable(t, item.text, ask)));
-  const seen = new Set();
-  return values.filter((v) => { const k = [v.type, v.tee?.toLowerCase(), v.hole, v.field].join(); return !seen.has(k) && seen.add(k); });
+  const prose = item.text.split("\n").filter((l) => cells(l).filter(Boolean).length < 3).join("\n").slice(0, maxChars);
+  return once([...(await readFacts(`${item.title ? `${item.title}\n` : ""}${prose}`, ask)), ...readCard(item.text, item.about ?? null)]);
 }
 
 /** Plain word matching, so the page can't steer which links are read. */

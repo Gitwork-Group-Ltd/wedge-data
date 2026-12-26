@@ -204,6 +204,7 @@ progress::-moz-progress-bar { background: var(--green-500); border-radius: var(-
 .meters progress { margin: 0; }
 .meters strong { font: var(--weight-display) var(--text-h4)/1 var(--font-display); }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: var(--space-4); margin: 0; }
+.facts dd.aside { font: inherit; letter-spacing: normal; font-size: var(--text-body-m); }
 .facts div { background: var(--white); border: 1px solid var(--grey-100); border-radius: var(--radius-lg); padding: var(--space-4); }
 
 /* Lists */
@@ -374,7 +375,7 @@ table.list { min-inline-size: 44rem; }
 .asked { display: grid; gap: var(--space-4); list-style: none; margin: 0; padding: 0; }
 .asked .panel { margin: 0; }
 .panel > h2 + .rows { margin-block-start: var(--space-4); }
-.panel > .facts + .table-wrap { margin-block-start: var(--space-4); }
+.panel > .facts + :is(.table-wrap, .recipe) { margin-block-start: var(--space-4); }
 .ask { display: grid; gap: var(--space-3); }
 .ask > * { margin: 0; }
 .answer { white-space: pre-line; overflow-wrap: anywhere; max-width: 70ch; }

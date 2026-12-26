@@ -89,7 +89,9 @@ function attr(attrs: string, name: string): string | null {
 }
 
 const SKIP = new Set(["script", "style", "noscript", "svg", "template", "iframe"]);
-const BREAKS = new Set(["p", "div", "tr", "li", "h1", "h2", "h3", "h4", "h5", "h6", "section", "table", "dt", "dd"]);
+/** A table cell up to this long is kept on one line. */
+const CELL = 60;
+const BREAKS = new Set(["p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "section", "dt", "dd"]);
 
 const BOOK = /\btee[-\s]?(times?|off times?|bookings?|reservations?)\b|\b(book|reserve)\b.{0,20}\b(tee|golf|round|visitor|green ?fee)|^book (online|now)$/i;
 const NOT_GOLF = /lesson|coach|table|restaurant|event|wedding|room|hotel|stay|simulator|society|venue hire|member|log ?in|competition|voucher|range|foot ?golf|mini ?golf|adventure/i;
@@ -173,6 +175,26 @@ export function readHtml(html: string, base: string, maxText = 40_000): PageCont
   let link: string | null = null;
   const all: { url: string; text: string }[] = [];
   let here: { url: string; text: string } | null = null;
+  // Where the cell being read starts, and cells that carry on into the rows below. A cell that spans is repeated, so every row lines up.
+  type Row = { col: number; from: number | null; wide: number; tall: number } | null;
+  let row = null as Row;
+  let below = new Map<number, { text: string; left: number }>();
+  const outer: { row: Row; below: typeof below }[] = [];
+  const carried = () => { for (let b; row && (b = below.get(row.col)) && b.left > 0; row.col++) { b.left--; out.push(b.text, " | "); } };
+  const span = (attrs: string, name: string) => Math.min(20, Math.max(1, Number.parseInt(attr(attrs, name) ?? "1", 10) || 1));
+  const endCell = () => {
+    if (!row || row.from === null) return;
+    const said = line(out.slice(row.from).join("")), short = said.length <= CELL;
+    // A long cell is layout, not a figure, so its own line breaks stay.
+    if (short) { out.length = row.from; out.push(said); }
+    out.push(" | ");
+    for (let i = 0; i < row.wide; i++, row.col++) {
+      if (i && short) out.push(said, " | ");
+      if (short && row.tall > 1) below.set(row.col, { text: said, left: row.tall - 1 });
+    }
+    row.from = null;
+    carried();
+  };
   walk(html, {
     text(t, raw) {
       const s = raw ? t : decode(t);
@@ -198,8 +220,16 @@ export function readHtml(html: string, base: string, maxText = 40_000): PageCont
             }
           } catch { /* not a link we can use */ }
         }
-      } else if (closing && (name === "td" || name === "th")) out.push(" | "); // a scorecard row stays on one line
-      else if (name === "br" || (closing && BREAKS.has(name))) out.push("\n");
+      } else if (name === "table") {
+        if (!closing) { outer.push({ row, below }); row = null; below = new Map(); } else { endCell(); const o = outer.pop(); row = o?.row ?? null; below = o?.below ?? new Map(); out.push("\n"); }
+      } else if (name === "tr") {
+        endCell();
+        if (closing) { row = null; out.push("\n"); } else { if (row) out.push("\n"); row = { col: 0, from: null, wide: 1, tall: 1 }; carried(); }
+      } else if (name === "td" || name === "th") {
+        // Closing tags for cells are optional, so the next cell ends this one.
+        endCell();
+        if (!closing) { row ??= { col: 0, from: null, wide: 1, tall: 1 }; row.from = out.length; row.wide = span(attrs, "colspan"); row.tall = span(attrs, "rowspan"); }
+      } else if (name === "br" || (closing && BREAKS.has(name))) out.push("\n");
       else out.push(" ");
     },
   });

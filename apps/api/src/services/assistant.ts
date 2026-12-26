@@ -7,6 +7,7 @@ import { str } from "../lib/body.js";
 import { D1Adapter } from "../lib/db.js";
 import { badRequest } from "../lib/errors.js";
 import { v1 } from "../routes/v1.js";
+import { holesAt } from "./layered.js";
 import { mostWanted } from "./requests.js";
 import { brainDb, readNote, searchNotes, shelves } from "./brain.js";
 
@@ -35,6 +36,8 @@ const GOLF: ReadTool[] = [
   { name: "venues_near", description: "Golf clubs near a point, nearest first.", inputSchema: obj({ latitude: { type: "number" }, longitude: { type: "number" }, within_km: { type: "number", maximum: 200 }, limit: page.limit }, ["latitude", "longitude"]), run: (e, t, a) => get(e, t, "/venues", { near: `${Number(a.latitude)},${Number(a.longitude)}`, within_km: a.within_km ?? 25, limit: a.limit ?? 20 }) },
   { name: "get_venue", description: "Everything held on one golf club, with the source of each value and its courses.", inputSchema: obj({ id: text }, ["id"]), run: (e, t, a) => get(e, t, `/venues/${need(a, "id")}`) },
   { name: "conditions_at_venue", description: "Weather at a golf club for the next two days: wind, rain, warnings, daylight and the best four hours to play. Times are UTC, wind is metres a second.", inputSchema: obj({ id: text }, ["id"]), run: (e, t, a) => get(e, t, `/venues/${need(a, "id")}/conditions`) },
+  { name: "best_time_of_year", description: "What the weather is usually like at a golf club in each month, the best months to play there, its height above sea level, and its kitchen's hygiene rating in the UK. Temperatures are Celsius, wind is metres a second.", inputSchema: obj({ id: text }, ["id"]), run: (e, t, a) => get(e, t, `/venues/${need(a, "id")}/place`) },
+  { name: "recalls", description: "Golf carts, trolleys and golf gadgets that have been recalled as unsafe in the United States, newest first.", inputSchema: obj({ query: { ...text, description: "A brand or product" } }), run: (e, t, a) => get(e, t, "/recalls", { q: a.query }) },
   { name: "search_courses", description: "Find golf courses by course or club name.", inputSchema: obj({ query: text, country: text, ...page }), run: (e, t, a) => get(e, t, "/courses", { q: a.query, country: a.country, limit: a.limit ?? 20, cursor: a.cursor }) },
   { name: "get_course", description: "One course with its tees and the source of each value.", inputSchema: obj({ id: text }, ["id"]), run: (e, t, a) => get(e, t, `/courses/${need(a, "id")}`) },
   { name: "get_scorecard", description: "Par, stroke index and length for every hole, by tee.", inputSchema: obj({ course_id: text }, ["course_id"]), run: (e, t, a) => get(e, t, `/courses/${need(a, "course_id")}/scorecard`) },
@@ -59,4 +62,10 @@ const NOTES: ReadTool[] = [
   { name: "list_note_sources", description: "Where the notes come from, how many there are and when each was last updated.", inputSchema: obj({}), run: async (env) => ({ sources: await shelves(brainDb(env)) }) },
 ];
 
-export const readTools = (notes: boolean): ReadTool[] => (notes ? [...GOLF, ...NOTES] : GOLF);
+/** Worked out from OpenStreetMap, so it stays on the hub's own screens until its licence is settled. */
+const MAPS: ReadTool[] = [{
+  name: "holes_at_venue", description: "Every mapped hole at one golf club: par, stroke index, yards from each tee, which way it bends, green size, bunkers, water to carry, and how far the green is above the tee. Measured from a map, not taken from a scorecard. Use it for how a course or hole plays, its longest or shortest holes, or its hazards.",
+  inputSchema: obj({ venue_id: text }, ["venue_id"]), run: (env, _t, a) => holesAt(env, str(a, "venue_id", { required: true, max: 100 })!),
+}];
+
+export const readTools = (o: { notes?: boolean; maps?: boolean }): ReadTool[] => [...GOLF, ...(o.maps ? MAPS : []), ...(o.notes ? NOTES : [])];

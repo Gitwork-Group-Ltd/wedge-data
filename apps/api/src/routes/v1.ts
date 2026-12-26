@@ -13,6 +13,7 @@ import { openapi } from "../openapi.js";
 import { EDITION, findGuide, GUIDE, GUIDE_NOTE } from "../content/guide.js";
 import { ask } from "../services/ask.js";
 import { conditionsAt } from "../services/conditions.js";
+import { placeOf, recalls } from "../services/places.js";
 import { picturesOf } from "../services/photos.js";
 import { richnessOf } from "../services/richness.js";
 import { SOURCE, tournaments, tournamentsAt } from "../services/tournaments.js";
@@ -240,6 +241,15 @@ v1.get("/venues/:id/conditions", async (c) => {
   c.header("Cache-Control", "private, max-age=600");
   return c.json(await conditionsAt(c.env, new D1Adapter(c.env.CORE_DB), c.req.param("id"), fixtureFilter(c.env, "v")));
 });
+
+/** The year's weather, the best months to play, height above sea level, and the kitchen's hygiene rating. */
+v1.get("/venues/:id/place", async (c) => {
+  c.header("Cache-Control", "private, max-age=3600");
+  return c.json(await placeOf(new D1Adapter(c.env.CORE_DB), c.req.param("id"), fixtureFilter(c.env, "v")));
+});
+
+/** Golf products that have been recalled. */
+v1.get("/recalls", async (c) => c.json(await recalls(new D1Adapter(c.env.CORE_DB), (c.req.query("q") ?? "").slice(0, 100))));
 
 /** Tournaments played at one venue, newest first. */
 v1.get("/venues/:id/tournaments", async (c) => {

@@ -5,3 +5,6 @@ export function readPage(item: Page, ask: Ask, maxChars?: number): Promise<Recor
 export function usefulLinks(links: { url: string; text: string }[], want?: string[] | null): { url: string; text: string }[];
 export function readDetails(item: Page, ask: Ask, want: string[]): Promise<Record<string, unknown>[]>;
 export function plainFacts(text: string, want: string[]): Record<string, unknown>[];
+export function readCard(text: string, about?: { venue?: string | null; usual_unit?: string | null } | null): Record<string, unknown>[];
+export function meaningOf(label: string, values: (number | null)[]): "par" | "stroke_index" | "length" | null;
+export function teeName(label: string, alone: boolean): string | null;

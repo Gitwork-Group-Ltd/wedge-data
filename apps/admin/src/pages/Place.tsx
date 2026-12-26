@@ -1,0 +1,63 @@
+import { useLoad } from "../api.js";
+import { fmtDate, plural } from "../ui.js";
+
+interface Month { month: number; high_c: number; low_c: number; rain_mm: number; wind_ms: number; wind_from_deg: number | null; daylight_h: number; score: number }
+interface Credit { name: string; licence: string; attribution: string | null; terms_url: string | null }
+interface PlaceData {
+  altitude_m: number | null; relief_m: number | null; climate: { best_months: number[]; best_in_words: string | null; months: Month[] } | null;
+  hygiene: { name: string; rating: string; out_of: number | null; inspected_on: string | null; url: string }[]; attribution: Credit[];
+}
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+const lie = (m: number) => (m < 10 ? "Flat" : m < 25 ? "Gently rolling" : m < 60 ? "Hilly" : "Very hilly");
+
+function Credits({ list }: { list: Credit[] }) {
+  return <>{list.map((a) => <span key={a.name}>{a.attribution ?? a.name}, {a.terms_url ? <a href={a.terms_url} target="_blank" rel="noreferrer">{a.licence}</a> : a.licence}. </span>)}</>;
+}
+
+/** What a venue is usually like: the weather each month, when to go, how high it is, and the kitchen's rating. */
+export function Surroundings({ id }: { id: string }) {
+  const d = useLoad<PlaceData>(`/venues/${id}/place`).data;
+  if (!d || (!d.climate && d.altitude_m === null && !d.hygiene.length)) return null;
+  return (
+    <section className="panel">
+      <div className="section-head"><h2 id="year">Through the year</h2></div>
+      <dl className="facts">
+        {d.climate && <div><dt>Best months to play</dt><dd>{d.climate.best_in_words ?? "Tough all year"}</dd></div>}
+        {d.altitude_m !== null && <div><dt>Above sea level</dt><dd>{d.altitude_m} m</dd></div>}
+        {d.relief_m !== null && <div><dt>Ground</dt><dd>{lie(d.relief_m)}</dd></div>}
+        {d.hygiene.map((h) => <div key={h.url}><dt>Kitchen hygiene</dt><dd>{h.out_of ? `${h.rating} out of ${h.out_of}` : h.rating}</dd><dd className="aside"><a href={h.url} target="_blank" rel="noreferrer">{h.name}</a>{h.inspected_on && `, ${fmtDate(h.inspected_on)}`}</dd></div>)}
+      </dl>
+      {d.climate && (
+        <details className="recipe"><summary>Month by month</summary>
+          <div className="table-wrap" tabIndex={0} role="region" aria-labelledby="year">
+            <table className="figures weather">
+              <thead><tr><th scope="col">Month</th><th scope="col">Playing, out of 100</th><th scope="col">High</th><th scope="col">Low</th><th scope="col">Rain</th><th scope="col">Wind, mph</th><th scope="col">Daylight</th></tr></thead>
+              <tbody>{d.climate.months.map((m) => (
+                <tr key={m.month}><th scope="row">{MONTHS[m.month - 1]}</th><td><span className={`score score-${m.score >= 70 ? "green" : m.score >= 45 ? "amber" : "red"}`}>{m.score}</span></td><td>{Math.round(m.high_c)}°C</td><td>{Math.round(m.low_c)}°C</td><td>{m.rain_mm} mm</td>
+                  <td>{Math.round(m.wind_ms * 2.23694)}{m.wind_from_deg !== null && ` ${POINTS[Math.round(m.wind_from_deg / 45) % 8]}`}</td><td>{m.daylight_h} hours</td></tr>
+              ))}</tbody>
+            </table>
+          </div>
+        </details>
+      )}
+      <p className="muted">{d.climate && "The weather is a long-run average over about 50 km, so a course by the sea can be warmer or cooler than this. The playing score is our own. "}{d.relief_m !== null && `The ground rises and falls about ${d.relief_m} m within half a kilometre. `}<Credits list={d.attribution} /></p>
+    </section>
+  );
+}
+
+interface Recall { id: string; date: string; title: string; product: string | null; hazard: string | null; remedy: string | null; units: string | null; url: string }
+/** Golf products that have been recalled as unsafe. */
+export function Recalls() {
+  const d = useLoad<{ data: Recall[]; checked_at: string | null; attribution: Credit[] }>("/recalls").data;
+  if (!d?.data.length) return null;
+  return (
+    <section className="panel">
+      <div className="section-head"><div><h2>Safety recalls</h2><p className="muted">Golf carts and gadgets recalled in the United States. Checked every week, last on {fmtDate(d.checked_at)}.</p></div></div>
+      <details className="recipe"><summary>{plural(d.data.length, "recall")}<span className="muted">Latest: {d.data[0]!.product ?? d.data[0]!.title}, {fmtDate(d.data[0]!.date)}</span></summary>
+        <ul className="ideas">{d.data.map((r) => <li key={r.id}><h3><a href={r.url} target="_blank" rel="noreferrer">{r.product ?? r.title}</a></h3><p>{r.hazard ?? r.title}</p><p className="muted">{fmtDate(r.date)}{r.units && `. ${r.units}`.replace(/^(\. About [\d,]+)$/, "$1 sold")}</p></li>)}</ul>
+      </details>
+      <p className="muted"><Credits list={d.attribution} /></p>
+    </section>
+  );
+}
