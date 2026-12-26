@@ -88,7 +88,7 @@ export async function decideRequest(env: Env, by: string, id: string, venueId: s
 
 /** Takes every suggestion still open, in one go. */
 export async function acceptSuggestions(db: SqlDb, by: string) {
-  const { changes } = await db.run("UPDATE course_requests SET found = 'held', venue_id = ai_venue_id, decided_by = ?, decided_at = ? WHERE found = 'maybe' AND decided_by IS NULL AND ai_venue_id IN (SELECT id FROM venues WHERE status = 'published')", [by, nowIso()]);
+  const { changes } = await db.run("UPDATE course_requests SET found = 'held', venue_id = ai_venue_id, decided_by = ?, decided_at = ? WHERE found = 'maybe' AND decided_by IS NULL AND ai_venue_id IS NOT NULL AND EXISTS (SELECT 1 FROM venues v WHERE v.id = course_requests.ai_venue_id AND v.status = 'published')", [by, nowIso()]);
   await new AuditRepo(db).log(by, "request.suggestions_accepted", "course_request", "many", { accepted: changes });
   return { accepted: changes };
 }

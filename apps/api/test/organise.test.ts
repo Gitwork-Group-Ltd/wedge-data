@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { D1Adapter } from "../src/lib/db.js";
 import { canBelong, checkedKind, sortModels, organise, sortVenues } from "../src/services/organise.js";
+import { setAutopilot } from "../src/services/autopilot.js";
 import { harness, post, REVIEWER, VIEWER, type Harness } from "./helpers.js";
 
 describe("the AI keeps things sorted", () => {
@@ -11,6 +12,8 @@ describe("the AI keeps things sorted", () => {
   const rows = () => h.db.all<{ venue_id: string; kind: string; part_of: string | null }>("SELECT venue_id, kind, part_of FROM venue_sorts ORDER BY venue_id", []);
   beforeAll(async () => {
     h = await harness({ AI }); db = new D1Adapter(h.env.CORE_DB);
+    // Off, so what the AI says stays a suggestion.
+    await setAutopilot(db, "test", false);
     await place("v1", "Fictional Heath Golf Club", 51); await place("v2", "Fictional Heath Pro Shop", 51.001); await place("v3", "Imaginary Swings Simulator Lounge", 52); await place("v4", "Madeup Fairways", 53);
     await h.db.run("INSERT INTO publications (id, root_type, root_id, version, snapshot_json, snapshot_hash, published_by, published_at, is_fixture) SELECT 'p' || id, 'venue', id, 1, '{}', id, 'x', '2026-01-01', 1 FROM venues", []);
     await h.db.run("INSERT INTO published_heads (root_type, root_id, publication_id, updated_at) SELECT 'venue', id, 'p' || id, '2026-01-01' FROM venues", []);
@@ -91,5 +94,15 @@ describe("the AI keeps things sorted", () => {
     await place("v6", "Late Arrival Golf Club", 55);
     await organise({ ...h.env, AI_DAILY_NEURONS: "3" }, db);
     expect(prompts).toEqual([]);
+  });
+
+  it("takes its own word for it straight away when Autopilot is on, except where a course would be hidden", async () => {
+    await setAutopilot(db, "test", true);
+    await h.db.run("DELETE FROM usage_daily", []);
+    await place("v91", "Fictional Heath Golf Course", 50.9965); await place("v92", "Imaginary Driving Range", 60); await place("v93", "Who Knows", 61);
+    script = [{ venues: [{ n: 1, kind: "course" }, { n: 2, kind: "course", part_of: "a" }, { n: 3, kind: "range" }, { n: 4, kind: "unsure" }] }];
+    await sortVenues(h.env, db);
+    expect(await h.db.all("SELECT venue_id AS id, kind, part_of IS NOT NULL AS part, accepted_by AS by FROM venue_sorts WHERE venue_id >= 'v91' ORDER BY 1", [])).toEqual([{ id: "v91", kind: "course", part: 1, by: null }, { id: "v92", kind: "range", part: 0, by: "autopilot" }, { id: "v93", kind: "unsure", part: 0, by: null }]);
+    await setAutopilot(db, "test", false);
   });
 });

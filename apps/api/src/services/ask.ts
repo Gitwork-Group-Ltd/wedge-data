@@ -24,7 +24,7 @@ export async function notForAi(db: SqlDb, ids: string[]): Promise<{ sources: Set
   if (!sources.length || !ids.length) return { sources: new Set(sources), records: new Set() };
   const rows = await db.all<{ id: string }>(
     `SELECT h.root_id AS id FROM published_heads h JOIN publications p ON p.id = h.publication_id
-     WHERE h.root_id IN (SELECT value FROM json_each(?)) AND EXISTS (SELECT 1 FROM json_each(?) s WHERE instr(p.snapshot_json, s.value))`, [JSON.stringify(ids), JSON.stringify(sources)]);
+     WHERE h.root_type IN ('venue','course','equipment') AND h.root_id IN (SELECT value FROM json_each(?)) AND EXISTS (SELECT 1 FROM json_each(?) s WHERE instr(p.snapshot_json, s.value))`, [JSON.stringify(ids), JSON.stringify(sources)]);
   return { sources: new Set(sources), records: new Set(rows.map((r) => r.id)) };
 }
 

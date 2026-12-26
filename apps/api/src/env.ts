@@ -12,7 +12,7 @@ export interface Env {
   AI?: Ai;
   /** Most neurons to use a day. Default 9000, under the free 10,000. */
   AI_DAILY_NEURONS?: string;
-  /** Most new venues Autopilot publishes a day. Default 2500, which suits the free plan. */
+  /** Most new venues Autopilot publishes a day. Default 1800, which suits the free plan. */
   VENUES_A_DAY?: string;
   ENVIRONMENT: string;
   ACCESS_TEAM_DOMAIN: string;

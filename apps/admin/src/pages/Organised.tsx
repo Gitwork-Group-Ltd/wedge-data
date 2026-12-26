@@ -5,8 +5,10 @@ import { countryName, Loaded, plural, Tag, Title } from "../ui.js";
 
 type Kind = "course" | "range" | "indoor" | "mini_golf" | "shop_or_lessons" | "other" | "unsure";
 const KIND: Record<Kind, string> = { course: "Golf courses", range: "Driving ranges", indoor: "Indoor golf", mini_golf: "Mini golf", shop_or_lessons: "Shops and lessons", other: "Not places to play", unsure: "The AI isn't sure" };
+type Rows = "reads" | "writes";
 interface Data {
   connected: boolean; used: number; limit: number;
+  database: Record<Rows, number> & { limit: Record<Rows, number>; stop: Record<Rows, number> };
   venues: { total: number; sorted: number; kinds: { kind: Kind; n: number; accepted: number; parts: number }[] };
   requests: { checked: number; matched: number }; pages: { waiting: number; done: number }; notes: { n: number; done: number }; topics: { topic: string; n: number }[];
 }
@@ -72,8 +74,13 @@ export function Organised({ me }: { me: Me }) {
           </section>
           <section className="panel" aria-labelledby="allowance">
             <h2 id="allowance">Today's free allowance</h2>
-            <progress max={d.limit} value={Math.min(d.used, d.limit)} aria-labelledby="allowance" />
+            <h3 id="allow-ai">AI</h3>
+            <progress max={d.limit} value={Math.min(d.used, d.limit)} aria-labelledby="allow-ai" />
             <p className="muted">{num(d.used)} of {num(d.limit)} units used. Sorting stops at two thirds, so there's always room for questions and scorecards.</p>
+            {(["reads", "writes"] as const).map((k) => (
+              <div key={k}><h3 id={`allow-${k}`}>Database {k}</h3><progress max={d.database.limit[k]} value={Math.min(d.database[k], d.database.limit[k])} aria-labelledby={`allow-${k}`} />
+                <p className="muted">{num(d.database[k])} of {num(d.database.limit[k])} used.{d.database[k] >= d.database.stop[k] ? " The timers have stopped until midnight UTC. Everything else still works." : ` The timers stop at ${num(d.database.stop[k])}, so there's always room for people and apps.`}</p></div>
+            ))}
           </section>
         </>
       )}</Loaded>

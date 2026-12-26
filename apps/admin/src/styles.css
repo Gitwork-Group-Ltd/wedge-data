@@ -563,3 +563,4 @@ mark { background: var(--colour-fairway-light); color: var(--colour-deep-rough);
 .recipe summary::after { margin-inline-end: var(--space-1); }
 .head-actions > [role="status"]:empty { display: none; }
 .ideas p { margin: var(--space-1) 0 0; }
+[aria-labelledby="allowance"] h3 { margin-block: var(--space-6) var(--space-2); }

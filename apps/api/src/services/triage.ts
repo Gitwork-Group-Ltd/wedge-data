@@ -107,10 +107,19 @@ async function sortOne(env: Env, db: SqlDb, id: string): Promise<Reason[]> {
   return reasons;
 }
 
-/** Checks a few that are new or have moved on. Returns how many it did. */
-export async function sortWaiting(env: Env, db: SqlDb): Promise<number> {
+const REST = "review-rest";
+const REST_MS = 30 * 60_000;
+/**
+ * Checks a few that are new or have moved on. Returns how many it did. Looking means reading everything that waits,
+ * so when there's nothing to do the timers leave it for half an hour, unless something new comes in.
+ */
+export async function sortWaiting(env: Env, db: SqlDb, now = false): Promise<number> {
+  const rest = now ? null : await db.first<{ at: string }>("SELECT at FROM kept_answers WHERE k = ?", [REST]);
+  if (rest && Date.now() - Date.parse(rest.at) < REST_MS && !(await db.first("SELECT 1 FROM proposals WHERE state = 'needs_review' AND created_at >= ? LIMIT 1", [rest.at]))) return 0;
+  const started = nowIso();
   const rows = await db.all<{ id: string }>(`SELECT p.id ${WAITING} AND ${PUBLISHABLE} AND ${STALE} ORDER BY p.created_at, p.id LIMIT ${PER_TURN}`);
   for (const r of rows) await sortOne(env, db, r.id);
+  if (!rows.length && !now) await db.run("INSERT INTO kept_answers (k, json, at) VALUES (?, '{}', ?) ON CONFLICT(k) DO UPDATE SET at = excluded.at", [REST, started]);
   return rows.length;
 }
 
@@ -119,7 +128,7 @@ export const passes = async (env: Env, db: SqlDb, id: string) => (await sortOne(
 
 /** Everything Review shows. */
 export async function waiting(env: Env, db: SqlDb) {
-  await sortWaiting(env, db);
+  await sortWaiting(env, db, true);
   const [pilot, done, rows, kept, left, also] = await Promise.all([
     autopilot(db),
     db.all<{ id: string; title: string; state: string; decided_at: string; note: string | null }>("SELECT id, title, state, decided_at, decision_note AS note FROM proposals WHERE decided_by = ? AND state IN ('approved','rejected') ORDER BY decided_at DESC LIMIT 20", [PILOT]),
@@ -190,7 +199,7 @@ export function readAdvice(d: Detail, said: unknown): Advice {
 export async function adviseNext(env: Env, db: SqlDb): Promise<boolean> {
   if (await sortWaiting(env, db)) return true;
   if (!(await aiReady(env, db))) return false;
-  const next = await db.first<{ id: string; reasons_json: string }>(`SELECT p.id, t.reasons_json ${WAITING} AND t.pile = 'look' AND t.advised_at IS NULL AND ${PUBLISHABLE} ORDER BY p.created_at, p.id LIMIT 1`);
+  const next = await db.first<{ id: string; reasons_json: string }>(`SELECT p.id, t.reasons_json FROM review_sorts t CROSS JOIN proposals p ON p.id = t.proposal_id WHERE t.pile = 'look' AND t.advised_at IS NULL AND p.state = 'needs_review' AND ${PUBLISHABLE} ORDER BY p.created_at, p.id LIMIT 1`);
   if (!next) return false;
   const kinds = new Set((JSON.parse(next.reasons_json) as Reason[]).map((r) => r.kind));
   let advice: Advice | null = null;

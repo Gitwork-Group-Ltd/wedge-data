@@ -7,10 +7,12 @@ import type { Env } from "../env.js";
 import { D1Adapter, type SqlDb } from "../lib/db.js";
 import { badRequest, notFound } from "../lib/errors.js";
 import { nowIso } from "../lib/ids.js";
+import { LIMIT, STOP, usedToday } from "../lib/tally.js";
 import { normaliseName } from "../lib/normalise.js";
 import { AuditRepo } from "../repo/audit.js";
 import { aiLimit, aiReady, aiUsed, askAi } from "./ai.js";
 import { notForAi, unsupported } from "./ask.js";
+import { autopilot, PILOT } from "./autopilot.js";
 import { brainDb } from "./brain.js";
 
 export const KINDS = ["course", "range", "indoor", "mini_golf", "shop_or_lessons", "other", "unsure"] as const;
@@ -103,11 +105,13 @@ ${list.join("\n")}`, SORT);
   // Two places can't each be part of the other: the one we've held longest is the main one. And a part never has parts of its own.
   for (const [id, s] of sorts) if (s.part_of && s.part_of > id && sorts.get(s.part_of)?.part_of === id) s.part_of = null;
   const ids = JSON.stringify([...sorts].flatMap(([id, s]) => (s.part_of ? [id, s.part_of] : [])));
-  const linked = await db.all<{ id: string; part_of: string }>("SELECT venue_id AS id, part_of FROM venue_sorts WHERE part_of IS NOT NULL AND (venue_id IN (SELECT value FROM json_each(?1)) OR part_of IN (SELECT value FROM json_each(?1)))", [ids]);
+  const linked = await db.all<{ id: string; part_of: string }>("SELECT venue_id AS id, part_of FROM venue_sorts WHERE part_of IS NOT NULL AND venue_id IN (SELECT value FROM json_each(?1)) UNION SELECT venue_id, part_of FROM venue_sorts WHERE part_of IN (SELECT value FROM json_each(?1))", [ids]);
   for (const [id, s] of sorts) if (s.part_of && (sorts.get(s.part_of)?.part_of || linked.some((l) => l.id === s.part_of || l.part_of === id))) s.part_of = null;
+  // Accepting them here saves writing every row twice. Autopilot would take the same ones on its next turn.
+  const pilot = (await autopilot(db)).on, now = nowIso();
   await db.batch([
-    { sql: `INSERT INTO venue_sorts (venue_id, kind, part_of, sorted_at) SELECT json_extract(value,'$[0]'), json_extract(value,'$[1]'), json_extract(value,'$[2]'), ? FROM json_each(?) WHERE 1
-            ON CONFLICT(venue_id) DO NOTHING`, params: [nowIso(), JSON.stringify([...sorts].map(([id, s]) => [id, s.kind, s.part_of]))] },
+    { sql: `INSERT INTO venue_sorts (venue_id, kind, part_of, sorted_at, accepted_by, accepted_at) SELECT json_extract(value,'$[0]'), json_extract(value,'$[1]'), json_extract(value,'$[2]'), ?1, json_extract(value,'$[3]'), CASE WHEN json_extract(value,'$[3]') IS NOT NULL THEN ?1 END FROM json_each(?2) WHERE 1
+            ON CONFLICT(venue_id) DO NOTHING`, params: [now, JSON.stringify([...sorts].map(([id, s]) => [id, s.kind, s.part_of, pilot && s.kind !== "unsure" && !(s.kind === "course" && s.part_of) ? PILOT : null]))] },
     save(last),
   ]);
   return next.length;
@@ -205,7 +209,7 @@ export async function organise(env: Env, db: SqlDb): Promise<boolean> {
 /** Everything the AI has done and has left to do. */
 export async function progress(env: Env, db: SqlDb) {
   const brain = env.BRAIN_DB ? brainDb(env) : null;
-  const [kinds, total, requests, pages, notes, topics, used] = await Promise.all([
+  const [kinds, total, requests, pages, notes, topics, used, spent] = await Promise.all([
     db.all<{ kind: Kind; n: number; accepted: number; parts: number }>("SELECT kind, COUNT(*) AS n, COUNT(accepted_at) AS accepted, COUNT(part_of) AS parts FROM venue_sorts GROUP BY kind ORDER BY n DESC"),
     db.first<{ n: number }>("SELECT COALESCE(SUM(n), 0) AS n FROM venue_counts WHERE status = 'published'"),
     db.first<{ checked: number; matched: number }>("SELECT COUNT(ai_at) AS checked, COUNT(ai_venue_id) AS matched FROM course_requests"),
@@ -213,8 +217,9 @@ export async function progress(env: Env, db: SqlDb) {
     brain?.first<{ n: number; done: number }>("SELECT COUNT(*) AS n, COUNT(a.note_id) AS done FROM notes n LEFT JOIN note_ai a ON a.note_id = n.id AND a.hash = n.hash"),
     brain?.all<{ topic: string; n: number }>("SELECT t.value AS topic, COUNT(*) AS n FROM note_ai a, json_each(a.topics) t GROUP BY t.value ORDER BY n DESC, t.value"),
     aiUsed(db),
+    usedToday(db),
   ]);
-  return { connected: !!env.AI, used, limit: aiLimit(env), venues: { total: total!.n, sorted: kinds.reduce((n, k) => n + k.n, 0), kinds }, requests, pages, notes: notes ?? { n: 0, done: 0 }, topics: topics ?? [] };
+  return { connected: !!env.AI, database: { ...spent, limit: LIMIT, stop: STOP }, used, limit: aiLimit(env), venues: { total: total!.n, sorted: kinds.reduce((n, k) => n + k.n, 0), kinds }, requests, pages, notes: notes ?? { n: 0, done: 0 }, topics: topics ?? [] };
 }
 
 const kindOf = (k: string): Kind => { if (!KINDS.includes(k as Kind)) throw badRequest("invalid_field", `kind must be one of ${KINDS.join(", ")}`); return k as Kind; };
