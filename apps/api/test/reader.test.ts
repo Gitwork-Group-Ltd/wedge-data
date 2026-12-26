@@ -59,6 +59,17 @@ describe("reading club websites", () => {
     await readerTurn(h.env, db, true); // nothing left to sort, so the turn isn't wasted
     expect((await work())[0]!.state).not.toBe("queued");
   });
+  it("settles what a place is from its own website, once, and never over a person's choice", async () => {
+    for (const [id, by] of [["a", null], ["b", "someone"]] as const) {
+      await venue(id, `Fictional ${id} Golf Centre`, `https://${id}.example.test/`);
+      await db.run("INSERT INTO venue_sorts (venue_id, kind, sorted_at, accepted_by, accepted_at) VALUES (?, 'unsure', '2026-01-01', ?, ?)", [id, by, by && "2026-01-01"]);
+    }
+    const about = () => page("<p>Our 18 hole course welcomes visitors. Green fees from 20 pounds.</p>");
+    sites = { "https://a.example.test/": about, "https://b.example.test/": about };
+    await (await roster()).on();
+    for (let i = 0; i < 3; i++) await readerTurn(h.env, db);
+    expect(await db.all("SELECT venue_id, kind, accepted_by FROM venue_sorts ORDER BY venue_id")).toEqual([{ venue_id: "a", kind: "course", accepted_by: "autopilot" }, { venue_id: "b", kind: "unsure", accepted_by: "someone" }]);
+  });
   it("keeps the booking link without asking the model, and serves it once published", async () => {
     const { venueId } = await seedVenue(h);
     await db.run("UPDATE venues SET website = 'https://dunes.example.test/' WHERE id = ?", [venueId]);

@@ -17,7 +17,7 @@ export default {
   /** Separate timers, so they don't share one run's limits: telling other platforms what was published, reading with AI, and collecting. */
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
     const db = new D1Adapter(env.CORE_DB);
-    const sortFirst = Math.floor(new Date(event.scheduledTime).getUTCMinutes() / 2) % 3 === 0;
+    const minute = new Date(event.scheduledTime).getUTCMinutes(), sortFirst = minute % 3 === 0;
     const work = async () => {
       // Others are always told what was published. The rest waits for tomorrow once the day's share is used.
       const go = await room(db, event.cron === CRON.publish);
@@ -26,7 +26,7 @@ export default {
       else if (go) {
         let scored = false;
         await runJobs(db, { coverage: async () => ((scored = await noteCoverage(env)) ? "Worked out today's scores" : null) });
-        if (!scored) await runJobs(db, { reader: () => readerTurn(env, db, sortFirst) });
+        if (!scored) await runJobs(db, { reader: () => readerTurn(env, db, sortFirst, minute % 5 < 3) });
       }
       await noteSpent(db, true);
     };

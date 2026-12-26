@@ -8,12 +8,14 @@ import type { Env } from "../env.js";
 import type { SqlDb } from "../lib/db.js";
 import { problem } from "../lib/problems.js";
 import { HttpError } from "../lib/errors.js";
+import { nowIso } from "../lib/ids.js";
+import { AuditRepo } from "../repo/audit.js";
 import { FACT_LINES, followLink, nextItem, skipItem, submitFindings } from "./agent.js";
-import { autopilot, publishIfSafe } from "./autopilot.js";
+import { autopilot, PILOT, publishIfSafe } from "./autopilot.js";
 import { adviseNext } from "./triage.js";
 import { aiReady, askAi } from "./ai.js";
 import { matchRequests, sortRequests } from "./requests.js";
-import { organise } from "./organise.js";
+import { kindOnPage, organise } from "./organise.js";
 import { queueClubSites } from "./sites.js";
 
 type Found = Awaited<ReturnType<typeof readDetails>>[number];
@@ -27,15 +29,21 @@ async function missing(db: SqlDb, item: string): Promise<string[]> {
   return v ? GAPS.filter((f) => v[f] === null && !waiting.includes(f)) : [];
 }
 
+/** Says what a place is when its name didn't, from its own website. Only while nobody has decided. */
+async function settleKind(db: SqlDb, item: string, text: string): Promise<void> {
+  const kind = kindOnPage(text);
+  if (!kind || !(await autopilot(db)).on) return;
+  const id = (await db.first<{ venue_id: string | null }>("SELECT venue_id FROM work_items WHERE id = ?", [item]))?.venue_id;
+  if (!id) return;
+  const { changes } = await db.run("UPDATE venue_sorts SET kind = ?, accepted_by = ?, accepted_at = ? WHERE venue_id = ? AND kind = 'unsure' AND accepted_at IS NULL", [kind, PILOT, nowIso(), id]);
+  if (changes) await new AuditRepo(db).log(PILOT, "venue.sorted", "venue", id, { kind, why: "What its own website says" });
+}
+
 /** Reads one page. Says what it did, or null when there was nothing to read. */
-export async function readOne(env: Env, db: SqlDb): Promise<string | null> {
-  const item = await nextItem(env, db, ME);
+export async function readOne(env: Env, db: SqlDb, first = true): Promise<string | null> {
+  const item = await nextItem(env, db, ME, first);
   if (!item) return null;
   const known = !!item.about?.venue;
-  let links = 0;
-  for (const l of usefulLinks(item.links)) {
-    try { if ((await followLink(db, item.id, ME, l.url)).queued) links++; } catch (e) { if (!(e instanceof HttpError)) throw e; }
-  }
   const ask = (prompt: string, schema: unknown) => askAi(env, db, prompt, schema as Record<string, unknown>);
   // We already know where a listed club is. What's worth the model's time is a scorecard, and whatever we're still missing.
   const want = known ? await missing(db, item.id) : [];
@@ -45,6 +53,12 @@ export async function readOne(env: Env, db: SqlDb): Promise<string | null> {
   const left = () => want.filter((f) => f !== "booking_url" && !useful.some((u) => u.field === f));
   if (known) useful.push(...plainFacts(item.text, left()));
   if (known) useful.push(...(await readDetails(item, ask, left())));
+  // A name like "Golf Centre" doesn't say what a place is. Its own website usually does.
+  if (known) await settleKind(db, item.id, item.text);
+  let links = 0;
+  for (const l of usefulLinks(item.links, known ? want.filter((f) => !useful.some((u) => u.field === f)) : null)) {
+    try { if ((await followLink(db, item.id, ME, l.url)).queued) links++; } catch (e) { if (!(e instanceof HttpError)) throw e; }
+  }
   if (!known || findTables(item.text).length) useful.push(...(await readPage(item, ask)).filter((v) => !known || v.type !== "venue"));
   // A course name alone isn't worth anyone's time to review.
   if (useful.some((v) => v.type !== "course" || v.field !== "name")) {
@@ -58,11 +72,11 @@ export async function readOne(env: Env, db: SqlDb): Promise<string | null> {
  * Called by its own timer. One page or one round of sorting a run, to stay inside the free plan's limits.
  * There are thousands of pages to read, so every third run sorts first or the sorting would never get a turn.
  */
-export async function readerTurn(env: Env, db: SqlDb, sortFirst = false): Promise<string | null> {
+export async function readerTurn(env: Env, db: SqlDb, sortFirst = false, first = true): Promise<string | null> {
   const asked = async () => { const n = await matchRequests(env, db); return n ? `Checked ${n} course ${n === 1 ? "request" : "requests"}` : null; };
   if (!(await aiReady(env, db))) return asked();
   if (await adviseNext(env, db)) return "Checked something waiting in Review";
-  const read = async (): Promise<string | null> => { const said = await readOne(env, db); if (said) return said; const n = await queueClubSites(db); return n ? `Added ${n} club websites to the reading list` : null; };
+  const read = async (): Promise<string | null> => { const more = async () => { const n = await queueClubSites(db); return n ? `Added ${n} club websites to the reading list` : null; }; return (first && (await more())) || (await readOne(env, db, first)) || (first ? null : more()); };
   const sort = async () => {
     const checked = await asked();
     if (checked) return checked;

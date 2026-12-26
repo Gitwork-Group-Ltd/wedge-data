@@ -27,12 +27,12 @@ export async function siteSample(db: SqlDb) {
   return { total: n!.n, url: all.map((v) => ownSite(v.website)).find(Boolean) ?? null };
 }
 
-/** Adds the next few clubs to the reading list. Returns how many. Does nothing while others still wait. */
+/** Adds the next few clubs to the reading list. Returns how many. Does nothing while enough first pages still wait. */
 export async function queueClubSites(db: SqlDb, only: IntegrationRow | null = null, take = 60): Promise<number> {
   const i = only ?? (await db.first<IntegrationRow>("SELECT i.* FROM integrations i JOIN sources s ON s.id = i.source_id WHERE i.roster = 1 AND i.enabled = 1 AND s.review_status = 'approved' AND s.can_use_with_ai = 1 ORDER BY i.last_run_at LIMIT 1"));
   // Finding out that none are due means reading every venue, so once is enough for an hour.
   if (!i || (!only && (await resting(db, "sites", 60)))) return 0;
-  const waiting = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM work_items WHERE integration_id = ? AND state = 'queued'", [i.id]);
+  const waiting = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM work_items WHERE integration_id = ? AND state = 'queued' AND parent_id IS NULL", [i.id]);
   if (waiting!.n >= Math.min(take, 20)) return 0;
   const now = nowIso();
   const fixture = (await db.first<{ kind: string }>("SELECT kind FROM sources WHERE id = ?", [i.source_id]))!.kind === "fixture" ? 1 : 0;

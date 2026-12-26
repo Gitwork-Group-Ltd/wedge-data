@@ -71,7 +71,7 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - A very large page (over about 500 KB) can use more processing time than Cloudflare's free plan allows. The hub skips past it, but it won't finish until the page is made smaller or the plan is upgraded.
 - The hub now has its own AI, on Cloudflare Workers AI. The plan said that wasn't needed, but it saves running a separate machine for simple reading. The model is GLM 4.7 Flash (open weights). It stops at 9,000 neurons a day, under the free 10,000.
 - The AI says what a scorecard's columns mean and code copies the numbers. It works through the same checks as an outside agent, so it can propose and nothing else. Paid provider data is never shown to it.
-- "Every club's own website" is one connection that covers the venues list. It reads the home page and up to three linked pages, one page a run across all sites, a run every two minutes, most requested clubs first, and again after 90 days. It follows robots.txt. Social pages, booking systems and addresses shared by several venues are left alone.
+- "Every club's own website" is one connection that covers the venues list. It reads the home page, the scorecard, and up to two linked pages likely to hold a fact we're missing, one page a run across all sites, a run every minute, most requested clubs first, and again after 90 days. It follows robots.txt. Social pages, booking systems and addresses shared by several venues are left alone.
 - A PDF scorecard is turned into text by Cloudflare's converter, up to 3 MB. Pictures of scorecards aren't read yet.
 - When a page doesn't name its course and the club has one course, the values go to that one. With several, they're refused, so two pages can't create the same course twice or mix two up.
 - The AI may suggest which venue a request means. A person accepts them one by one or all together.
@@ -117,7 +117,7 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - Clubs on Wedge's own list show in Equipment as "Specs to find". They aren't in `/v1`, because where the list came from isn't confirmed. The AI says what type each is and leaves blank what it isn't sure of.
 - On 24 December 2026 Dan approved every source with its terms filled in, and read and accepted MET Norway's. The Wedge app's scorecards stay off until the app's own terms are confirmed.
 - A booking link is found by the hub in the page's own links, not by the AI: the link's words have to say tee times or booking golf, or it goes to a known tee time company. Links to book a table, lesson, event or room are left out. Prices and times aren't read, because the booking companies' terms don't allow it without a deal.
-- The AI has a run every two minutes. Every third one sorts venues, requests, notes and clubs before reading, because there are always more pages to read.
+- The AI has a run every minute. Every third one sorts venues, requests, notes and clubs before reading, because there are always more pages to read.
 - Autopilot publishes up to 1,800 venues a day (`VENUES_A_DAY`). At about 30 writes each once matched and sorted, that is just over half of the free plan's daily writes, which leaves room for the AI and the paid provider's clubs. On a paid plan the setting goes up and nothing else changes.
 - Tournaments (about 1,350, from Wikidata, CC0) sit in their own table. Which venue each belongs to is worked out from its place when asked, so new venues pick up their history without another load. A neighbour with a similar name gets nothing. A few winners and dates are missing or wrong, because people edit Wikidata.
 - `release` applies the migrations and deploys in one go, and stops if a database refuses. On 24 December a check query used up the free plan's daily reads, a migration was refused and the code went out without it, so the hub was rolled back.
@@ -131,3 +131,8 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - Facts a club marks up for search engines, and plain sentences like "founded in 1895", are read by code. The AI is only asked for what's still missing. A page that says two different things is left alone.
 - A new venue looks for its OpenStreetMap course by name and place, whether or not golfapi.io lists the club. Only the id crosses over.
 - Sign-in by emailed code is on beside Cloudflare's own sign-in. Only people on the hub's list are let in, whichever they use.
+- People stay signed in for 30 days. Taking someone off the hub's own list of people stops them at once, whatever their sign-in says.
+- A full map of 9, 18, 27 or more holes counts as knowing how many holes a venue has. The number stays in the OpenStreetMap database.
+- Opening hours from OpenStreetMap come only from the course itself, never the clubhouse, whose hours are often the bar's.
+- Where a name like "Golf Centre" doesn't say what a place is, the words on its own website decide, if they're plain about it. A person's choice is never changed.
+- 2,800 new venues a day. Each one was measured at about 17 writes, not the 30 first allowed for.

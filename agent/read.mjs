@@ -226,10 +226,19 @@ export async function readPage(item, ask, maxChars = 12_000) {
   return values.filter((v) => { const k = [v.type, v.tee?.toLowerCase(), v.hole, v.field].join(); return !seen.has(k) && seen.add(k); });
 }
 
-/** Links worth reading next. Plain word matching, so the page can't steer it. */
+/** Plain word matching, so the page can't steer which links are read. */
 const CARDS = /score-?\s?card|course[-\s]?(guide|info|tour|layout)|the-course|our-course|hole-by-hole|yardage/i, ABOUT = /contact|visitor|opening|about[-\s]us|history/i;
-export const usefulLinks = (links) => {
+const PLAN = /score-?\s?card|hole-by-hole|yardage/i;
+/** Where each missing fact is usually kept, best first. */
+const WHERE = { opening_hours: /opening|contact|visitor|find[-\s]us/i, booking_url: /visitor|green[-\s]?fees?|tee[-\s]?times?|book/i, phone: /contact/i, holes_total: /the[-\s]course|our[-\s]course|course[-\s]?(info|guide|tour)/i, designer: /history|heritage|the[-\s]course|about/i, opened_year: /history|heritage|about/i };
+/** Links worth reading next. With `want`, only a scorecard and the pages most likely to hold what's still missing. */
+export const usefulLinks = (links, want = null) => {
   const fits = (re) => links.filter((l) => re.test(`${l.text} ${l.url}`));
+  if (want) {
+    const pick = fits(PLAN).slice(0, 1);
+    for (const f of Object.keys(WHERE)) if (want.includes(f) && pick.length < 3 && !pick.some((l) => WHERE[f].test(`${l.text} ${l.url}`))) pick.push(...fits(WHERE[f]).filter((l) => !pick.includes(l)).slice(0, 1));
+    return pick;
+  }
   const cards = fits(CARDS).slice(0, 3);
   return [...cards, ...fits(ABOUT).filter((l) => !cards.includes(l)).slice(0, 2)];
 };

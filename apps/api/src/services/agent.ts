@@ -34,8 +34,8 @@ const TEXT_CAP = 40_000;
 const finish = (db: SqlDb, id: string, state: WorkItem["state"], detail: string, hash: string | null = null) =>
   db.run("UPDATE work_items SET state = ?, detail = ?, page_text = NULL, content_hash = COALESCE(?, content_hash), updated_at = ? WHERE id = ?", [state, detail.slice(0, 300), hash, nowIso(), id]);
 
-/** The next page to read, already fetched and stripped to text. Null when there is nothing to do right now. */
-export async function nextItem(env: Env, db: SqlDb, tokenId: string) {
+/** `first` puts a site's own first page ahead of pages linked from others. The next page to read, already fetched and stripped to text. Null when there is nothing to do right now. */
+export async function nextItem(env: Env, db: SqlDb, tokenId: string, first = true) {
   // An agent that stopped part-way loses its item, so another run can pick it up.
   const stale = new Date(Date.now() - STALE_MS).toISOString();
   await db.run(
@@ -44,7 +44,7 @@ export async function nextItem(env: Env, db: SqlDb, tokenId: string) {
   );
   const candidates = await db.all<WorkItem>(
     `SELECT w.* FROM work_items w JOIN integrations i ON i.id = w.integration_id JOIN sources s ON s.id = i.source_id
-     WHERE w.state = 'queued' AND i.enabled = 1 AND s.review_status = 'approved' AND s.can_use_with_ai = 1 ORDER BY w.updated_at LIMIT 4`,
+     WHERE w.state = 'queued' AND i.enabled = 1 AND s.review_status = 'approved' AND s.can_use_with_ai = 1 ORDER BY (w.parent_id IS NULL) <> ?, w.updated_at LIMIT 4`, [first ? 1 : 0],
   );
   const busySites = new Set<string>();
   for (const item of candidates) {
