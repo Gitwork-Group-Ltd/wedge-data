@@ -1,7 +1,7 @@
 /** The AI's standing job, with a scripted model. Every place here is made up. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { D1Adapter } from "../src/lib/db.js";
-import { canBelong, checkedKind, sortModels, organise, sortVenues } from "../src/services/organise.js";
+import { canBelong, checkedKind, shortCourse, sortModels, organise, sortVenues } from "../src/services/organise.js";
 import { setAutopilot } from "../src/services/autopilot.js";
 import { harness, post, REVIEWER, VIEWER, type Harness } from "./helpers.js";
 
@@ -38,6 +38,11 @@ describe("the AI keeps things sorted", () => {
     expect(checkedKind("Imaginary Golf Centre", "range")).toBe("unsure");
     expect(checkedKind("Imaginary Golf Centre and Driving Range", "range")).toBe("range");
     expect(checkedKind("Eclipse Imaginary Golf", "indoor")).toBe("unsure");
+  });
+
+  it("tells a pitch and putt or par 3 from a full course", () => {
+    for (const name of ["Invented Bottom Pitch & Putt", "Pitch N Putt Nowhere", "Madeup Par-3 Golf Course", "Fictional Par Three", "架空ショートコース"]) expect(shortCourse(name), name).toBe(true);
+    for (const name of ["Fictional Heath Golf Club", "Fictional Golf and Pitch and Putt Course", "Madeup Par 30 Golf Course", "Putt Putt Golf", "Short Imaginary Golf Course"]) expect(shortCourse(name), name).toBe(false);
   });
 
   it("only lets a place belong to a course, and a course only to one that shares its name", () => {

@@ -75,6 +75,9 @@ describe("how complete each venue is", () => {
     await h.db.run("INSERT INTO venue_sorts (venue_id, kind, sorted_at) VALUES ('b', 'range', '2026-01-01')", []);
     expect(await list("kind=range")).toMatchObject({ total: 1, places: [{ id: "b" }] });
     expect(await list("kind=range&band=amber")).toMatchObject({ total: 0 });
+    expect(await list("kind=short_course")).toMatchObject({ total: 0 });
+    await h.db.run("UPDATE venues SET normalised_name = 'fictional a par 3' WHERE id = 'a'", []);
+    expect(await list("kind=short_course")).toMatchObject({ total: 1, places: [{ id: "a" }] });
     await h.db.run("DELETE FROM venue_sorts", []);
   });
 

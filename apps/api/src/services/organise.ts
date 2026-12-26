@@ -46,6 +46,21 @@ const SAYS: Partial<Record<Kind, RegExp>> = {
 };
 /** A name that's plain about being a golf club or course. */
 export const plainCourse = (name: string) => (COURSE.test(name) || COURSE_ABROAD.test(name)) && !BESIDE.test(name) && !(BESIDE_ABROAD.test(name) && !COURSE.test(name)) && !/練習|停車|駐車|パークゴルフ|연습|스크린|주차/u.test(name);
+/**
+ * Pitch and putts and par 3 courses, told by the search form of their name. Still a course, but nobody should turn up
+ * at one expecting a full round. Written as SQL and as code from one list, so a filter and a description never disagree.
+ */
+const SHORT = ["pitch putt", "pitch and putt", "pitch n putt", "pitchandputt", "pitchputt", "p p", "par 3", "par3", "par three", "short course"];
+const SHORT_ABROAD = ["ショートコース", "アプローチコース", "파3"];
+/** "Golf course and par 3" is a club with both. */
+const BOTH = ["and par 3", "and pitch", "and short course"];
+export const shortCourse = (name: string): boolean => {
+  const n = ` ${normaliseName(name)} `;
+  return (SHORT.some((w) => n.includes(` ${w} `)) || SHORT_ABROAD.some((w) => n.includes(w))) && !BOTH.some((w) => n.includes(` ${w} `));
+};
+const says = (col: string) => `((${[...SHORT.map((w) => `' '||${col}||' ' LIKE '% ${w} %'`), ...SHORT_ABROAD.map((w) => `${col} LIKE '%${w}%'`)].join(" OR ")}) AND ${BOTH.map((w) => `' '||${col}||' ' NOT LIKE '% ${w} %'`).join(" AND ")})`;
+/** The same for rows of venues v with venue_sorts s beside them. Something the AI filed as a range or a shop isn't one. */
+export const SHORT_SQL = `(${says("v.normalised_name")} AND COALESCE(s.kind, 'course') IN ('course','unsure'))`;
 /** The AI's answer, unless the name itself says otherwise. A guess the name doesn't back up is "unsure". */
 export const checkedKind = (name: string, said: Kind): Kind => (plainCourse(name) ? "course" : SAYS[said] && !SAYS[said]!.test(name) ? "unsure" : said);
 

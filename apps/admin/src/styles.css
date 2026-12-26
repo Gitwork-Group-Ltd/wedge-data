@@ -257,6 +257,7 @@ table.card tbody th { font: var(--weight-display) var(--text-h5)/1.4 var(--font-
 table.spec tbody th { position: sticky; inset-inline-start: 0; background: var(--white); }
 table.card:not(.spec) tbody tr:nth-child(9) > * { border-block-end: 2px solid var(--green-500); }
 table.card tfoot :is(th, td) { background: var(--green-50); color: var(--green-500); font: var(--weight-display) var(--text-h5)/1.4 var(--font-display); border: 0; }
+table.card tfoot tr:last-child:not(:first-child) > * { border-block-start: 2px solid var(--green-500); }
 table.figures :is(td, thead th:not(:first-child)) { text-align: end; }
 table.figures tbody th { position: sticky; inset-inline-start: 0; background: var(--white); }
 table.weather :is(th, td) { white-space: nowrap; }
