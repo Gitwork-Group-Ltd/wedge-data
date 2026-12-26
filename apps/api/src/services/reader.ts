@@ -16,6 +16,7 @@ import { adviseNext } from "./triage.js";
 import { aiReady, askAi } from "./ai.js";
 import { matchRequests, sortRequests } from "./requests.js";
 import { kindOnPage, organise } from "./organise.js";
+import { recheckFacts } from "./recheck.js";
 import { queueClubSites } from "./sites.js";
 
 type Found = Awaited<ReturnType<typeof readDetails>>[number];
@@ -89,4 +90,12 @@ export async function readerTurn(env: Env, db: SqlDb, sortFirst = false, first =
   };
   for (const job of sortFirst ? [sort, read] : [read, sort]) { const said = await job(); if (said) return said; }
   return null;
+}
+
+/** Only ever reads. Sorting takes up a good half of the turns above, and there are thousands of club websites to get through. */
+export async function pagesTurn(env: Env, db: SqlDb, first = true): Promise<string | null> {
+  const checked = (await autopilot(db)).on ? await recheckFacts(db, PILOT) : null;
+  if (checked) return checked;
+  if (!(await aiReady(env, db))) return null;
+  return (await readOne(env, db, first)) ?? readOne(env, db, !first);
 }

@@ -1,7 +1,7 @@
 /** Things that go wrong without stopping a job. They're kept once its run ends, and shown on the Jobs page. */
 import { nowIso } from "./ids.js";
 
-export type JobId = "autopilot" | "reader" | "collect" | "photos" | "hooks" | "coverage";
+export type JobId = "autopilot" | "reader" | "collect" | "photos" | "hooks" | "coverage" | "pages";
 export interface Problem { job: JobId; at: string; message: string }
 
 /** Errors here come from code and databases, and never carry a key or a page's text. */

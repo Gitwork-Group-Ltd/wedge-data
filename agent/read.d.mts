@@ -10,3 +10,7 @@ export function meaningOf(label: string, values: (number | null)[]): "par" | "st
 export function teeName(label: string, alone: boolean): string | null;
 export function addsUp(text: string): boolean;
 export function cardPictures(links: { url: string; text: string }[]): { url: string; text: string }[];
+export function wholeWeek(said: string): boolean;
+export function yearIn(line: string, year: number | string): boolean;
+export function holesIn(line: string, holes: number): boolean;
+export function designerIn(line: string, said?: string | null): { value: string; quote: string } | null;

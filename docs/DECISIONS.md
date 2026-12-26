@@ -135,7 +135,7 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - A full map of 9, 18, 27 or more holes counts as knowing how many holes a venue has. The number stays in the OpenStreetMap database.
 - Opening hours from OpenStreetMap come only from the course itself, never the clubhouse, whose hours are often the bar's.
 - Where a name like "Golf Centre" doesn't say what a place is, the words on its own website decide, if they're plain about it. A person's choice is never changed.
-- 2,800 new venues a day. Each one was measured at about 17 writes, not the 30 first allowed for.
+- 2,800 new venues a day (2,000 since 26 December, see below). Each one was measured at about 17 writes, not the 30 first allowed for.
 - Scorecards are read by plain code, not a model. It works out each column from its numbers and its label together, gives men's and women's tees their own par and stroke index, and joins two halves of a card. Every value still has to be found on the page by the server's own check.
 - A British or US card that doesn't say its unit is taken as yards, because nearly all are. If the page talks only in metres, the lengths are left out. Anywhere else, a card has to say.
 - A club's own card can publish when it differs from golfapi.io's, as long as nothing is missing, nothing in it contradicts itself and at least 7 in 10 pars match. Clubs change their courses, so the club's own card is usually the newer one.
@@ -153,3 +153,10 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - The setting of a course (wooded, open, by the sea) is worked out from a satellite land cover map within half a kilometre. It can't tell a links from any other open ground by the sea, so it doesn't call anything a links.
 - "When to play" lists countries, and regions of the larger ones, with at least 15 courses. Each month's figures are the middle value across an area's courses, worked out beforehand and kept as one row.
 - Lists of facts (holes, opening years, architects) publish before lists of new venues, because they improve courses people can already see. Rows about venues we don't have yet get a second look once the other lists are done.
+- 2,000 new venues a day, down from 2,800, so the day's writes have room for about four times as many club websites to be read. Knowing more about the courses people can see beats adding names faster.
+- A second timer, every 3 minutes, only reads websites. The first spends about half its turns sorting.
+- Opening times are kept only when they cover a whole normal week. The reader puts one together itself when a site lists its days in a table. One day's hours, holiday notices and price lists are dropped.
+- A designer has to be a person's name in a sentence about the course. Web agencies, committees and "designed to PGA standards" are dropped. The AI's answers go through the same checks as everything else.
+- Phone numbers come from a site's own "tap to call" links, when there's only one, so the AI is no longer asked for them.
+- A booking link has to lead somewhere a golfer can book. Front pages, logins, price lists, contact forms, crazy golf and shortened links are dropped.
+- A venue whose name plainly says it's a golf club or course, in any of the languages we cover, is sorted without the AI unless there's another place right beside it. That's about two thirds of them.

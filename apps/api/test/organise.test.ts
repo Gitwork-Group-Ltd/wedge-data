@@ -33,6 +33,8 @@ describe("the AI keeps things sorted", () => {
     expect(checkedKind("Fictional Park Golf Club", "shop_or_lessons")).toBe("course");
     expect(checkedKind("Invented Bottom Pitch & Putt", "mini_golf")).toBe("course");
     expect(checkedKind("Fictional Golf Club Games Room", "other")).toBe("other");
+    for (const name of ["Golfclub Musterhausen e.V.", "Golf de Nullepart", "Club de Golf Imaginario", "架空カントリークラブ", "가상컨트리클럽", "가상CC", "虛構高爾夫球場", "สนามกอล์ฟสมมุติ", "Påhittade Golfklubb"]) expect(checkedKind(name, "other"), name).toBe("course");
+    for (const name of ["架空ゴルフ練習場", "架空ゴルフ場 駐車場", "가상 스크린골프장", "虛構高爾夫球場停車場", "Sân tập golf Tưởng Tượng", "Putt Putt Golf Course", "Imaginary Park Golf Course Parking"]) expect(checkedKind(name, "other"), name).toBe("other");
     expect(checkedKind("Imaginary Golf Centre", "range")).toBe("unsure");
     expect(checkedKind("Imaginary Golf Centre and Driving Range", "range")).toBe("range");
     expect(checkedKind("Eclipse Imaginary Golf", "indoor")).toBe("unsure");
@@ -60,7 +62,7 @@ describe("the AI keeps things sorted", () => {
   });
 
   it("tries a bad batch twice, then moves on", async () => {
-    await place("v5", "Nowhere Links", 54);
+    await place("v5", "Nowhere Fairways", 54);
     script = ["not json", "still not json"];
     await expect(sortVenues(h.env, db)).rejects.toThrow(); await expect(sortVenues(h.env, db)).rejects.toThrow();
     expect(await sortVenues(h.env, db)).toBe(0);
@@ -100,8 +102,11 @@ describe("the AI keeps things sorted", () => {
     await setAutopilot(db, "test", true);
     await h.db.run("DELETE FROM usage_daily", []);
     await place("v91", "Fictional Heath Golf Course", 50.9965); await place("v92", "Imaginary Driving Range", 60); await place("v93", "Who Knows", 61);
-    script = [{ venues: [{ n: 1, kind: "course" }, { n: 2, kind: "course", part_of: "a" }, { n: 3, kind: "range" }, { n: 4, kind: "unsure" }] }];
+    script = [{ venues: [{ n: 1, kind: "course", part_of: "a" }, { n: 2, kind: "range" }, { n: 3, kind: "unsure" }] }];
     await sortVenues(h.env, db);
+    // A plain club name with nothing beside it isn't worth asking about.
+    expect(prompts[0]).not.toContain("Late Arrival");
+    expect(await h.db.first("SELECT kind, accepted_by FROM venue_sorts WHERE venue_id = 'v6'", [])).toEqual({ kind: "course", accepted_by: "autopilot" });
     expect(await h.db.all("SELECT venue_id AS id, kind, part_of IS NOT NULL AS part, accepted_by AS by FROM venue_sorts WHERE venue_id >= 'v91' ORDER BY 1", [])).toEqual([{ id: "v91", kind: "course", part: 1, by: null }, { id: "v92", kind: "range", part: 0, by: "autopilot" }, { id: "v93", kind: "unsure", part: 0, by: null }]);
     await setAutopilot(db, "test", false);
   });

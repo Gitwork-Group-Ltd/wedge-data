@@ -105,6 +105,8 @@ async function pdfText(env: Env, pdf: ArrayBuffer): Promise<string> {
   }
 }
 
+/** What was found, as part of a proposal's key. Sent twice it's one proposal, but a better reading of the same page is a new one. */
+const said = async (found: Finding[]) => (await sha256Hex(JSON.stringify(found.map((f) => [f.type, f.tee, f.hole, f.field, f.value])))).slice(0, 12);
 const isPicture = (url: string) => { try { return PICTURE.test(new URL(url).pathname); } catch { return false; } };
 /** A scorecard's words, read from a picture. Nothing at all unless every column adds up to its own printed totals. */
 async function pictureText(env: Env, db: SqlDb, picture: ArrayBuffer, type: string): Promise<string> {
@@ -153,7 +155,7 @@ export async function skipItem(db: SqlDb, id: string, tokenId: string, reason: s
 }
 
 /** The hub adds this under a page's text when the page links to tee time booking. */
-export const FACT_LINES = { phone: "Phone, from the site's own data: ", opening_hours: "Opening hours, from the site's own data: ", booking_url: "Tee time booking link: " } as const;
+export const FACT_LINES = { phone: "Phone, from the site's own data: ", opening_hours: "Opening hours, as the site gives them: ", booking_url: "Tee time booking link: " } as const;
 
 export const slug = (s: string) => s.normalize("NFKD").toLowerCase().replace(/\b(tees?)\b/g, " ").replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
 
@@ -262,12 +264,12 @@ export async function submitFindings(db: SqlDb, tokenId: string, id: string, raw
 
   const proposals: string[] = [];
   if (venueFindings.length) {
-    const p = await submitProposal(db, actor, "agent", { idempotency_key: `agent:${id}:${hash}:venue`, title: `${named(venueFindings, "venue") ?? "Club details"} (${site})`, root_type: "venue", root_id: venueId, claims: claims(venueFindings) });
+    const p = await submitProposal(db, actor, "agent", { idempotency_key: `agent:${id}:${hash}:venue:${await said(venueFindings)}`, title: `${named(venueFindings, "venue") ?? "Club details"} (${site})`, root_type: "venue", root_id: venueId, claims: claims(venueFindings) });
     venueId = p.root_id;
     proposals.push(p.id);
   }
   if (courseFindings.length) {
-    const p = await submitProposal(db, actor, "agent", { idempotency_key: `agent:${id}:${hash}:course`, title: `${named(courseFindings, "course") ?? named(venueFindings, "venue") ?? "Course"}: scorecard (${site})`, root_type: "course", root_id: courseId, venue_id: courseId ? null : venueId, claims: claims(courseFindings) });
+    const p = await submitProposal(db, actor, "agent", { idempotency_key: `agent:${id}:${hash}:course:${await said(courseFindings)}`, title: `${named(courseFindings, "course") ?? named(venueFindings, "venue") ?? "Course"}: scorecard (${site})`, root_type: "course", root_id: courseId, venue_id: courseId ? null : venueId, claims: claims(courseFindings) });
     courseId = p.root_id;
     proposals.push(p.id);
   }

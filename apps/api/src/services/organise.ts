@@ -32,14 +32,20 @@ const SORT = {
 };
 
 const COURSE = /\b(golf ?(club|courses?|links|resort|klub|platz)|country club|links|pitch (and|&|n) putt|par[ -]?3|municipal golf)\b/i;
+/** The same, in the languages of the countries we cover. Only words that nobody uses for a range or a screen golf bar. */
+const COURSE_ABROAD = new RegExp([
+  "\\bgolf[ -]?(und|&)[ -]?(land|country)[ -]?club\\b", "\\bgolf(club|anlage|park|bana|banen?|baan|klubb?en|klubb)\\b", "\\bgolf (de|du|des|de la|d['’])\\b", "\\b(campos?|club|real club|circolo|clube|terrain|parcours|links) (de|da|di) golf\\b", "\\bgolf clube\\b", "\\bpole golfowe\\b", "\\bgolfov[eé] h[rř]i[sš]t[eě]\\b", "\\blapangan golf\\b", "\\bpadang golf\\b",
+  "sân golf", "สนามกอล์ฟ", "ゴルフ(場|倶楽部|倶樂部|コース|リンクス)", "カントリー(クラブ|倶楽部|倶樂部)", "컨트리\\s*(클럽|크럽)", "골프장", "[가-힣]\\s?cc$", "高尔夫(球场|俱乐部|球会|球俱乐部)", "高爾夫(球場|俱樂部|球會|球俱樂部)",
+].join("|"), "iu");
 /** Words that mean the name is about something at a club, not the club. */
-const BESIDE = /\b(shop|store|rooms?|restaurant|bar|caf[eé]|range|simulators?|indoor|virtual|society|academy|lessons|coaching|fitting|repairs?|mini|crazy|adventure|disc|foot ?golf|management|ltd|limited|events?|tours?|travel|museum|gym)\b/i;
+const BESIDE = /\b(putt[ -]?putt|parking|car park|poolside|clubhouse|terrace|shop|store|rooms?|restaurant|bar|caf[eé]|range|simulators?|indoor|virtual|society|academy|lessons|coaching|fitting|repairs?|mini|crazy|adventure|disc|foot ?golf|management|ltd|limited|events?|tours?|travel|museum|gym)\b/i;
+const BESIDE_ABROAD = /練習|レンジ|スクール|スタジオ|インドア|シミュ|スクリーン|ショップ|工房|レストラン|駐車|停車|パークゴルフ|パターゴルフ|ホテル|사거리|연습|스크린|스튜디오|아카데미|실내|레슨|파크\s?골프|주차|练习|模拟|室内|餐厅|餐廳|ซ้อม|ไดร์ฟ|ไดรฟ์|sân tập|golfschule|golfakademie|golfshop|minigolf|\b(école|escuela|scuola|scola|negozio|tienda|boutique|practice|hotel|hôtel|albergo)\b/iu;
 /** What a name has to say before we call it one of these. */
 const SAYS: Partial<Record<Kind, RegExp>> = {
   range: /range|practice|toptracer|topgolf|top golf/i, mini_golf: /mini|crazy|adventure|foot ?golf|disc|frisbee|putt/i, indoor: /indoor|sim|virtual|swing|trackman|lounge|studio|\bbays?\b/i,
 };
 /** A name that's plain about being a golf club or course. */
-export const plainCourse = (name: string) => COURSE.test(name) && !BESIDE.test(name);
+export const plainCourse = (name: string) => (COURSE.test(name) || COURSE_ABROAD.test(name)) && !BESIDE.test(name) && !(BESIDE_ABROAD.test(name) && !COURSE.test(name)) && !/練習|停車|駐車|パークゴルフ|연습|스크린|주차/u.test(name);
 /** The AI's answer, unless the name itself says otherwise. A guess the name doesn't back up is "unsure". */
 export const checkedKind = (name: string, said: Kind): Kind => (plainCourse(name) ? "course" : SAYS[said] && !SAYS[said]!.test(name) ? "unsure" : said);
 
@@ -83,9 +89,11 @@ export async function sortVenues(env: Env, db: SqlDb): Promise<number> {
   if (!rows.length) { await db.batch([save(last)]); return next.length; }
 
   const host = (u: string | null) => { try { return new URL(u!).hostname.replace(/^www\./, ""); } catch { return ""; } };
-  const list = rows.map((v, i) => `${i + 1}. ${JSON.stringify(v.name)}${[v.locality, v.country_code, host(v.website)].filter(Boolean).map((x) => `, ${x}`).join("")}${near.get(v.id)!.length ? `. Nearby: ${near.get(v.id)!.map((x, n) => `${"abcd"[n]}) ${JSON.stringify(x.name)}`).join(" ")}` : ""}`);
-  let said: { venues?: { n?: unknown; kind?: unknown; part_of?: unknown }[] };
-  try {
+  // "Royal Somewhere Golf Club" with nothing beside it needs no thought, and leaves more of the AI's day for reading websites.
+  const plain = rows.filter((v) => plainCourse(v.name!) && !near.get(v.id)!.length), hard = rows.filter((v) => !plain.includes(v));
+  const list = hard.map((v, i) => `${i + 1}. ${JSON.stringify(v.name)}${[v.locality, v.country_code, host(v.website)].filter(Boolean).map((x) => `, ${x}`).join("")}${near.get(v.id)!.length ? `. Nearby: ${near.get(v.id)!.map((x, n) => `${"abcd"[n]}) ${JSON.stringify(x.name)}`).join(" ")}` : ""}`);
+  let said: { venues?: { n?: unknown; kind?: unknown; part_of?: unknown }[] } = {};
+  if (hard.length) try {
     said = await askAi(env, db, `Sort these places from a golf directory. For each, choose what it is:
 - course: a golf course, or a golf or country club with one. A plain club name counts, and so do pitch and putts, par 3s and other short courses.
 - range: only when the name says driving range, practice ground or similar
@@ -103,9 +111,9 @@ ${list.join("\n")}`, SORT);
     await db.batch([at.failed ? save(last) : save(at.after, 1)]);
     throw e;
   }
-  const sorts = new Map<string, { kind: Kind; part_of: string | null }>();
+  const sorts = new Map<string, { kind: Kind; part_of: string | null }>(plain.map((v) => [v.id, { kind: "course", part_of: null }]));
   for (const a of Array.isArray(said?.venues) ? said.venues : []) {
-    const v = rows[Number(a?.n) - 1];
+    const v = hard[Number(a?.n) - 1];
     if (!v || !KINDS.includes(a.kind as Kind)) continue;
     sorts.set(v.id, { kind: checkedKind(v.name!, a.kind as Kind), part_of: near.get(v.id)!["abcd".indexOf(String(a.part_of || "-").toLowerCase())]?.id ?? null });
   }

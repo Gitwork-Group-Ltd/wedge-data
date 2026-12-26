@@ -100,8 +100,18 @@ const BOOK = /\btee[-\s]?(times?|off times?|bookings?|reservations?)\b|\b(book|r
 const NOT_GOLF = /lesson|coach|table|restaurant|event|wedding|room|hotel|stay|simulator|society|venue hire|member|log ?in|competition|voucher|range|foot ?golf|mini ?golf|adventure/i;
 /** Companies whose sites do nothing but take golf bookings. A plain "Book" is enough for these. */
 const BOOKERS = /(^|\.)(brsgolf\.com|golfnow\.[a-z.]+|teeofftimes\.co\.uk|chronogolf\.[a-z.]+|teesnap\.net|foreupsoftware\.com|ezlinksgolf\.com|cps\.golf|quick18\.com|miclub\.com\.au|teeitup\.(com|golf)|nexxchange\.com)$/i;
+/** Somewhere a golfer can really book: not a front page, a login, a price list, a contact form, crazy golf or a shortened link. */
+export function bookable(url: string): boolean {
+  let u: URL;
+  try { u = new URL(url); } catch { return false; }
+  const at = u.pathname + u.search, front = /^\/?$/.test(u.pathname) && !u.search;
+  const sure = /visitor-?_?booking|book-?_?a-?_?tee/i.test(u.pathname) && !/log-?in/i.test(at);
+  return sure || !(front && !(BOOKERS.test(u.hostname) && u.hostname.split(".").length > 2 && !u.hostname.startsWith("www."))) &&
+    !/contact|green-?_?fees?\b|prices|information|how-?to-?book|log-?in|returnurl|crazy|adventure|mini-?golf|foot-?golf|restaurant|lesson|simulator|enquir/i.test(at) &&
+    !/^(www\.)?(cutt\.ly|bit\.ly|tinyurl\.com|t\.co|goo\.gl|ow\.ly|rb\.gy|linktr\.ee|(www\.)?facebook\.com|instagram\.com)$/i.test(u.hostname);
+}
 function bookingLink(found: { url: string; text: string }[]): string | null {
-  const score = (l: { url: string; text: string }) => { const known = BOOKERS.test(new URL(l.url).hostname); return NOT_GOLF.test(l.text) ? 0 : BOOK.test(l.text) ? (known ? 3 : 2) : known && /\bbook/i.test(l.text) ? 1 : 0; };
+  const score = (l: { url: string; text: string }) => { if (!bookable(l.url)) return 0; const known = BOOKERS.test(new URL(l.url).hostname); return NOT_GOLF.test(l.text) ? 0 : BOOK.test(l.text) ? (known ? 3 : 2) : known && /\bbook/i.test(l.text) ? 1 : 0; };
   const best = found.map((l) => ({ l, n: score(l) })).filter((x) => x.n).sort((a, b) => b.n - a.n)[0];
   if (!best) return null;
   const u = new URL(best.l.url);
@@ -130,6 +140,11 @@ function week(spec: unknown): string | null {
       day[i] = `${t[0][1]!.padStart(2, "0")}:${t[0][2]} to ${t[1][1]!.padStart(2, "0")}:${t[1][2]}`;
     }
   }
+  return asWeek(day);
+}
+
+/** Seven days, Monday first, with the same hours run together. */
+function asWeek(day: (string | undefined)[]): string | null {
   const out: string[] = [];
   for (let i = 0; i < 7; i++) {
     if (!day[i]) continue;
@@ -140,6 +155,49 @@ function week(spec: unknown): string | null {
   }
   const said = out.join(", ");
   return said && said.length <= 150 ? said : null;
+}
+
+const ONE_DAY = "(mon|tue|wed|thu|fri|sat|sun)[a-z]{0,6}\\.?", CLOCK = "(\\d{1,2})(?:[:.](\\d\\d))?\\s*(a\\.?m\\.?|p\\.?m\\.?)?|dusk|sunset|midnight|noon";
+const DAY_ONLY = new RegExp(`^${ONE_DAY}(?:\\s*(-|to|until|&|and)\\s*${ONE_DAY})?\\s*[:|-]*$`, "i");
+const DAY_ROW = new RegExp(`^${ONE_DAY}(?:\\s*(-|to|until|&|and)\\s*${ONE_DAY})?\\s*[:|,-]*\\s*(?:(closed)|(?:open |from )?(${CLOCK})\\s*(?:-|to|til|till|until|\\|)+\\s*(${CLOCK}))[\\s|.]*$`, "i");
+/** 24-hour time, or null when "7" could be morning or evening. */
+function clock(all: string, h?: string, m?: string, half?: string): string | null {
+  if (/^(dusk|sunset|midnight|noon)$/i.test(all)) return { noon: "12:00", midnight: "24:00" }[all.toLowerCase()] ?? all.toLowerCase();
+  let n = Number(h);
+  if (!half && m === undefined) return null;
+  if (half) { if (n < 1 || n > 12) return null; n = (n % 12) + (/^p/i.test(half) ? 12 : 0); }
+  return n > 24 || Number(m ?? 0) > 59 ? null : `${String(n).padStart(2, "0")}:${m ?? "00"}`;
+}
+/**
+ * A week of opening times written out a day at a time. Only a full seven days counts, and only when nothing
+ * above it says it's the restaurant's. Two different weeks on a page means the one headed as the course's, or neither.
+ */
+export function weekOnPage(text: string): string | null {
+  const lines = text.split("\n").map((l) => l.replace(/[\u2010-\u2015]/g, "-").trim()).filter(Boolean);
+  const weeks: { said: string; golf: boolean }[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^mon/i.test(lines[i]!)) continue;
+    const day: (string | undefined)[] = [];
+    let j = i, good = true;
+    while (j < lines.length && good && day.filter(Boolean).length < 7) {
+      // Some pages put the day on one line and its hours on the next.
+      const split = DAY_ONLY.test(lines[j]!) && j + 1 < lines.length, r = DAY_ROW.exec(split ? `${lines[j]} ${lines[j + 1]}` : lines[j]!);
+      if (!r) break;
+      const at = (d?: string) => DAYS.findIndex((n) => !!d && n.toLowerCase().startsWith(d.toLowerCase()));
+      const a = at(r[1]), b = r[3] ? at(r[3]) : a, open = r[4] ? null : clock(r[5]!, r[6], r[7], r[8]), shut = r[4] ? null : clock(r[9]!, r[10], r[11], r[12]);
+      const hours = r[4] ? "closed" : open && shut && open < shut ? `${open} to ${shut}` : null;
+      if (!hours || b < a) { good = false; break; }
+      for (let d = a; d <= b; d += /&|and/i.test(r[2] ?? "") ? Math.max(1, b - a) : 1) { if (day[d]) good = false; day[d] = hours; }
+      j += split ? 2 : 1;
+    }
+    const said = good && [0, 1, 2, 3, 4, 5, 6].every((d) => day[d]) ? asWeek(day) : null;
+    if (!said) continue;
+    const above = lines.slice(Math.max(0, i - 4), i).filter((l) => l.length < 120).join(" ");
+    if (!/restaurant|\bbar\b|kitchen|food|dining|caf[eé]|bistro|brasserie|office|\bspa\b|\bgym\b|\bpool\b|simulator|range|christmas|holiday|winter|summer/i.test(above)) weeks.push({ said, golf: /course|golf|tee|shop/i.test(above) });
+    i = j - 1;
+  }
+  const one = (w: typeof weeks) => (new Set(w.map((x) => x.said)).size === 1 ? w[0]!.said : null);
+  return one(weeks) ?? one(weeks.filter((w) => w.golf));
 }
 
 /** The club's phone and opening hours, when its page gives them as data for search engines (JSON-LD). */
@@ -172,6 +230,8 @@ function marked(html: string): { phone?: string; opening_hours?: string } {
 
 export function readHtml(html: string, base: string, maxText = 40_000): PageContent {
   const links = new Map<string, string>(), pictures = new Map<string, string>();
+  /** Numbers the page lets you ring with a tap. When there's only one, it's the club's. */
+  const phones = new Map<string, string>();
   const out: string[] = [];
   let title = "";
   let inTitle = false;
@@ -216,6 +276,7 @@ export function readHtml(html: string, base: string, maxText = 40_000): PageCont
           try {
             const u = new URL(href, base);
             u.hash = "";
+            if (u.protocol === "tel:") { const n = line(decodeURIComponent(u.pathname)); if (/^[+()\d][\d\s().+-]{6,24}$/.test(n)) phones.set(n.replace(/\D/g, "").slice(-9), n); }
             if (u.protocol === "https:") all.push((here = { url: u.href, text: "" }));
             if (links.size < 60 && u.protocol === "https:" && sameSite(u.href, base) && u.href !== base && !/\.(gif|svg|css|js|zip|mp4|ics)$/i.test(u.pathname) && (!PICTURE.test(u.pathname) || CARD.test(u.pathname))) {
               link = u.href;
@@ -244,12 +305,14 @@ export function readHtml(html: string, base: string, maxText = 40_000): PageCont
       else out.push(" ");
     },
   });
+  const text = dropEmails(tidy(out.join(""))).slice(0, maxText);
+  const hours = weekOnPage(text);
   const booking = bookingLink(all.map((l) => ({ url: l.url, text: line(l.text) })));
   return {
     title: title.trim() ? line(title).slice(0, 200) : null,
-    text: dropEmails(tidy(out.join(""))).slice(0, maxText),
+    text,
     links: [...links, ...pictures].map(([url, t]) => ({ url, text: line(t).slice(0, 80) })),
-    facts: { ...(booking && { booking_url: booking }), ...marked(html) },
+    facts: { ...(booking && { booking_url: booking }), ...(phones.size === 1 && { phone: [...phones.values()][0] }), ...(hours && { opening_hours: hours }), ...marked(html) },
   };
 }
 

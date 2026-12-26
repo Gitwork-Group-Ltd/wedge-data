@@ -21,7 +21,7 @@ import { acceptAdvice, passes, PUBLISHABLE, sortWaiting } from "./triage.js";
 const KEY = "autopilot";
 export const PILOT = "autopilot";
 /** New venues a day. Each costs about 17 writes once it's matched and sorted (measured), and the free plan allows 100,000 a day for everything. */
-export const venuesADay = (env: Env) => Math.max(0, Number(env.VENUES_A_DAY ?? 2800) || 0);
+export const venuesADay = (env: Env) => Math.max(0, Number(env.VENUES_A_DAY ?? 2000) || 0);
 /** It runs 96 times a day, and a part of a list holds up to 40. */
 const partsATurn = (env: Env) => Math.min(20, Math.max(1, Math.ceil(venuesADay(env) / (96 * PART_SIZE))));
 /** Decisions of the AI's it acts on in a day, so a bad day is small enough to undo. */
