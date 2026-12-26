@@ -8,6 +8,7 @@ interface Nearby { stay: Near[]; station: Near | null; airports: (Near & { code:
 interface PlaceData {
   altitude_m: number | null; relief_m: number | null; climate: { best_months: number[]; best_in_words: string | null; months: Month[] } | null;
   hygiene: { name: string; rating: string; out_of: number | null; inspected_on: string | null; url: string }[]; nearby: Nearby | null; attribution: Credit[];
+  setting: { in_words: string; percent: Record<"woodland" | "open" | "farmland" | "buildings" | "sand" | "water", number>; sea_km: number | null } | null;
 }
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const POINTS = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
@@ -17,6 +18,9 @@ function Credits({ list }: { list: Credit[] }) {
   return <>{list.map((a) => <span key={a.name}>{a.attribution ?? a.name}, {a.terms_url ? <a href={a.terms_url} target="_blank" rel="noreferrer">{a.licence}</a> : a.licence}. </span>)}</>;
 }
 
+const LANDS = { woodland: "woodland", open: "grass and scrub", farmland: "farmland", buildings: "buildings", sand: "sand or bare ground", water: "water" } as const;
+/** The two biggest shares, largest first. */
+const mostly = (p: Record<keyof typeof LANDS, number>) => (Object.entries(p) as [keyof typeof LANDS, number][]).filter(([, n]) => n >= 5).sort((a, b) => b[1] - a[1]).slice(0, 2).map(([k, n]) => `${n}% ${LANDS[k]}`).join(", ");
 const far = (km: number) => (km < 0.3 ? "Next door" : `${km < 10 ? km : Math.round(km)} km`);
 function Around({ n }: { n: Nearby }) {
   const groups: [string, (Near & { code?: string })[]][] = [["Places to stay", n.stay], ["Getting here", [...(n.station ? [n.station] : []), ...n.airports]], ["Practice", [...n.driving_ranges, ...n.indoor_golf]], ["Golf shops", n.golf_shops]];
@@ -37,16 +41,17 @@ function Around({ n }: { n: Nearby }) {
 /** What a venue is usually like: the weather each month, when to go, how high it is, and the kitchen's rating. */
 export function Surroundings({ id }: { id: string }) {
   const d = useLoad<PlaceData>(`/venues/${id}/place`).data;
-  if (!d || (!d.climate && d.altitude_m === null && !d.hygiene.length && !d.nearby)) return null;
+  if (!d || (!d.climate && d.altitude_m === null && !d.setting && !d.hygiene.length && !d.nearby)) return null;
   const credits = d.attribution.filter((a) => !d.nearby?.attribution.some((x) => x.name === a.name));
   return (
     <>
-    {(d.climate || d.altitude_m !== null || !!d.hygiene.length) && <section className="panel">
+    {(d.climate || d.altitude_m !== null || d.setting || !!d.hygiene.length) && <section className="panel">
       <div className="section-head"><h2 id="year">Through the year</h2></div>
       <dl className="facts">
         {d.climate && <div><dt>Best months to play</dt><dd>{d.climate.best_in_words ?? "Tough all year"}</dd></div>}
         {d.altitude_m !== null && <div><dt>Above sea level</dt><dd>{d.altitude_m} m</dd></div>}
         {d.relief_m !== null && <div><dt>Ground</dt><dd>{lie(d.relief_m)}</dd></div>}
+        {d.setting && <div><dt>Setting</dt><dd>{d.setting.in_words}</dd><dd className="aside">{mostly(d.setting.percent)}{d.setting.sea_km !== null && d.setting.sea_km > 2 && `, ${Math.round(d.setting.sea_km)} km from the sea`}</dd></div>}
         {d.hygiene.map((h) => <div key={h.url}><dt>Kitchen hygiene</dt><dd>{h.out_of ? `${h.rating} out of ${h.out_of}` : h.rating}</dd><dd className="aside"><a href={h.url} target="_blank" rel="noreferrer">{h.name}</a>{h.inspected_on && `, ${fmtDate(h.inspected_on)}`}</dd></div>)}
       </dl>
       {d.climate && (

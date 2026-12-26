@@ -9,9 +9,9 @@ import { notFound } from "../lib/errors.js";
 import { nowIso } from "../lib/ids.js";
 import { get } from "./fetcher.js";
 
-export const CLIMATE = "NASA POWER climate averages", HEIGHT = "Copernicus ground height", HYGIENE = "Food hygiene ratings (UK)", RECALLS = "Golf product recalls (US)", RECALLS_UK = "Golf product recalls (UK)";
+export const CLIMATE = "NASA POWER climate averages", HEIGHT = "Copernicus ground height", HYGIENE = "Food hygiene ratings (UK)", RECALLS = "Golf product recalls (US)", RECALLS_UK = "Golf product recalls (UK)", LAND = "ESA WorldCover land cover";
 /** Degrees along each side of a square. */
-export const SIDE = { climate: 5, height: 5, hygiene: 2, near: 1 } as const;
+export const SIDE = { climate: 5, height: 5, land: 5, hygiene: 2, near: 1 } as const;
 type Kind = keyof typeof SIDE;
 
 export const blockOf = (side: number, lat: number, lon: number) => `${Math.floor(lat / side) * side || 0},${Math.floor(lon / side) * side || 0}`;
@@ -42,18 +42,38 @@ async function climate(db: SqlDb, lat: number, lon: number) {
 }
 
 const NEAR_M = 1500;
-/** Height above sea level, and how much the ground varies within half a kilometre. From the nearest place we hold. */
-async function height(db: SqlDb, lat: number, lon: number) {
-  const b = await read<Record<string, [number, number]>>(db, "height", blockOf(SIDE.height, lat, lon));
+/** What's kept for the nearest place we hold, from a square of figures by position. */
+async function atPlace<T>(db: SqlDb, kind: "height" | "land", lat: number, lon: number): Promise<{ v: T; credit: Credit } | null> {
+  const b = await read<Record<string, T>>(db, kind, blockOf(SIDE[kind], lat, lon));
   if (!b) return null;
-  let best: { v: [number, number]; m: number } | null = null;
+  let best: { v: T; m: number } | null = null;
   for (const [k, v] of Object.entries(b.data)) {
     const [a, o] = k.split(",").map(Number) as [number, number];
     if (Math.abs(a - lat) > 0.02) continue;
     const m = distanceM({ lat, lon }, { lat: a, lon: o });
     if (m <= NEAR_M && m < (best?.m ?? Infinity)) best = { v, m };
   }
-  return best && { altitude_m: best.v[0], relief_m: best.v[1], credit: b.credit };
+  return best && { v: best.v, credit: b.credit };
+}
+/** Height above sea level, and how much the ground varies within half a kilometre. */
+async function height(db: SqlDb, lat: number, lon: number) {
+  const x = await atPlace<[number, number]>(db, "height", lat, lon);
+  return x && { altitude_m: x.v[0], relief_m: x.v[1], credit: x.credit };
+}
+
+/** Percent of the ground within half a kilometre that's woodland, grass or scrub, farmland, buildings, sand or bare, and water. Then km to the sea, or null past 30. */
+export type Land = [number, number, number, number, number, number, number | null];
+/** Seen from above, so it says open or wooded. It can't tell a links from a clifftop, so it doesn't try. */
+export function landInWords([wood, , , built, , , sea]: Land): string {
+  const near = sea !== null && sea <= 2 ? "By the sea" : null;
+  const ground = wood >= 50 ? "wooded" : wood >= 25 ? "part wooded" : built >= 40 ? "built up around" : wood < 10 ? "open" : "mostly open";
+  return near ? `${near}, ${ground}` : ground[0]!.toUpperCase() + ground.slice(1);
+}
+async function land(db: SqlDb, lat: number, lon: number) {
+  const x = await atPlace<Land>(db, "land", lat, lon);
+  if (!x) return null;
+  const [woodland, open, farmland, buildings, sand, water, sea_km] = x.v;
+  return { in_words: landInWords(x.v), percent: { woodland, open, farmland, buildings, sand, water }, sea_km, credit: x.credit };
 }
 
 /** [name, latitude, longitude, rating, date, id, scheme]. */
@@ -125,12 +145,12 @@ export async function placeOf(db: SqlDb, venueId: string, live: string) {
     `SELECT v.id, v.name, v.country_code, v.latitude, v.longitude FROM venues v WHERE v.id = ? AND v.status = 'published' ${live}`, [venueId]);
   if (!v) throw notFound("Venue not found");
   if (v.latitude === null || v.longitude === null) throw notFound("We don't know where this venue is yet");
-  const [year, high, food, near] = await Promise.all([climate(db, v.latitude, v.longitude), height(db, v.latitude, v.longitude), v.country_code === "GB" ? kitchens(db, v.name ?? "", v.latitude, v.longitude) : null, nearby(db, v.latitude, v.longitude)]);
+  const [year, high, ground, food, near] = await Promise.all([climate(db, v.latitude, v.longitude), height(db, v.latitude, v.longitude), land(db, v.latitude, v.longitude), v.country_code === "GB" ? kitchens(db, v.name ?? "", v.latitude, v.longitude) : null, nearby(db, v.latitude, v.longitude)]);
   const strip = <T extends { credit: Credit }>(x: T | null) => { if (!x) return null; const { credit: _, ...rest } = x; return rest; };
   return {
-    venue_id: v.id, name: v.name, altitude_m: high?.altitude_m ?? null, relief_m: high?.relief_m ?? null, climate: strip(year), hygiene: food?.ratings ?? [],
+    venue_id: v.id, name: v.name, altitude_m: high?.altitude_m ?? null, relief_m: high?.relief_m ?? null, setting: strip(ground), climate: strip(year), hygiene: food?.ratings ?? [],
     nearby: near && { stay: near.stay, station: near.station, airports: near.airports, golf_shops: near.golf_shops, driving_ranges: near.driving_ranges, indoor_golf: near.indoor_golf, attribution: near.credits },
-    attribution: [...[year, high, food].flatMap((x) => (x ? [x.credit] : [])), ...(near?.credits ?? [])],
+    attribution: [...[year, high, ground, food].flatMap((x) => (x ? [x.credit] : [])), ...(near?.credits ?? [])],
   };
 }
 

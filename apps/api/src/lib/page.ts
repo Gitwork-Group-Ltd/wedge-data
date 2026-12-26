@@ -34,6 +34,9 @@ export function sameSite(a: string, b: string): boolean {
   return x === y || x.endsWith(`.${y}`) || y.endsWith(`.${x}`);
 }
 
+const CARD = /score[-_\s]?card|yardage/i, DECOR = /logo|icon|banner|header|footer|sponsor|facebook|social|sprite|avatar|badge|award/i;
+export const PICTURE = /\.(jpe?g|png|webp)$/i;
+
 interface Handlers {
   text: (text: string, raw: boolean) => void;
   /** Return true to skip everything up to the matching closing tag. */
@@ -168,7 +171,7 @@ function marked(html: string): { phone?: string; opening_hours?: string } {
 }
 
 export function readHtml(html: string, base: string, maxText = 40_000): PageContent {
-  const links = new Map<string, string>();
+  const links = new Map<string, string>(), pictures = new Map<string, string>();
   const out: string[] = [];
   let title = "";
   let inTitle = false;
@@ -214,12 +217,20 @@ export function readHtml(html: string, base: string, maxText = 40_000): PageCont
             const u = new URL(href, base);
             u.hash = "";
             if (u.protocol === "https:") all.push((here = { url: u.href, text: "" }));
-            if (links.size < 60 && u.protocol === "https:" && sameSite(u.href, base) && u.href !== base && !/\.(jpe?g|png|gif|webp|svg|css|js|zip|mp4|ics)$/i.test(u.pathname)) {
+            if (links.size < 60 && u.protocol === "https:" && sameSite(u.href, base) && u.href !== base && !/\.(gif|svg|css|js|zip|mp4|ics)$/i.test(u.pathname) && (!PICTURE.test(u.pathname) || CARD.test(u.pathname))) {
               link = u.href;
               if (!links.has(link)) links.set(link, "");
             }
           } catch { /* not a link we can use */ }
         }
+      } else if (name === "img") {
+        // Many clubs publish their card as a picture. One is worth a look when it's called a scorecard, or sits on the scorecard page.
+        const src = attr(attrs, "data-src") ?? attr(attrs, "src"), alt = decode(attr(attrs, "alt") ?? "");
+        try {
+          const u = new URL(src!, base), named = `${u.pathname} ${alt}`;
+          if (pictures.size < 4 && u.protocol === "https:" && PICTURE.test(u.pathname) && sameSite(u.href, base) && !DECOR.test(named) && (CARD.test(named) || CARD.test(new URL(base).pathname))) pictures.set(u.href, alt || "Scorecard picture");
+        } catch { /* not a picture we can use */ }
+        out.push(" ");
       } else if (name === "table") {
         if (!closing) { outer.push({ row, below }); row = null; below = new Map(); } else { endCell(); const o = outer.pop(); row = o?.row ?? null; below = o?.below ?? new Map(); out.push("\n"); }
       } else if (name === "tr") {
@@ -237,7 +248,7 @@ export function readHtml(html: string, base: string, maxText = 40_000): PageCont
   return {
     title: title.trim() ? line(title).slice(0, 200) : null,
     text: dropEmails(tidy(out.join(""))).slice(0, maxText),
-    links: [...links].map(([url, t]) => ({ url, text: line(t).slice(0, 80) })),
+    links: [...links, ...pictures].map(([url, t]) => ({ url, text: line(t).slice(0, 80) })),
     facts: { ...(booking && { booking_url: booking }), ...marked(html) },
   };
 }

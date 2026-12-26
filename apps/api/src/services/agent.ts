@@ -8,11 +8,13 @@ import type { SqlDb } from "../lib/db.js";
 import { badRequest, conflict, notFound } from "../lib/errors.js";
 import { nowIso, sha256Hex } from "../lib/ids.js";
 import { normaliseName } from "../lib/normalise.js";
-import { dropEmails, readHtml, sameSite } from "../lib/page.js";
+import { dropEmails, PICTURE, readHtml, sameSite } from "../lib/page.js";
 import { AuditRepo } from "../repo/audit.js";
 import { IntegrationsRepo, type IntegrationRow } from "../repo/integrations.js";
 import { RecordsRepo } from "../repo/records.js";
 import { SourcesRepo } from "../repo/sources.js";
+import { addsUp } from "../../../../agent/read.mjs";
+import { readPicture } from "./ai.js";
 import { checkEvidence, type Finding, usualUnit } from "./evidence.js";
 import { checkUrl, fetchFor } from "./fetcher.js";
 import { assertIntegrationAllowed, queueWork } from "./integrations.js";
@@ -34,7 +36,7 @@ const TEXT_CAP = 40_000;
 const finish = (db: SqlDb, id: string, state: WorkItem["state"], detail: string, hash: string | null = null) =>
   db.run("UPDATE work_items SET state = ?, detail = ?, page_text = NULL, content_hash = COALESCE(?, content_hash), updated_at = ? WHERE id = ?", [state, detail.slice(0, 300), hash, nowIso(), id]);
 
-/** `first` puts a site's own first page ahead of pages linked from others. The next page to read, already fetched and stripped to text. Null when there is nothing to do right now. */
+/** A scorecard goes ahead of everything. Then `first` puts a site's own first page ahead of pages linked from others. The next page to read, already fetched and stripped to text. Null when there is nothing to do right now. */
 export async function nextItem(env: Env, db: SqlDb, tokenId: string, first = true) {
   // An agent that stopped part-way loses its item, so another run can pick it up.
   const stale = new Date(Date.now() - STALE_MS).toISOString();
@@ -44,7 +46,7 @@ export async function nextItem(env: Env, db: SqlDb, tokenId: string, first = tru
   );
   const candidates = await db.all<WorkItem>(
     `SELECT w.* FROM work_items w JOIN integrations i ON i.id = w.integration_id JOIN sources s ON s.id = i.source_id
-     WHERE w.state = 'queued' AND i.enabled = 1 AND s.review_status = 'approved' AND s.can_use_with_ai = 1 ORDER BY (w.parent_id IS NULL) <> ?, w.updated_at LIMIT 4`, [first ? 1 : 0],
+     WHERE w.state = 'queued' AND i.enabled = 1 AND s.review_status = 'approved' AND s.can_use_with_ai = 1 ORDER BY w.url LIKE '%score%card%' DESC, (w.parent_id IS NULL) <> ?, w.updated_at LIMIT 4`, [first ? 1 : 0],
   );
   const busySites = new Set<string>();
   for (const item of candidates) {
@@ -55,7 +57,7 @@ export async function nextItem(env: Env, db: SqlDb, tokenId: string, first = tru
     const claimed = await db.run("UPDATE work_items SET state = 'reading', claimed_by = ?, claimed_at = ?, attempts = attempts + 1, updated_at = ? WHERE id = ? AND state = 'queued'", [tokenId, nowIso(), nowIso(), item.id]);
     if (!claimed.changes) continue;
 
-    const r = await fetchFor(env, db, integration, item.url, { pdf: !!env.AI });
+    const r = await fetchFor(env, db, integration, item.url, { pdf: !!env.AI, picture: !!env.AI && isPicture(item.url) });
     busySites.add(site);
     if (!r.ok) {
       if (r.wait) await db.run("UPDATE work_items SET state = 'queued', attempts = attempts - 1 WHERE id = ?", [item.id]);
@@ -64,9 +66,10 @@ export async function nextItem(env: Env, db: SqlDb, tokenId: string, first = tru
     }
     const page = integration.kind === "api"
       ? { title: null, text: dropEmails(r.text).slice(0, TEXT_CAP), links: [], facts: {} }
-      : r.pdf ? { title: null, text: await pdfText(env, r.pdf), links: [], facts: {} } : readHtml(r.text, r.url, TEXT_CAP);
+      : r.pdf ? { title: null, text: await pdfText(env, r.pdf), links: [], facts: {} }
+      : r.picture ? { title: "Scorecard, read from a picture", text: await pictureText(env, db, r.picture, r.type), links: [], facts: {} } : readHtml(r.text, r.url, TEXT_CAP);
     if (page.text.length < 20) {
-      await finish(db, item.id, "nothing", "No readable text. It may be a picture, or built with JavaScript.");
+      await finish(db, item.id, "nothing", r.picture ? "A picture without a scorecard that adds up, so nothing was taken from it." : "No readable text. It may be a picture, or built with JavaScript.");
       continue;
     }
     // Written out as a line of its own, so whoever reads the page can quote it like anything else on it.
@@ -83,8 +86,8 @@ export async function nextItem(env: Env, db: SqlDb, tokenId: string, first = tru
       source: source.name,
       about: await about(db, item, integration),
       text: page.text,
-      // One step away from the page we were given, no further.
-      links: item.parent_id ? [] : page.links,
+      // One step away from the page we were given, and one more for a picture of the card.
+      links: item.parent_id ? page.links.filter((l) => isPicture(l.url)) : page.links,
     };
   }
   return null;
@@ -98,6 +101,18 @@ async function pdfText(env: Env, pdf: ArrayBuffer): Promise<string> {
     return r.format === "error" ? "" : dropEmails(r.data.replace(/^\|[ \t]*/gm, "").replace(/^[ \t|:-]+(\n|$)/gm, "")).slice(0, TEXT_CAP);
   } catch (e) {
     console.error("pdf not read", e instanceof Error ? e.message : "unknown");
+    return "";
+  }
+}
+
+const isPicture = (url: string) => { try { return PICTURE.test(new URL(url).pathname); } catch { return false; } };
+/** A scorecard's words, read from a picture. Nothing at all unless every column adds up to its own printed totals. */
+async function pictureText(env: Env, db: SqlDb, picture: ArrayBuffer, type: string): Promise<string> {
+  try {
+    const text = dropEmails((await readPicture(env, db, picture, type)).replace(/^[ \t|:-]+$/gm, "").replace(/^\|[ \t]?/gm, "").replace(/\n{2,}/g, "\n")).slice(0, TEXT_CAP);
+    return addsUp(text) ? text : "";
+  } catch (e) {
+    console.error("picture not read", e instanceof Error ? e.message : "unknown");
     return "";
   }
 }
@@ -120,7 +135,7 @@ async function mine(db: SqlDb, id: string, tokenId: string): Promise<WorkItem> {
 /** Asks for a page linked from the one being read. Same site only. */
 export async function followLink(db: SqlDb, id: string, tokenId: string, rawUrl: string) {
   const item = await mine(db, id, tokenId);
-  if (item.parent_id) throw conflict("too_deep", "Links can only be followed one step from the starting page");
+  if (item.parent_id && !isPicture(rawUrl)) throw conflict("too_deep", "Links can only be followed one step from the starting page");
   const url = checkUrl(rawUrl);
   if (!sameSite(url, item.url)) throw badRequest("other_site", "That link is on another site");
   const n = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM work_items WHERE parent_id = ?", [id]);

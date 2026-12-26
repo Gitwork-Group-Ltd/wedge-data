@@ -3,7 +3,7 @@
  * scorecard's columns mean. Code copies the numbers, every value is checked against the page, and it all
  * ends in Review. It uses the same functions as an outside agent, so it can do no more than one.
  */
-import { findTables, plainFacts, readDetails, readPage, usefulLinks } from "../../../../agent/read.mjs";
+import { cardPictures, findTables, plainFacts, readDetails, readPage, usefulLinks } from "../../../../agent/read.mjs";
 import type { Env } from "../env.js";
 import type { SqlDb } from "../lib/db.js";
 import { problem } from "../lib/problems.js";
@@ -56,7 +56,9 @@ export async function readOne(env: Env, db: SqlDb, first = true): Promise<string
   // A name like "Golf Centre" doesn't say what a place is. Its own website usually does.
   if (known) await settleKind(db, item.id, item.text);
   let links = 0;
-  for (const l of usefulLinks(item.links, known ? want.filter((f) => !useful.some((u) => u.field === f)) : null)) {
+  const next = usefulLinks(item.links, known ? want.filter((f) => !useful.some((u) => u.field === f)) : null);
+  if (!findTables(item.text).length) next.push(...cardPictures(item.links));
+  for (const l of next) {
     try { if ((await followLink(db, item.id, ME, l.url)).queued) links++; } catch (e) { if (!(e instanceof HttpError)) throw e; }
   }
   if (!known || findTables(item.text).length) useful.push(...(await readPage(item, ask)).filter((v) => !known || v.type !== "venue"));

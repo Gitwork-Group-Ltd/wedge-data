@@ -1,7 +1,8 @@
 /** The hub's own reader and sorter, with a scripted model. Every club here is made up. */
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { D1Adapter } from "../src/lib/db.js";
-import { aiUsed, firstJson, MODEL } from "../src/services/ai.js";
+import { addsUp } from "../../../agent/read.mjs";
+import { aiUsed, EYES, firstJson, MODEL } from "../src/services/ai.js";
 import { setAutopilot } from "../src/services/autopilot.js";
 import { readerTurn } from "../src/services/reader.js";
 import { ownSite } from "../src/services/sites.js";
@@ -11,11 +12,14 @@ const PARS = [4, 3, 5, 4, 4, 3, 4, 5, 4], WHITE = [391, 164, 512, 405, 367, 188,
 const card = `<title>Card</title><p>All distances in yards.</p><table><tr><td>Hole</td><td>White</td><td>Par</td></tr>${PARS.map((p, i) => `<tr><td>${i + 1}</td><td>${WHITE[i]}</td><td>${p}</td></tr>`).join("")}</table>`;
 const page = (b: string, type = "text/html") => new Response(b, { headers: { "content-type": type } });
 
+/** What a model copies out of a picture of a card. `slip` changes one figure, as a misread would. */
+const seen = (slip = 0) => `| Hole | White | Par |\n|---|---|---|\n${PARS.map((p, i) => `| ${i + 1} | ${WHITE[i]! + (i === 4 ? slip : 0)} | ${p} |`).join("\n")}\n| Out | 3,368 | 36 |`;
+let picture = "";
 let h: Harness, db: D1Adapter, asked: string[], answer: (prompt: string) => unknown, sites: Record<string, () => Response>, calls: string[];
 beforeEach(async () => {
   asked = []; calls = []; answer = () => ({ facts: [] });
   const AI = {
-    run: async (model: string, o: { messages: { content: string }[] }) => { expect(model).toBe(MODEL); asked.push(o.messages[0]!.content); return { choices: [{ message: { content: "```json\n" + JSON.stringify(answer(o.messages[0]!.content)) + "\n```" } }], usage: { prompt_tokens: 1000, completion_tokens: 100 } }; },
+    run: async (model: string, o: { messages: { content: string }[] }) => { if (model === EYES) return { choices: [{ message: { content: picture } }], usage: { prompt_tokens: 1000, completion_tokens: 500 } }; expect(model).toBe(MODEL); asked.push(o.messages[0]!.content); return { choices: [{ message: { content: "```json\n" + JSON.stringify(answer(o.messages[0]!.content)) + "\n```" } }], usage: { prompt_tokens: 1000, completion_tokens: 100 } }; },
     toMarkdown: async () => ({ id: "x", name: "page.pdf", mimeType: "application/pdf", format: "markdown", tokens: 1, data: `Distances in yards. secretary@club.example.test\n\n| Hole | White | Par |\n| --- | --- | --- |\n${PARS.map((p, i) => `| ${i + 1} | ${WHITE[i]} | ${p} |`).join("\n")}` }),
   } as unknown as Ai;
   h = await harness({ AI });
@@ -43,6 +47,33 @@ describe("answers and addresses", () => {
   it("only counts a club's own site", () => {
     expect(ownSite("http://www.dunes.example.test/home")).toBe("https://www.dunes.example.test/home");
     for (const u of ["https://www.facebook.com/dunes", "https://visitors.brsgolf.com/x", "https://forms.gle/x", "nonsense", "https://10.0.0.1/"]) expect(ownSite(u)).toBeNull();
+  });
+});
+
+describe("cards published as a picture", () => {
+  it("knows when a copied card adds up", () => {
+    const plain = (t: string) => t.replace(/^\| ?/gm, "");
+    expect(addsUp(plain(seen()))).toBe(true);
+    expect(addsUp(plain(seen(1)))).toBe(false);
+    expect(addsUp(plain(seen()).replace(/\n.*Out.*/, ""))).toBe(false);
+    expect(addsUp("NONE")).toBe(false);
+  });
+  it("follows the picture on a scorecard page, and uses it only when it adds up", async () => {
+    await venue("a", "Fictional Dunes", "https://dunes.example.test/"); await venue("b", "Fictional Moor", "https://moor.example.test/");
+    const site = (u: string) => ({
+      [`https://${u}/`]: () => page('<p>Welcome to the club.</p><a href="/scorecard">Scorecard</a>'),
+      [`https://${u}/scorecard`]: () => page('<p>Here is our card for visitors.</p><img src="/logo.png"><img src="/img/IMG_20.jpg?w=900" alt="">'),
+      [`https://${u}/img/IMG_20.jpg?w=900`]: () => page("not really a picture", "image/jpeg"),
+    });
+    sites = { ...site("dunes.example.test"), ...site("moor.example.test") };
+    await (await roster()).on();
+    picture = seen();
+    for (let i = 0; i < 12; i++) { if (calls.some((c) => c.includes("IMG_20"))) picture = seen(1); await db.run("UPDATE site_visits SET last_at = '2026-01-01'"); await readerTurn(h.env, db); }
+    const pics = (await work()).filter((w) => w.url.includes("IMG_20"));
+    expect(pics.map((w) => w.state).sort()).toEqual(["done", "nothing"]);
+    expect(pics.find((w) => w.state === "nothing")!.detail).toContain("adds up");
+    expect(calls.some((c) => c.includes("logo"))).toBe(false);
+    expect(await db.first("SELECT COUNT(*) AS n FROM claims WHERE field = 'length'")).toEqual({ n: 9 });
   });
 });
 
