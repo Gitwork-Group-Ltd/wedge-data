@@ -162,8 +162,8 @@ const FAMILY = { type: "object", required: ["models"], properties: { models: { t
 export async function sortModels(env: Env, db: SqlDb): Promise<number> {
   const next = await db.all<{ id: string; brand: string; name: string }>(
     `SELECT m.id, COALESCE(m.brand, json_extract(b.value_json, '$')) AS brand, COALESCE(m.name, json_extract(n.value_json, '$')) AS name FROM equipment_models m
-       LEFT JOIN claims b ON b.id = (SELECT c.id FROM claims c WHERE c.entity_id = m.id AND c.field = 'brand' AND c.status <> 'rejected' LIMIT 1)
-       LEFT JOIN claims n ON n.id = (SELECT c.id FROM claims c WHERE c.entity_id = m.id AND c.field = 'name' AND c.status <> 'rejected' LIMIT 1)
+       LEFT JOIN claims b ON b.entity_id = m.id AND b.field = 'brand' AND (b.proposal_id, b.id) = (SELECT c.proposal_id, c.id FROM claims c WHERE c.entity_id = m.id AND c.field = 'brand' AND c.status <> 'rejected' LIMIT 1)
+       LEFT JOIN claims n ON n.entity_id = m.id AND n.field = 'name' AND (n.proposal_id, n.id) = (SELECT c.proposal_id, c.id FROM claims c WHERE c.entity_id = m.id AND c.field = 'name' AND c.status <> 'rejected' LIMIT 1)
      WHERE NOT EXISTS (SELECT 1 FROM model_sorts s WHERE s.model_id = m.id) AND COALESCE(m.name, json_extract(n.value_json, '$')) IS NOT NULL
        AND NOT EXISTS (SELECT 1 FROM claims c JOIN source_records r ON r.id = c.source_record_id JOIN sources s ON s.id = r.source_id WHERE c.entity_id = m.id AND (s.can_use_with_ai = 0 OR s.review_status <> 'approved'))
      ORDER BY 2, 3 LIMIT 60`);

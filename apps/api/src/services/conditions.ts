@@ -125,6 +125,26 @@ async function rainAt(env: Env, lat: number, lon: number) {
   return null;
 }
 
+/** A warning someone official has put out for the area around a venue. */
+export interface Alert { kind: "flood" | "weather"; level: "severe" | "warning" | "watch"; title: string; area: string | null; from: string | null; until: string | null; url: string }
+const words = (v: unknown, max = 200) => (typeof v === "string" && v.trim() ? v.replace(/\s+/g, " ").trim().slice(0, max) : null);
+const when = (v: unknown) => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? new Date(v).toISOString() : null);
+const LEVELS = ["severe", "warning", "watch"] as const;
+const worstFirst = (list: Alert[]) => list.sort((a, b) => LEVELS.indexOf(a.level) - LEVELS.indexOf(b.level)).slice(0, 5);
+
+/** Flood warnings in England. Level 4 means it's over. */
+export const readFloods = (body: any): Alert[] => worstFirst((Array.isArray(body?.items) ? body.items : []).flatMap((f: any): Alert[] => {
+  const level = LEVELS[n(f?.severityLevel)! - 1], id = String(f?.floodAreaID ?? "");
+  if (!level || !/^\w{4,30}$/.test(id)) return [];
+  return [{ kind: "flood", level, title: words(f.severity) ?? "Flood alert", area: words(f.description), from: when(f.timeMessageChanged), until: null, url: `https://check-for-flooding.service.gov.uk/target-area/${id}` }];
+}));
+/** Weather alerts in the US. Tests, drills and cancelled ones are left out, and so are statements that ask nothing of anyone. */
+export const readUsAlerts = (body: any, now = Date.now()): Alert[] => worstFirst((Array.isArray(body?.features) ? body.features : []).flatMap((f: any): Alert[] => {
+  const p = f?.properties, title = words(p?.event), until = when(p?.ends) ?? when(p?.expires);
+  if (!title || p.status !== "Actual" || p.messageType === "Cancel" || (until && Date.parse(until) < now) || !["Extreme", "Severe", "Moderate"].includes(p.severity)) return [];
+  return [{ kind: /flood/i.test(title) ? "flood" : "weather", level: p.severity === "Extreme" ? "severe" : /warning/i.test(title) ? "warning" : "watch", title, area: words(p.areaDesc), from: when(p.onset) ?? when(p.effective), until, url: "https://www.weather.gov/alerts" }];
+}));
+
 async function ask(url: string, env: Env): Promise<unknown> {
   // Both want to know who is asking. The hub's own address does that, with nobody's name in it.
   const who = env.PUBLIC_ORIGIN ? new URL(env.PUBLIC_ORIGIN).hostname : "golf-data-hub";
@@ -176,9 +196,13 @@ export async function conditionsAt(env: Env, db: SqlDb, venueId: string, live: s
   const us = source.name === FORECASTS.us;
   const [lat, lon] = [v.latitude, v.longitude];
   // MET Norway asks for three hours between looks at one place. The US service redoes its hourly one about once an hour.
-  const [{ value: forecast, at }, rain] = await Promise.all([
+  const england = gauges && v.country_code === "GB";
+  const [{ value: forecast, at }, rain, alerts] = await Promise.all([
     keep(db, `weather:${us ? "us" : "world"}:${v.id}`, us ? 1 : 3, () => fetchForecast(env, us ? "us" : "world", lat, lon)),
-    gauges && v.country_code === "GB" ? keep(db, `weather:rain:${v.id}`, 6, () => rainAt(env, lat, lon)).then((r) => r.value, () => null) : null,
+    england ? keep(db, `weather:rain:${v.id}`, 6, () => rainAt(env, lat, lon)).then((r) => r.value, () => null) : null,
+    // Null means nobody could be asked. That isn't the same as no warnings.
+    england ? keep(db, `weather:alerts:${v.id}`, 1, async () => readFloods(await ask(`${EA}floods?lat=${lat.toFixed(3)}&long=${lon.toFixed(3)}&dist=5`, env))).then((r) => r.value, () => null)
+      : us ? keep(db, `weather:alerts:${v.id}`, 1, async () => readUsAlerts(await ask(`https://api.weather.gov/alerts/active?point=${place(lat)},${place(lon)}`, env))).then((r) => r.value, () => null) : null,
   ]);
 
   const from = Date.now() - HOUR;
@@ -192,7 +216,9 @@ export async function conditionsAt(env: Env, db: SqlDb, venueId: string, live: s
     best_time: bestTime(hours, lit),
     /** How much rain the ground has had, where a national gauge is close enough. */
     ground: rain,
+    /** Official warnings in force nearby. Null where we have nobody to ask, or they didn't answer. */
+    alerts: alerts && alerts.filter((a) => !a.until || Date.parse(a.until) > Date.now()),
     hours: hours.map((h) => ({ ...h, warnings: warnings(h), carry_percent: h.temp_c === null ? null : airEffect(h.temp_c, forecast.altitude_m ?? 0) })),
-    attribution: [source, ...(rain && gauges ? [gauges] : [])].map((x) => ({ source_id: x.id, name: x.name, licence: x.licence, attribution: x.attribution, terms_url: x.terms_url })),
+    attribution: [source, ...(gauges && (rain || (england && alerts?.length)) ? [gauges] : [])].map((x) => ({ source_id: x.id, name: x.name, licence: x.licence, attribution: x.attribution, terms_url: x.terms_url })),
   };
 }

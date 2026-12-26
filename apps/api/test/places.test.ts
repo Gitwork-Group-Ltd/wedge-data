@@ -1,7 +1,7 @@
 /** Weather through the year, height, kitchens and recalls. Every venue and figure here is made up. */
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { D1Adapter } from "../src/lib/db.js";
-import { blockOf, CLIMATE, climateCell, climbsAt, HEIGHT, HYGIENE, kitchensAt, readRecalls, RECALLS, refreshRecalls, type Kitchen } from "../src/services/places.js";
+import { airportsFor, blockOf, CLIMATE, climateCell, climbsAt, HEIGHT, HYGIENE, kitchensAt, nearest, readRecalls, readUkRecalls, RECALLS, RECALLS_UK, refreshRecalls, type Airport, type Kitchen, type Spot } from "../src/services/places.js";
 import { ADMIN, fixtureSource, harness, post, seedVenue, VIEWER, type Harness } from "./helpers.js";
 
 const LAT = 51.123, LON = -0.5;
@@ -19,8 +19,11 @@ describe("finding what's near", () => {
   });
   it("reads recalls, and leaves out toys and links that aren't the regulator's", () => {
     const r = (more: object) => ({ RecallNumber: "26-001", RecallDate: "2026-02-03T00:00:00", Title: "Imaginary Carts Recalls Golf Carts", URL: "https://www.cpsc.gov/Recalls/x", Products: [{ Name: "Imaginary golf carts", NumberOfUnits: "About 10" }], Hazards: [{ Name: "The brakes can fail." }], Remedies: [], ...more });
-    expect(readRecalls([r({}), r({ Title: "Toy Golf Clubs Recalled" }), r({ URL: "https://elsewhere.example.test/" }), r({ RecallDate: "soon" }), null])).toEqual([{ id: "26-001", date: "2026-02-03", title: "Imaginary Carts Recalls Golf Carts", product: "Imaginary golf carts", hazard: "The brakes can fail.", remedy: null, units: "About 10", url: "https://www.cpsc.gov/Recalls/x" }]);
+    expect(readRecalls([r({}), r({ Title: "Toy Golf Clubs Recalled" }), r({ URL: "https://elsewhere.example.test/" }), r({ RecallDate: "soon" }), null])).toEqual([{ id: "26-001", country: "US", date: "2026-02-03", title: "Imaginary Carts Recalls Golf Carts", product: "Imaginary golf carts", hazard: "The brakes can fail.", remedy: null, units: "About 10", url: "https://www.cpsc.gov/Recalls/x" }]);
     expect(readRecalls({ error: "down" })).toEqual([]);
+    const uk = (more: object) => ({ title: "Product Recall: Imaginary Golf Buggy (2604-0136) ", link: "/product-safety-alerts-reports-recalls/imaginary-buggy", public_timestamp: "2026-04-22T12:55:00Z", description: "It can tip over. ", ...more });
+    expect(readUkRecalls({ results: [uk({}), uk({ title: "Product Safety Report: Imaginary Phone Charger (2208-0389)" }), uk({ link: "//elsewhere.example.test/x" }), null] }))
+      .toEqual([{ id: "2604-0136", country: "GB", date: "2026-04-22", title: "Product Recall: Imaginary Golf Buggy (2604-0136)", product: "Imaginary Golf Buggy", hazard: "It can tip over.", remedy: null, units: null, url: "https://www.gov.uk/product-safety-alerts-reports-recalls/imaginary-buggy" }]);
   });
 });
 
@@ -64,11 +67,29 @@ describe("a venue's surroundings", () => {
     await h.db.run("UPDATE place_blocks SET at = '2026-01-01T00:00:00Z' WHERE kind = 'recalls'", []); body = [];
     expect(await refreshRecalls(db)).toBe("Checked for recalls, none new");
     expect((await h.json("/v1/recalls?q=imaginary", { token: h.tokens.read_api })).body).toMatchObject({ data: [{ id: "26-1" }], attribution: [{ name: RECALLS }] });
+    await approve(RECALLS_UK);
+    body = { results: [{ title: "Product Recall: Imaginary Golf Buggy (2604-0136)", link: "/product-safety-alerts-reports-recalls/x", public_timestamp: "2026-04-22T12:55:00Z", description: "It can tip over." }] };
+    expect(await refreshRecalls(db)).toBe("Found 1 golf recall"); expect(await refreshRecalls(db)).toBeNull();
+    expect((await h.json("/v1/recalls", { token: h.tokens.read_api })).body).toMatchObject({ data: [{ id: "2604-0136", country: "GB" }, { id: "26-1", country: "US" }], attribution: [{ name: RECALLS }, { name: RECALLS_UK }] });
     expect((await h.json("/v1/recalls?q=nothing", { token: h.tokens.read_api })).body.data).toEqual([]);
   });
   it("finds the climb on each mapped hole, in whichever square the map was filed", async () => {
     const osm = new D1Adapter(h.env.OSM_DB);
     await osm.run("INSERT INTO osm_heights (block, json) VALUES (?, ?)", [blockOf(5, 54.99, 0.01), JSON.stringify({ "way/1": [30, 12, [4, null, -7]] })]);
     expect(await climbsAt(osm, 55.0, 0.0, ["way/1", "way/2"])).toEqual({ "way/1": [30, 12, [4, null, -7]] });
+  });
+});
+describe("what's nearby", () => {
+  const spots: Spot[] = [["s", "Fictional Inn", 55.001, 0, "inn.example.test"], ["s", "Far Hotel", 55.2, 0, null], ["t", "Madeup Halt", 55.02, 0, null], ["t", "Madeup Central", 55.03, 0, null], ["g", "Imaginary Golf Shop", 55.1, 0.1, null], ["r", "Pretend Range", 55.05, 0, null]];
+  it("takes the closest few of each kind, and none that are too far", () => {
+    expect(nearest(spots, 55, 0)).toEqual({
+      s: [{ name: "Fictional Inn", km: 0.1, url: "https://inn.example.test" }], t: [{ name: "Madeup Halt", km: 2.2, url: null }], g: [{ name: "Imaginary Golf Shop", km: 12.8, url: null }], r: [{ name: "Pretend Range", km: 5.6, url: null }], i: [],
+    });
+  });
+  it("names the nearest airport, and a big one when it's in reach", () => {
+    const air: Airport[] = [["Little Field", "AAA", 55.1, 0, 300], ["Big City", "BBB", 55.6, 0, 40000], ["Huge Hub", "CCC", 57, 0, 90000]];
+    expect(airportsFor(air, 55, 0).map((a) => a.code)).toEqual(["AAA", "BBB"]);
+    expect(airportsFor(air, 55.6, 0).map((a) => a.code)).toEqual(["BBB"]);
+    expect(airportsFor(air, 0, 0)).toEqual([]);
   });
 });

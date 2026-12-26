@@ -144,3 +144,7 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - The playing score and "best months" are our own simple sum. It isn't a standard and hasn't been checked with golfers.
 - The climb on each mapped hole is worked out from the map's lines, so it stays in the OpenStreetMap database. The height model sees treetops and is about 30 m wide, so it says how a hole climbs, not how a green slopes.
 - US recalls are checked once a week. Canada, the EU and Australia publish theirs too, but their sites aren't reachable from here yet.
+- A claim is stored under its proposal, and tee and hole figures live only in the published version. A full scorecard costs about half the database writes it used to, so about twice as many can go in each day on the free plan.
+- Bridgestone's site turns automated requests away, so its four models stay as they are and nothing more is collected from it. Lynx and Tour Edge publish their product lists openly, and those are where the newer models come from.
+- What's near a course (places to stay, a station, golf shops, driving ranges) comes from Overture Maps, and airports from Wikidata. Only a name, a position and a website are kept. Golf teachers are left out, because those listings are often a person's own name.
+- Flood and severe weather warnings are asked for live in England and the US and kept for an hour. "Nobody could be asked" is shown differently from "no warnings".

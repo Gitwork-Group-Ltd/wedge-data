@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { bestTime, daylight, readMetNorway, readRain, readUsWeather, warnings, type Hour } from "../src/services/conditions.js";
+import { bestTime, daylight, RAIN, readFloods, readMetNorway, readRain, readUsAlerts, readUsWeather, warnings, type Hour } from "../src/services/conditions.js";
 import { ADMIN, fixtureSource, harness, post, seedVenue, VIEWER, type Harness } from "./helpers.js";
 
 const HOUR = 3_600_000;
@@ -34,6 +34,14 @@ describe("reading a forecast", () => {
     const csv = (n: number, mm = "0.20") => ["dateTime,measure,value", ...Array.from({ length: n }, (_, i) => `${new Date(now - i * 900_000).toISOString()},http://x.test/m,${i === 5 ? "900" : mm}`)].join("\n");
     expect(readRain(csv(670), now)).toEqual({ last_24h_mm: 19.2, last_7d_mm: 133.8 });
     expect(readRain(csv(500), now)).toBeNull(); expect(readRain("", now)).toBeNull();
+  });
+  it("takes warnings still in force, worst first", () => {
+    const f = (o: object) => ({ severity: "Flood alert", severityLevel: 3, floodAreaID: "113MADEUP", description: "Madeup coast", timeMessageChanged: "2026-12-24T12:12:00", ...o });
+    expect(readFloods({ items: [f({}), f({ severityLevel: 4 }), f({ floodAreaID: "../x" }), f({ severity: "Severe flood warning", severityLevel: 1 }), null] }).map((a) => [a.level, a.title, a.area])).toEqual([["severe", "Severe flood warning", "Madeup coast"], ["watch", "Flood alert", "Madeup coast"]]);
+    const now = Date.UTC(2026, 5, 1), u = (o: object) => ({ properties: { status: "Actual", messageType: "Alert", severity: "Severe", event: "Severe Thunderstorm Warning", areaDesc: "Madeup County", onset: "2026-06-01T01:00:00-04:00", ends: "2026-06-02T00:00:00Z", ...o } });
+    expect(readUsAlerts({ features: [u({}), u({ status: "Test" }), u({ messageType: "Cancel" }), u({ ends: "2026-05-31T00:00:00Z" }), u({ severity: "Minor" }), u({ event: "Flood Watch", severity: "Moderate", ends: null })] }, now)).toMatchObject([
+      { kind: "weather", level: "warning", from: "2026-06-01T05:00:00.000Z", until: "2026-06-02T00:00:00.000Z" }, { kind: "flood", level: "watch", until: null }]);
+    expect([readFloods(null), readUsAlerts({ nonsense: 1 })]).toEqual([[], []]);
   });
   it("picks the calmest four hours of daylight, and never one with lightning or frost", () => {
     const at = Date.UTC(2026, 5, 1, 6);
@@ -78,6 +86,14 @@ describe("conditions at a venue", () => {
     await get();
     expect((await h.json(`/admin/api/venues/${ids.venueId}/conditions`, { as: VIEWER })).status).toBe(200);
     expect(asked).toHaveLength(1);
+  });
+
+  it("adds flood warnings in England, and says so when nobody could be asked", async () => {
+    expect((await get()).body.alerts).toBeNull();
+    const s = (await h.json("/admin/api/sources", { ...post({ ...fixtureSource, name: RAIN }), as: ADMIN })).body.id;
+    await h.json(`/admin/api/sources/${s}/review`, { ...post({ status: "approved" }), as: ADMIN });
+    vi.stubGlobal("fetch", vi.fn(async (url: string) => Response.json(url.includes("/floods?") ? { items: [{ severity: "Flood warning", severityLevel: 2, floodAreaID: "113MADEUP", description: "Madeup coast" }] } : { items: [] })));
+    expect((await get()).body).toMatchObject({ ground: null, alerts: [{ kind: "flood", level: "warning", area: "Madeup coast" }], attribution: [{ name: "MET Norway" }, { name: RAIN }] });
   });
 
   it("falls back on this morning's forecast, but not yesterday's", async () => {
