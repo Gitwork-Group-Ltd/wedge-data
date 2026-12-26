@@ -577,6 +577,7 @@ admin.get("/:root{courses|venues|equipment}/:id", requireUser("viewer"), async (
     ids: await db.all("SELECT system, value, method FROM external_ids WHERE entity_type = 'venue' AND entity_id = ? AND status = 'linked' ORDER BY system", [id]),
     licensed, osm, richness: (await richnessOf(c.env, [id])).get(id), pictures: await picturesOf(db, id),
     tournaments: await tournamentsAt(db, { id, ...where! }),
+    merged: head ? null : await db.first("SELECT k.id, k.name FROM venues v JOIN venues k ON k.id = v.merged_into WHERE v.id = ?", [id]),
   } : {};
   return c.json({ ...more, kept, current: head, history, audit: await new AuditRepo(db).list({ entityType: rootType, entityId: id, limit: 50 }) });
 });

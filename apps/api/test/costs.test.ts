@@ -6,6 +6,7 @@ import { noteSpent, room, STOP, usedToday } from "../src/lib/tally.js";
 import { notForAi } from "../src/services/ask.js";
 import { readerTurn } from "../src/services/reader.js";
 import { autopilotTurn } from "../src/services/autopilot.js";
+import { mergeTwins } from "../src/services/twins.js";
 import { noteCoverage } from "../src/services/coverage.js";
 import { deliverDue } from "../src/services/hooks.js";
 import { collectDue } from "../src/services/integrations.js";
@@ -60,6 +61,7 @@ it("keeps every connection and everyday page well short of reading everything", 
 it("keeps the timers cheap when there's nothing to do", async () => {
   const db = new D1Adapter(h.env.CORE_DB);
   await noteCoverage(h.env); // once a day, and it does read everything
+  read = 0; await mergeTwins(h.env, db, "test"); expect(read, "second listings").toBeLessThan(VENUES * 1.1); // the same: one pass over the venues
   for (const [name, run] of Object.entries({ autopilot: () => autopilotTurn(h.env, db), hooks: () => deliverDue(h.env, db), collect: () => collectDue(h.env, db), photos: () => findPhotos(db), coverage: () => noteCoverage(h.env) })) {
     read = 0; await run(); expect(read, name).toBeLessThan(200);
   }

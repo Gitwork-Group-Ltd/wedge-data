@@ -7,7 +7,7 @@ const LABEL: Record<string, string> = {
   "source.reviewed": "Source reviewed", "source_record.created": "Source record stored", "integration.created": "Integration added", "integration.updated": "Integration edited", "integration.tested": "Integration tested", "integration.run": "Integration run", "agent.read": "Page read by the agent", "integration.enabled": "Integration switched on", "integration.disabled": "Integration switched off",
   "business.cost_added": "Business cost added", "business.cost_removed": "Business cost removed", "business.figures_set": "Business figures updated",
   "review.suggestion_accepted": "AI suggestion accepted",
-  "autopilot.on": "Autopilot turned on", "autopilot.off": "Autopilot turned off", "venues.sorting_accepted": "AI sorting accepted", "venue.sorted": "Venue kind set", "photo.hidden": "Photo hidden", "token.created": "Token created", "token.revoked": "Token revoked", "user.updated": "User changed",
+  "autopilot.on": "Autopilot turned on", "autopilot.off": "Autopilot turned off", "venues.sorting_accepted": "AI sorting accepted", "venue.sorted": "Venue kind set", "venue.merged": "Second listing merged", "photo.hidden": "Photo hidden", "token.created": "Token created", "token.revoked": "Token revoked", "user.updated": "User changed",
 };
 
 export const actionLabel = (a: string) => LABEL[a] ?? a;

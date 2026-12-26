@@ -16,6 +16,7 @@ import { PART_SIZE, publishNextPart } from "./imports.js";
 import { linkNew } from "./link.js";
 import { publishProposal } from "./publish.js";
 import { acceptSuggestions } from "./requests.js";
+import { mergeTwins } from "./twins.js";
 import { acceptAdvice, passes, PUBLISHABLE, sortWaiting } from "./triage.js";
 
 const KEY = "autopilot";
@@ -56,6 +57,8 @@ export async function autopilotTurn(env: Env, db: SqlDb): Promise<string | null>
   await db.run("UPDATE venue_sorts SET kind = 'course', accepted_by = ?, accepted_at = ? WHERE kind = 'unsure' AND accepted_at IS NULL AND part_of IS NULL AND (SELECT holes_total FROM venues v WHERE v.id = venue_id) >= 9", [PILOT, nowIso()]);
   if (await db.first("SELECT 1 FROM course_requests WHERE found = 'maybe' AND decided_by IS NULL AND ai_venue_id IS NOT NULL LIMIT 1")) await acceptSuggestions(db, PILOT);
   await sortWaiting(env, db);
+  const twins = await mergeTwins(env, db, PILOT);
+  if (twins) return `Merged ${twins} second ${twins === 1 ? "listing" : "listings"} of clubs we already have`;
   for (const { id } of await db.all<{ id: string }>(`SELECT p.id FROM review_sorts t CROSS JOIN proposals p ON p.id = t.proposal_id WHERE p.state = 'needs_review' AND t.pile = 'ready' AND ${PUBLISHABLE} ORDER BY p.created_at, p.id LIMIT 5`)) if (await publishIfSafe(env, db, id)) return "Published a change that passed every check";
   if (await decideNext(db)) return "Acted on something the AI was sure of";
   // A venue's id starts with when it was made, so today's can be counted without reading the rest.

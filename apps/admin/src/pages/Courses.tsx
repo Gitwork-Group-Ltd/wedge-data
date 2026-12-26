@@ -144,7 +144,7 @@ function Hosted({ list }: { list: Tournament[] }) {
 }
 
 export function Venue({ id, me }: { id: string; me: Me }) {
-  const load = useLoad<CourseDetail & { courses: Place["courses"]; ids: { system: string; value: string; method: string }[]; licensed: Licensed | null; osm: OsmCourse[]; richness: Richness; pictures: Picture[]; tournaments: Tournament[] }>(`/venues/${id}`);
+  const load = useLoad<CourseDetail & { courses: Place["courses"]; ids: { system: string; value: string; method: string }[]; licensed: Licensed | null; osm: OsmCourse[]; richness: Richness; pictures: Picture[]; tournaments: Tournament[]; merged: { id: string; name: string | null } | null }>(`/venues/${id}`);
   return (
     <Loaded load={load}>
       {(d) => {
@@ -152,6 +152,13 @@ export function Venue({ id, me }: { id: string; me: Me }) {
         const p = d.licensed;
         const from = s ? [...new Set(Object.values(s.fields).map((v) => `${v.source_name} (${v.licence})`))] : [];
         const maps = d.osm.filter((o) => o.holes > 0 || o.greens > 0);
+        if (d.merged) return (
+          <>
+            <Title sub="Kept out of sight, with its history">Second listing</Title>
+            <p className="notice notice-warn">This is the same club as <a href={`#/venues/${d.merged.id}`}>{d.merged.name ?? "another venue"}</a>. Its Wedge ID now leads there. If that's wrong, restore a version below.</p>
+            <History path={`/venues/${id}`} detail={d} me={me} reload={load.reload} />
+          </>
+        );
         // Ours always wins. The provider only fills a gap, and says so.
         const gaps = DETAIL.filter(([f]) => { const k = FROM_PROVIDER[f]; return k && p && (!s || fv(s.fields, f) === null) && p.club[k] !== null; });
         return (
@@ -264,10 +271,10 @@ export function History({ path, detail: { current, history }, me, reload }: { pa
           <li key={v.id}>
             <div>
               <strong>Version {v.version}</strong>{" "}
-              {v.id === current!.publication_id && <Tag tone="good">Live</Tag>}{v.rollback_of && <Tag>Rollback</Tag>}
+              {v.id === current?.publication_id && <Tag tone="good">Live</Tag>}{v.rollback_of && <Tag>Rollback</Tag>}
               <p className="muted">{v.published_by}, {fmtTime(v.published_at)}{v.note && `. ${v.note}`}</p>
             </div>
-            {v.id !== current!.publication_id && roleAtLeast(me.role, "reviewer") && <button onClick={() => { setDone(""); setTarget(v); }}>Restore version {v.version}</button>}
+            {v.id !== current?.publication_id && roleAtLeast(me.role, "reviewer") && <button onClick={() => { setDone(""); setTarget(v); }}>Restore version {v.version}</button>}
           </li>
         ))}
       </ol>
