@@ -8,7 +8,7 @@ export interface JobsData {
   jobs: Job[]; errors: { id: string; job: string; at: string; message: string; stopped: boolean }[]; sites: { why: string; n: number }[];
   paused: { by: "reads" | "writes"; until: string } | null;
   waiting: { venues: number; lists: number; pages: number; a_day: number; days: number };
-  allowance: { ai: { used: number; limit: number; connected: boolean }; reads: Used; writes: Used };
+  allowance: { ai: { used: number; limit: number; connected: boolean }; reads: Used; writes: Used & { publishing: number } };
 }
 const STATE: Record<State, [tone: "good" | "warn" | "bad" | "plain", label: string]> = { ok: ["good", "Running"], failed: ["bad", "Last run failed"], late: ["bad", "Late"], paused: ["warn", "Paused"], off: ["plain", "Off"], new: ["plain", "Not run yet"] };
 const num = (n: number) => n.toLocaleString("en-GB");
@@ -80,7 +80,7 @@ export function Jobs() {
             <h2 id="allowance">Today's free allowance</h2>
             <Bar id="ai" label="AI" used={d.allowance.ai.used} limit={d.allowance.ai.limit}>{d.allowance.ai.connected ? "Sorting stops at two thirds, so there's always room for questions and scorecards." : "No AI model is connected."}</Bar>
             {(["reads", "writes"] as const).map((k) => <Bar key={k} id={k} label={`Database ${k}`} used={d.allowance[k].used} limit={d.allowance[k].limit}>
-              {d.allowance[k].used >= d.allowance[k].stop ? "The jobs have stopped until midnight UTC. Everything else still works." : `The jobs stop at ${num(d.allowance[k].stop)}, so there's always room for people and apps.`}</Bar>)}
+              {d.allowance[k].used >= d.allowance[k].stop ? "The jobs have stopped until midnight UTC. Everything else still works." : `${k === "writes" ? `Publishing stops at ${num(d.allowance.writes.publishing)} and the other jobs` : "The jobs stop"} at ${num(d.allowance[k].stop)}, so there's always room for people and apps.`}</Bar>)}
           </section>
         </>
       ); }}</Loaded>

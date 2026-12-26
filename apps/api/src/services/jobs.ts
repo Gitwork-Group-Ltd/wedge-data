@@ -3,7 +3,7 @@ import type { Env } from "../env.js";
 import { D1Adapter, type SqlDb } from "../lib/db.js";
 import { nowIso, uuidv7 } from "../lib/ids.js";
 import { reason, takeProblems, type JobId } from "../lib/problems.js";
-import { LIMIT, STOP, usedToday } from "../lib/tally.js";
+import { LIMIT, outOf, STOP, usedToday } from "../lib/tally.js";
 import { aiLimit, aiUsed } from "./ai.js";
 import { autopilot, venuesADay } from "./autopilot.js";
 
@@ -75,18 +75,18 @@ export async function jobsNow(env: Env, now = new Date()) {
     db.first<{ n: number }>("SELECT COUNT(*) AS n FROM integrations WHERE enabled = 1"),
   ]);
   const midnight = new Date(`${today}T00:00:00Z`); midnight.setUTCDate(midnight.getUTCDate() + 1);
-  const full = used.reads >= STOP.reads ? "reads" : used.writes >= STOP.writes ? "writes" : null;
+  const full = outOf(used);
   const off: Partial<Record<JobId, string>> = { ...(pilot.on ? {} : { autopilot: "Autopilot is switched off" }), ...(connected!.n ? {} : { collect: "Nothing is connected yet" }) };
   const jobs = (Object.keys(JOBS) as JobId[]).map((id) => {
     const j: Job = JOBS[id], mine = rows.filter((r) => r.job === id), last = mine[0], t = last?.day === today ? last : undefined, did = mine.find((r) => r.did);
-    const paused = !!full && !j.always, daily = j.every === 1440;
+    const paused = !j.always && !!outOf(used, id === "autopilot"), daily = j.every === 1440;
     // Timers can be a minute or two behind, so it has to miss a few before it counts as late.
     const late = last && now.getTime() - Date.parse(last.last_at) > (daily ? 1500 : j.every * 3 + 5) * 60_000;
     // The first run after a pause still looks old until it's had its turn.
     const fresh = now.getTime() - Date.parse(`${today}T00:00:00Z`) < (j.every * 3 + 5) * 60_000;
     const state: State = off[id] ? "off" : paused && !(daily && t) ? "paused" : !last ? "new" : !last.last_ok ? "failed" : late && !fresh ? "late" : "ok";
     return {
-      id, name: j.name, what: j.what, often: j.often, state, why: off[id] ?? null, last_at: last?.last_at ?? null,
+      id, name: j.name, what: j.what, often: j.often, state, why: off[id] ?? (state === "paused" && !full ? "Done publishing for today. Starts again after midnight UTC" : null), last_at: last?.last_at ?? null,
       next_at: off[id] ? null : (paused || (daily && t)) ? nextRun(MINUTES[j.cron]!, new Date(midnight.getTime() - 60_000)) : nextRun(MINUTES[j.cron]!, now),
       today: { runs: t?.runs ?? 0, busy: t?.busy ?? 0, failed: t?.failed ?? 0, seconds: t?.runs ? Math.round(t.ms / t.runs / 100) / 10 : null }, did: did?.did ?? null, did_at: did?.did_at ?? null,
     };
@@ -96,6 +96,6 @@ export async function jobsNow(env: Env, now = new Date()) {
     jobs, errors: errors.map((e) => ({ ...e, job: JOBS[e.job as JobId]?.name ?? e.job, stopped: !!e.stopped })), sites: sites.map((s) => ({ why: s.detail ?? "No reason given", n: s.n })),
     paused: full && { by: full, until: midnight.toISOString() },
     waiting: { ...waiting!, a_day, days: a_day && waiting!.venues ? Math.ceil(waiting!.venues / a_day) : 0 },
-    allowance: { ai: { used: ai, limit: aiLimit(env), connected: !!env.AI }, reads: { used: used.reads, limit: LIMIT.reads, stop: STOP.reads }, writes: { used: used.writes, limit: LIMIT.writes, stop: STOP.writes } },
+    allowance: { ai: { used: ai, limit: aiLimit(env), connected: !!env.AI }, reads: { used: used.reads, limit: LIMIT.reads, stop: STOP.reads }, writes: { used: used.writes, limit: LIMIT.writes, stop: STOP.writes, publishing: STOP.publishing } },
   };
 }

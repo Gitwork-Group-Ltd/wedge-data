@@ -20,7 +20,7 @@ export default {
     const sortFirst = Math.floor(new Date(event.scheduledTime).getUTCMinutes() / 2) % 3 === 0;
     const work = async () => {
       // Others are always told what was published. The rest waits for tomorrow once the day's share is used.
-      const go = await room(db);
+      const go = await room(db, event.cron === CRON.publish);
       if (event.cron === CRON.publish) await runJobs(db, { hooks: () => deliverDue(env, db), ...(go && { autopilot: () => autopilotTurn(env, db) }) });
       else if (go && event.cron === CRON.collect) await runJobs(db, { collect: () => collectDue(env, db), photos: async () => { const n = await findPhotos(db); return n ? `Found ${n} ${n === 1 ? "photo" : "photos"}` : null; } });
       else if (go) {

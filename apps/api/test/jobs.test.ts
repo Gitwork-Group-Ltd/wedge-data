@@ -33,12 +33,15 @@ describe("the Jobs page", () => {
     const noon = new Date(`${new Date().toISOString().slice(0, 10)}T23:30:00Z`);
     await db.run("UPDATE job_days SET last_at = ?", [new Date(noon.getTime() - 40 * 60_000).toISOString()]);
     expect((await of("reader", noon)).state).toBe("late"); expect((await of("autopilot", noon)).state).toBe("ok");
-    await db.run("INSERT INTO usage_daily (day, metric, amount) VALUES (?, 'd1_writes', 70000)", [noon.toISOString().slice(0, 10)]);
+    await db.run("INSERT INTO usage_daily (day, metric, amount) VALUES (?, 'd1_writes', 88000)", [noon.toISOString().slice(0, 10)]);
     const d = await jobsNow(h.env, noon), midnight = new Date(noon.getTime() + 30 * 60_000).toISOString();
     expect(d.paused).toEqual({ by: "writes", until: midnight });
     expect(d.jobs.find((j) => j.id === "reader")).toMatchObject({ state: "paused", next_at: midnight.replace("00:00.", "01:00.") });
     // Other platforms are still told.
     expect(d.jobs.find((j) => j.id === "hooks")!.state).toBe("new");
+    await db.run("UPDATE usage_daily SET amount = 70000", []);
+    const early = await jobsNow(h.env, noon);
+    expect(early.paused).toBeNull(); expect(early.jobs.find((j) => j.id === "autopilot")!.state).toBe("paused"); expect(early.jobs.find((j) => j.id === "reader")!.state).toBe("late");
     expect(d.jobs.find((j) => j.id === "collect")).toMatchObject({ state: "off", next_at: null });
   });
 
