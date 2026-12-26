@@ -1,8 +1,14 @@
-"""Golf course outlines and entrances in Great Britain, from OS Open Greenspace (Open Government Licence).
+"""Golf course outlines and entrances from national maps with an open licence and no share-alike.
 
-  python3 grounds.py opgrsp_gb.gpkg out.json      needs shapely and pyproj
+  python3 grounds.py gb opgrsp_gb.gpkg out.json        OS Open Greenspace, the only one with entrances
+  python3 grounds.py fr golf-1.json [more] out.json    BD TOPO, "Golf" areas asked for as GeoJSON
+  python3 grounds.py nl areas.json [more] out.json     TOP10NL, "golfterrein" areas as GeoJSON
+  python3 grounds.py fi page-1.json [more] out.json    LIPAS, type 1650
+  python3 grounds.py us golf.json out.json             US Census TIGER/Line area landmarks, code K2561, as GeoJSON
+  python3 grounds.py ca golf.json out.json             CanVec leisure areas, "Golf Course", as GeoJSON. Drawn decades ago, so the year is kept
+                                                       needs shapely and pyproj
 
-Writes half-degree squares of [name or null, hectares, outline to about 5 m, gates], as services/grounds.ts reads them.
+Writes half-degree squares of [name or null, hectares, outline to about 5 m, gates, year if old], as services/grounds.ts reads them.
 A course cut in two by a road is several sites on the map, so pieces with the same name go together, and so does
 an unnamed piece right beside exactly one named course.
 """
@@ -10,12 +16,12 @@ import json, re, sqlite3, struct, sys
 from collections import defaultdict
 from math import floor
 from pyproj import Transformer
-from shapely import wkb
+from shapely import make_valid, wkb
+from shapely.geometry import shape as from_json
 from shapely.ops import transform, unary_union
 from shapely.strtree import STRtree
 
 SAME_NAME_M, BESIDE_M, DETAIL_M, SMALLEST_HA, SIDE, NEAR = 1500, 30, 5, 1.5, 0.5, 0.005
-to_wgs = Transformer.from_crs(27700, 4326, always_xy=True)
 
 def shape(blob):
     """A GeoPackage geometry is a short header, then ordinary WKB."""
@@ -35,12 +41,48 @@ def square(a, o):
     f = lambda v: str(int(v)) if v == int(v) else str(v)
     return f"{f(a * SIDE)},{f(o * SIDE)}"
 
-def main(src, out):
+def greenspace(src):
     db = sqlite3.connect(f"file:{src}?mode=ro", uri=True)
-    sites = [(i, shape(g), n) for i, g, n in db.execute("SELECT id, geometry, distinctive_name_1 FROM greenspace_site WHERE function = 'Golf Course'")]
     gates = defaultdict(list)
     for ref, kind, g in db.execute("SELECT a.ref_to_greenspace_site, a.access_type, a.geometry FROM access_point a JOIN greenspace_site s ON s.id = a.ref_to_greenspace_site WHERE s.function = 'Golf Course'"):
         gates[ref].append((shape(g), "Motor" in kind))
+    yield 27700, [(i, shape(g), n) for i, g, n in db.execute("SELECT id, geometry, distinctive_name_1 FROM greenspace_site WHERE function = 'Golf Course'")], gates
+
+def areas(country, files):
+    """Each file's golf courses, in metres. A site is measured in its own UTM zone, so overseas ones come out right too."""
+    zones, seen = defaultdict(list), set()
+    for f in files:
+        d = json.load(open(f))
+        for x in d if isinstance(d, list) else d.get("items") or d["features"]:
+            p = x.get("properties", {})
+            if country == "fr":
+                # A box drawn round a pin isn't an outline, and neither is a range or a mini golf.
+                if p["nature_detaillee"] or p["fictif"] or p["etat_de_l_objet"] != "En service": continue
+                i, name, shapes = p["cleabs"], p["toponyme"], [x["geometry"]]
+            elif country == "nl":
+                # A campsite or a marina can have golf in its name.
+                if p["typefunctioneelgebied"] != "golfterrein": continue
+                i, name, shapes = p["lokaal_id"], p["naamnl"] or p["naamfries"], [x["geometry"]]
+            elif country == "us": i, name, shapes = p["AREAID"], p["FULLNAME"], [x["geometry"]]
+            elif country == "ca":
+                if p["dsc"] != "Golf Course": continue
+                i, name, shapes = p["id"], None, [x["geometry"]]
+            else: i, name, shapes = x["lipas-id"], x["name"], [g["geometry"] for g in x["location"]["geometries"]["features"]]
+            if i in seen: continue
+            seen.add(i); g = make_valid(unary_union([make_valid(from_json(s)) for s in shapes]))
+            c = g.centroid; epsg = (32600 if c.y >= 0 else 32700) + floor((c.x + 180) / 6) + 1
+            zones[epsg].append((i, make_valid(transform(Transformer.from_crs(4326, epsg, always_xy=True).transform, g)), name, int(p["max"][:4]) if country == "ca" else None))
+    for epsg, sites in zones.items(): yield epsg, sites, defaultdict(list)
+
+def main(country, *paths):
+    *files, out = paths
+    blocks, tally = defaultdict(list), [0, 0, 0, 0]
+    for epsg, sites, gates in greenspace(files[0]) if country == "gb" else areas(country, files):
+        add(blocks, tally, sites, gates, Transformer.from_crs(epsg, 4326, always_xy=True))
+    json.dump(blocks, open(out, "w"), ensure_ascii=False, separators=(",", ":"))
+    print("{} pieces, {} courses, {} named, {} entrances".format(*tally), len(blocks), "squares")
+
+def add(blocks, tally, sites, gates, to_wgs):
     # First the named pieces, by name and nearness. Then the unnamed ones that touch only one of them.
     groups, by_name = [], defaultdict(list)
     for s in sites:
@@ -57,21 +99,20 @@ def main(src, out):
         else: groups.append([s])
     for g, s in extra: g.append(s)
 
-    blocks, n, named_n, gate_n = defaultdict(list), 0, 0, 0
     for g in groups:
         whole = unary_union([p[1] for p in g])
         ha = round(whole.area / 10_000, 1)
         if ha < SMALLEST_HA: continue
         flat = transform(to_wgs.transform, whole.simplify(DETAIL_M))
-        pieces = [[loop(p.exterior), *map(loop, p.interiors)] for p in getattr(flat, "geoms", [flat]) if not p.is_empty]
+        pieces = [[loop(p.exterior), *map(loop, p.interiors)] for p in getattr(flat, "geoms", [flat]) if p.geom_type == "Polygon" and not p.is_empty]
         points = {(round(y, 5), round(x, 5), 1 if car else 0) for p in g for q, car in gates[p[0]] for x, y in [to_wgs.transform(q.x, q.y)]}
         ground = [next((p[2] for p in g if p[2]), None), ha, pieces, sorted(points)]
+        if g[0][3:] and g[0][3]: ground.append(max(p[3] for p in g))
         w, s, e, n_ = flat.bounds
         # In every square it touches, with room for a clubhouse over the road.
         for a in range(floor((s - NEAR) / SIDE), floor((n_ + NEAR) / SIDE) + 1):
             for o in range(floor((w - 2 * NEAR) / SIDE), floor((e + 2 * NEAR) / SIDE) + 1): blocks[square(a, o)].append(ground)
-        n += 1; named_n += bool(ground[0]); gate_n += len(points)
-    json.dump(blocks, open(out, "w"), ensure_ascii=False, separators=(",", ":"))
-    print(f"{len(sites)} pieces, {n} courses, {named_n} named, {gate_n} entrances, {len(blocks)} squares")
+        for k, v in enumerate((0, 1, bool(ground[0]), len(points))): tally[k] += v
+    tally[0] += len(sites)
 
-if __name__ == "__main__": main(*sys.argv[1:3])
+if __name__ == "__main__": main(*sys.argv[1:])

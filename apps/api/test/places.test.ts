@@ -45,7 +45,7 @@ describe("the land a course is on", () => {
     expect(at([g], "Fictional Dunes Golf Club", off(300))).toBe(true); // over the road, same name
     expect(at([g], "Imaginary Heath Golf Club", off(40))).toBe(false); // next door, someone else's
     expect(at([g], "Fictional Dunes Golf Club", off(1500))).toBe(false);
-    expect([sameClub("Imaginary Common Golf Club", "Royal Imaginary Golf Course"), sameClub("Golf Club", "Golf Course"), sameClub("Imaginary Links 1889", "Imaginary Park Golf Course")]).toEqual([false, false, true]);
+    expect([sameClub("Imaginary Common Golf Club", "Royal Imaginary Golf Course"), sameClub("Golf Club", "Golf Course"), sameClub("Imaginary Links 1889", "Imaginary Park Golf Course"), sameClub("Golf d'Imaginaire", "Golf Club Imaginaire")]).toEqual([false, false, true, true]);
     expect([at([bare], "Imaginary Heath Golf Club", off(40)), at([bare], "Imaginary Heath Golf Club", off(300))]).toEqual([true, false]);
   });
 });
@@ -119,10 +119,17 @@ describe("a venue's surroundings", () => {
     expect((await get()).body.grounds).toBeNull();
     await approve(GROUNDS);
     const { grounds, attribution } = (await get()).body;
-    expect(grounds).toMatchObject({ hectares: 60, outline: { type: "MultiPolygon" }, entrances: [{ latitude: LAT, longitude: LON - 0.005, by_car: true }, { by_car: false }] });
+    expect(grounds).toMatchObject({ hectares: 60, source: GROUNDS, outline: { type: "MultiPolygon" }, entrances: [{ latitude: LAT, longitude: LON - 0.005, by_car: true }, { by_car: false }] });
     expect(grounds.outline.coordinates[0][0][0]).toEqual([LON - 0.005, 51.118]); expect(attribution.map((a: { name: string }) => a.name)).toContain(GROUNDS);
     expect((await here(`${LAT + 0.003},${LON + 0.003}`)).body).toMatchObject({ on_course: true, venue_id: id, venues: [{ venue_id: id }], attribution: [{ name: GROUNDS }] });
     expect((await here(`${LAT + 0.02},${LON}`)).body).toMatchObject({ on_course: false, venue_id: null, venues: [{ venue_id: id }] });
+    // A map with only some courses on it can't say somebody isn't on one, and an old map only speaks when the newer one has nothing.
+    const some = "Fictional map of some courses";
+    await put("grounds", blockOf(0.5, LAT, LON), some, []); await approve(some);
+    expect((await here(`${LAT + 0.02},${LON}`)).body).toMatchObject({ on_course: null, attribution: [] });
+    await put("grounds_old", blockOf(0.5, LAT, LON), some, [[...land(null), 1989]]);
+    expect((await here(`${LAT},${LON}`)).body).toMatchObject({ on_course: true, venue_id: id, attribution: [{ name: some }] });
+    expect((await get()).body.grounds).toMatchObject({ drawn: 1989, source: some });
     for (const bad of ["", "51", "95,0", "a,b"]) expect((await here(bad)).status).toBe(400);
   });
 });
