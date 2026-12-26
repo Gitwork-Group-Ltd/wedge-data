@@ -55,7 +55,7 @@ describe("reading pages, feeds and robots.txt", () => {
     expect(p.links).toEqual([{ url: "https://dunes.example.test/scorecard", text: "Scorecard" }]);
   });
   it("finds where to book a tee time, and nothing else you can book", () => {
-    const at = (html: string) => readHtml(html, "https://dunes.example.test/").booking;
+    const at = (html: string) => readHtml(html, "https://dunes.example.test/").facts.booking_url ?? null;
     const golf = `<a href="https://book.example.test/dunes?club=7&utm_source=site&PHPSESSID=x"><b>Book a</b> tee time</a>`;
     expect(at(`<a href="/login">Member login</a><a href="https://tables.example.test/">Book a table</a><a href="https://lessons.example.test/">Book golf lessons</a>${golf}`)).toBe("https://book.example.test/dunes?club=7");
     expect(at(`<a href="/tee-times">Tee Times</a>`)).toBe("https://dunes.example.test/tee-times");
@@ -226,7 +226,7 @@ describe("limits", () => {
     web({ "https://dunes.example.test/": html(PAGE) });
     await h.db.run("UPDATE integrations SET enabled = 0");
     await live({ kind: "page", url: "https://dunes.example.test/", every_hours: 24 });
-    const tick = async () => { const waits: Promise<unknown>[] = []; await worker.scheduled({} as any, h.env, { waitUntil: (p: Promise<unknown>) => waits.push(p) } as any); await Promise.all(waits); };
+    const tick = async () => { const waits: Promise<unknown>[] = []; await worker.scheduled({ cron: "*/15 * * * *", scheduledTime: Date.now() } as any, h.env, { waitUntil: (p: Promise<unknown>) => waits.push(p) } as any); await Promise.all(waits); };
     await tick();
     expect(await h.db.first("SELECT COUNT(*) AS n FROM work_items WHERE state = 'queued'")).toEqual({ n: 1 });
     await clear();

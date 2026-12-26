@@ -7,6 +7,7 @@ import type { Env } from "../env.js";
 import type { SqlDb } from "../lib/db.js";
 import { conflict, notFound } from "../lib/errors.js";
 import { nowIso, uuidv7 } from "../lib/ids.js";
+import { problem } from "../lib/problems.js";
 import { isProduction } from "../env.js";
 
 export interface HookRow {
@@ -89,14 +90,16 @@ export async function deliver(env: Env, db: SqlDb, h: HookRow, origin: string): 
 }
 
 /** Called by the timer. */
-export async function deliverDue(env: Env, db: SqlDb): Promise<void> {
-  if (!env.PUBLIC_ORIGIN) return;
+export async function deliverDue(env: Env, db: SqlDb): Promise<string | null> {
+  if (!env.PUBLIC_ORIGIN) return null;
   // Only those with something waiting, so quiet ones never hold up the rest.
   const due = await db.all<HookRow>(
     `SELECT * FROM hooks h WHERE enabled = 1 AND (next_try_at IS NULL OR next_try_at <= ?)
        AND EXISTS (SELECT 1 FROM publications p WHERE p.id > h.cursor AND p.published_at <= ? AND p.root_type IN (SELECT value FROM json_each(h.roots)) ${isProduction(env) ? "AND p.is_fixture = 0" : ""})
      ORDER BY last_at IS NOT NULL, last_at LIMIT 5`, [nowIso(), settled(env)]);
+  let sent = 0;
   for (const h of due) {
-    try { await deliver(env, db, h, env.PUBLIC_ORIGIN); } catch (e) { await db.run("UPDATE hooks SET last_ok = 0, last_at = ?, last_detail = ? WHERE id = ?", [nowIso(), e instanceof Error ? e.message.slice(0, 200) : "Failed", h.id]); }
+    try { sent += (await deliver(env, db, h, env.PUBLIC_ORIGIN)).sent; } catch (e) { await db.run("UPDATE hooks SET last_ok = 0, last_at = ?, last_detail = ? WHERE id = ?", [nowIso(), e instanceof Error ? e.message.slice(0, 200) : "Failed", h.id]); problem("hooks", `Couldn't send to ${h.name}`, e); }
   }
+  return sent ? `Sent ${sent} ${sent === 1 ? "change" : "changes"}` : null;
 }

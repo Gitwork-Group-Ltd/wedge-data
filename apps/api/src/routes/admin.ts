@@ -26,7 +26,7 @@ import { checkProposal } from "../services/check.js";
 import { listClubs, withNamed } from "../services/clubs.js";
 import { acceptAdvice, keptBack, PUBLISHABLE, waiting } from "../services/triage.js";
 import { coverage } from "../services/coverage.js";
-import { linkProvider } from "../services/link.js";
+import { linkNew } from "../services/link.js";
 import { addPart, batchSample, createBatch, getBatch, publishNextPart, rejectBatch } from "../services/imports.js";
 import { ROSTER_URL } from "../services/sites.js";
 import { acceptSuggestions, decideRequest, listRequests } from "../services/requests.js";
@@ -34,6 +34,7 @@ import { answer, ASKED, checkRequest } from "../services/signin.js";
 import { originOf } from "./signin.js";
 import { agentState, dataMap, integrationStatus } from "../services/layers.js";
 import { acceptKind, progress, setKind, sorted } from "../services/organise.js";
+import { jobsNow } from "../services/jobs.js";
 import { autopilot, setAutopilot, venuesADay } from "../services/autopilot.js";
 import { tournaments, tournamentsAt } from "../services/tournaments.js";
 import { hidePhoto, picturesOf } from "../services/photos.js";
@@ -187,7 +188,7 @@ admin.get("/imports/:id", requireUser("viewer"), async (c) => {
   const db = new D1Adapter(c.env.CORE_DB);
   return c.json({ import: await getBatch(db, c.req.param("id")), ...(await batchSample(db, c.req.param("id"))) });
 });
-admin.post("/imports/:id/publish", requireUser("reviewer"), async (c) => c.json(await publishNextPart(new D1Adapter(c.env.CORE_DB), actorId(c.var.actor), c.req.param("id"), (v) => linkProvider(c.env, v))));
+admin.post("/imports/:id/publish", requireUser("reviewer"), async (c) => c.json(await publishNextPart(new D1Adapter(c.env.CORE_DB), actorId(c.var.actor), c.req.param("id"), (v) => linkNew(c.env, v))));
 admin.post("/imports/:id/reject", requireUser("reviewer"), async (c) => {
   await rejectBatch(new D1Adapter(c.env.CORE_DB), actorId(c.var.actor), c.req.param("id"), str(await jsonBody(c), "note", { max: 500 }));
   return c.json({ ok: true });
@@ -407,6 +408,8 @@ admin.post("/autopilot", requireUser("admin"), async (c) => c.json(await setAuto
 admin.post("/photos/:id/hide", requireUser("reviewer"), async (c) => { await hidePhoto(new D1Adapter(c.env.CORE_DB), actorId(c.var.actor), c.req.param("id")); return c.json({ ok: true }); });
 
 /** The AI layer: what it has sorted, and a person's yes or no. */
+/** The timers: when each runs, how it's doing and what went wrong. */
+admin.get("/jobs", requireUser("viewer"), async (c) => c.json(await jobsNow(c.env)));
 admin.get("/organised", requireUser("viewer"), async (c) => c.json(await progress(c.env, new D1Adapter(c.env.CORE_DB))));
 admin.get("/organised/:kind", requireUser("viewer"), async (c) => c.json({ venues: await sorted(new D1Adapter(c.env.CORE_DB), c.req.param("kind")) }));
 admin.post("/organised/:kind/accept", requireUser("reviewer"), async (c) => c.json(await acceptKind(new D1Adapter(c.env.CORE_DB), actorId(c.var.actor), c.req.param("kind"))));

@@ -2,6 +2,7 @@ import { useFresh, useLoad, type AuditEntry, type DataMapData, type ReviewData, 
 import { Empty, fmtDate, fmtTime, Loaded, StatCard, Title } from "../ui.js";
 import { Standing, type StandingData } from "./Standing.js";
 import { BusinessLine } from "./Business.js";
+import { health, type JobsData } from "./Jobs.js";
 import { actionLabel } from "./Audit.js";
 
 interface Row { n: number; state?: string; status?: string; review_status?: string }
@@ -14,8 +15,9 @@ export function Overview({ admin }: { admin: boolean }) {
   const map = useLoad<DataMapData>("/map");
   const queue = useLoad<ReviewData>("/review");
   const sources = useLoad<{ sources: Source[] }>("/sources");
+  const jobs = useLoad<JobsData>("/jobs");
   const audit = useLoad<{ entries: AuditEntry[] }>("/audit?limit=6");
-  useFresh(load, map, queue, sources, audit);
+  useFresh(load, map, queue, sources, audit, jobs);
   return (
     <>
       <Title sub="What's waiting, what's live and what changed last.">Dashboard</Title>
@@ -32,6 +34,7 @@ export function Overview({ admin }: { admin: boolean }) {
               <StatCard icon="map" label="Courses live" value={count(d.courses, "published")} caption={proposed ? `${proposed} more proposed` : "Served by the Data API"} href="#/courses" />
               <StatCard icon="bag" label="Equipment live" value={map.data?.hub.equipment ?? 0} caption={map.error ? "Didn't load" : "Models served by the Data API"} href="#/equipment" />
               <StatCard icon="golf-hole" label="Course requests" value={requests} caption={requests ? "Asked for in the Wedge app" : "None imported yet"} href="#/requests" />
+              <StatCard icon="hourglass" label="Jobs running" value={jobs.data?.jobs.filter((j) => j.state === "ok").length ?? 0} caption={jobs.data ? ((h) => (h.tone === "good" ? h.more : h.title))(health(jobs.data)) : jobs.error ? "Didn't load" : "Loading…"} href="#/jobs" />
             </ul>
           );
         }}

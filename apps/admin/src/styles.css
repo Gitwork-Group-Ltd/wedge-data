@@ -563,4 +563,13 @@ mark { background: var(--colour-fairway-light); color: var(--colour-deep-rough);
 .recipe summary::after { margin-inline-end: var(--space-1); }
 .head-actions > [role="status"]:empty { display: none; }
 .ideas p { margin: var(--space-1) 0 0; }
-[aria-labelledby="allowance"] h3 { margin-block: var(--space-6) var(--space-2); }
+.allowance h3 { margin-block: var(--space-6) var(--space-2); }
+.jobs { min-inline-size: 62rem; }
+.jobs tbody th { inline-size: 26%; }
+.jobs :is(th, td) { vertical-align: top; }
+.jobs :is(th, td) > .muted { display: block; margin-block-start: var(--space-1); }
+.jobs tbody th strong { display: block; }
+.jobs tbody th .muted { font-weight: var(--weight-body); }
+.jobs time { white-space: nowrap; }
+.jobs .bad { color: var(--red-600); }
+@container (width < 640px) { .jobs { min-inline-size: 0; } .jobs tbody th { inline-size: auto; } }

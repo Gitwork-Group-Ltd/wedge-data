@@ -126,3 +126,8 @@ Small choices made while building. The larger ones are in `PLAN.md`.
 - Connect and Integrations are one page. Each platform has its own setup page with its key filled into the examples, a check that waits for the first request, and notes to copy for a developer that never include the key.
 - One key may make 60 requests a minute, so a runaway platform can't use up the free daily reads. Apps are told to keep their own copy and check for changes once a day.
 - The hub counts its own database reads and writes, and its timers stop at 70% of the free plan's daily limits. Past a limit Cloudflare refuses everything until midnight UTC, sign-in included, which happened on 25 December 2026. Loading files from outside the hub has to be added to the count by hand.
+- Every timer notes each run in one row per job per day (`job_days`), and what went wrong in `job_errors` for 30 days. The Jobs page shows both, when each runs next, and what's left of the day's free allowance.
+- A list the AI has finished is left alone for an hour, because finding out it's still finished means reading all of it.
+- Facts a club marks up for search engines, and plain sentences like "founded in 1895", are read by code. The AI is only asked for what's still missing. A page that says two different things is left alone.
+- A new venue looks for its OpenStreetMap course by name and place, whether or not golfapi.io lists the club. Only the id crosses over.
+- Sign-in by emailed code is on beside Cloudflare's own sign-in. Only people on the hub's list are let in, whichever they use.

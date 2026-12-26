@@ -13,6 +13,7 @@ import { compare, liveById, liveFor, type Live } from "./compare.js";
 import type { SqlDb } from "../lib/db.js";
 import { badRequest, conflict, notFound } from "../lib/errors.js";
 import { nowIso, sha256Hex, stableStringify, uuidv7 } from "../lib/ids.js";
+import { problem } from "../lib/problems.js";
 import { normaliseName } from "../lib/normalise.js";
 import { auditStmt } from "../repo/audit.js";
 import { SourcesRepo } from "../repo/sources.js";
@@ -236,7 +237,7 @@ export async function publishNextPart(db: SqlDb, actor: string, id: string, adde
     return getBatch(db, id);
   }
   // The venues are live by now. If matching them up elsewhere fails, that's no reason to say publishing did.
-  await added?.(fresh.map((f) => ({ id: f.id, name: String(f.row.values.name), lat: f.row.values.latitude as number, lon: f.row.values.longitude as number }))).catch((e: unknown) => console.error("matching after publish failed", e instanceof Error ? e.message : e));
+  await added?.(fresh.map((f) => ({ id: f.id, name: String(f.row.values.name), lat: f.row.values.latitude as number, lon: f.row.values.longitude as number }))).catch((e: unknown) => problem("autopilot", "New venues weren't matched to golfapi.io or their maps", e));
   return getBatch(db, id);
 }
 

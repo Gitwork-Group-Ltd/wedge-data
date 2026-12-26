@@ -7,7 +7,8 @@ import type { Env } from "../env.js";
 import { D1Adapter, type SqlDb } from "../lib/db.js";
 import { badRequest, notFound } from "../lib/errors.js";
 import { nowIso } from "../lib/ids.js";
-import { LIMIT, STOP, usedToday } from "../lib/tally.js";
+import { problem } from "../lib/problems.js";
+import { rest, resting } from "../lib/rest.js";
 import { normaliseName } from "../lib/normalise.js";
 import { AuditRepo } from "../repo/audit.js";
 import { aiLimit, aiReady, aiUsed, askAi } from "./ai.js";
@@ -139,7 +140,7 @@ ${n.body}
     const text = typeof said?.summary === "string" ? said.summary.replace(/\s+/g, " ").trim().slice(0, 300) : "";
     if (text && !unsupported(text, `${n.title} ${n.date} ${n.body}`).length) summary = text;
     topics = [...new Set<string>(Array.isArray(said?.topics) ? said.topics : [])].filter((t) => (TOPICS as readonly string[]).includes(t)).slice(0, 3);
-  } catch (e) { console.error("note not summed up", e instanceof Error ? e.message : "unknown"); }
+  } catch (e) { problem("reader", "A note wasn't summed up", e); }
   // Kept even when empty, so a note it can't manage isn't tried for ever.
   await brain.run("INSERT INTO note_ai (note_id, hash, summary, topics, at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(note_id) DO UPDATE SET hash = excluded.hash, summary = excluded.summary, topics = excluded.topics, at = excluded.at", [n.id, n.hash, summary, JSON.stringify(topics), nowIso()]);
   return true;
@@ -167,7 +168,7 @@ ${next.map((m, i) => `${i + 1}. ${JSON.stringify(m.name)} by ${JSON.stringify(m.
       const m = next[Number(a?.n) - 1], range = String(a?.range ?? "").replace(/\s+/g, " ").trim();
       if (m && range.length > 1 && range.length < 40 && ` ${m.name.toLowerCase()} `.includes(` ${range.toLowerCase()} `)) kept.set(m.id, range);
     }
-  } catch (e) { console.error("models not sorted", e instanceof Error ? e.message : "unknown"); }
+  } catch (e) { problem("reader", "Club models weren't sorted", e); }
   await db.run("INSERT INTO model_sorts (model_id, family, sorted_at) SELECT json_extract(value,'$[0]'), json_extract(value,'$[1]'), ? FROM json_each(?) WHERE 1 ON CONFLICT(model_id) DO NOTHING", [nowIso(), JSON.stringify(next.map((m) => [m.id, kept.get(m.id) ?? null]))]);
   return next.length;
 }
@@ -190,26 +191,39 @@ ${next.map((m, i) => `${i + 1}. ${JSON.stringify(m.name)} by ${JSON.stringify(m.
       const row = kept[Number(a?.n) - 1];
       if (row && TYPES.includes(a?.type) && a.type !== "unsure") row[1] = a.type;
     }
-  } catch (e) { console.error("named models not sorted", e instanceof Error ? e.message : "unknown"); }
+  } catch (e) { problem("reader", "Wedge's club list wasn't sorted", e); }
   await brain.run("UPDATE named_models SET asked_at = ?1, category = (SELECT json_extract(j.value, '$[1]') FROM json_each(?2) j WHERE json_extract(j.value, '$[0]') = named_models.id) WHERE id IN (SELECT json_extract(value, '$[0]') FROM json_each(?2))", [nowIso(), JSON.stringify(kept)]);
   return next.length;
 }
 
-/** Called by the timer when there's nothing more pressing. */
-export async function organise(env: Env, db: SqlDb): Promise<boolean> {
+/** Called by the timer when there's nothing more pressing. Says what it did. */
+export async function organise(env: Env, db: SqlDb): Promise<string | null> {
   const room = async () => (await aiReady(env, db)) && (await aiUsed(db)) < aiLimit(env) * SHARE;
-  if ((await room()) && (await sortModels(env, db))) return true;
-  if ((await room()) && (await sortNamed(env, db))) return true;
-  let did = false;
-  for (let n = 0; n < NOTES; n++) { if (!(await room()) || !(await sumUpNote(env, db))) break; did = true; }
-  for (let n = 0; n < 2; n++) { if (!(await room()) || !(await sortVenues(env, db))) break; did = true; }
-  return did;
+  /** Once a list is finished it's left alone for an hour, because finding out it's still finished means reading all of it. */
+  const look = async (what: string, go: () => Promise<number>) => {
+    if (!(await room()) || (await resting(db, what, 60))) return 0;
+    const n = await go();
+    if (!n) await rest(db, what);
+    return n;
+  };
+  const models = await look("models", () => sortModels(env, db));
+  if (models) return `Put ${many(models, "club model")} in their ranges`;
+  const named = await look("named", () => sortNamed(env, db));
+  if (named) return `Worked out what kind of club ${many(named, "model")} on Wedge's list are`;
+  const did: string[] = [];
+  let notes = 0, venues = 0;
+  while (notes < NOTES && (await look("notes", async () => Number(await sumUpNote(env, db))))) notes++;
+  if (notes) did.push(`summed up ${many(notes, "note")}`);
+  for (let n = 0; n < 2; n++) { const v = (await room()) ? await sortVenues(env, db) : 0; if (!v) break; venues += v; }
+  if (venues) did.push(`sorted ${many(venues, "venue")}`);
+  return did.length ? did.join(" and ").replace(/^./, (c) => c.toUpperCase()) : null;
 }
+const many = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
 /** Everything the AI has done and has left to do. */
 export async function progress(env: Env, db: SqlDb) {
   const brain = env.BRAIN_DB ? brainDb(env) : null;
-  const [kinds, total, requests, pages, notes, topics, used, spent] = await Promise.all([
+  const [kinds, total, requests, pages, notes, topics, used] = await Promise.all([
     db.all<{ kind: Kind; n: number; accepted: number; parts: number }>("SELECT kind, COUNT(*) AS n, COUNT(accepted_at) AS accepted, COUNT(part_of) AS parts FROM venue_sorts GROUP BY kind ORDER BY n DESC"),
     db.first<{ n: number }>("SELECT COALESCE(SUM(n), 0) AS n FROM venue_counts WHERE status = 'published'"),
     db.first<{ checked: number; matched: number }>("SELECT COUNT(ai_at) AS checked, COUNT(ai_venue_id) AS matched FROM course_requests"),
@@ -217,9 +231,8 @@ export async function progress(env: Env, db: SqlDb) {
     brain?.first<{ n: number; done: number }>("SELECT COUNT(*) AS n, COUNT(a.note_id) AS done FROM notes n LEFT JOIN note_ai a ON a.note_id = n.id AND a.hash = n.hash"),
     brain?.all<{ topic: string; n: number }>("SELECT t.value AS topic, COUNT(*) AS n FROM note_ai a, json_each(a.topics) t GROUP BY t.value ORDER BY n DESC, t.value"),
     aiUsed(db),
-    usedToday(db),
   ]);
-  return { connected: !!env.AI, database: { ...spent, limit: LIMIT, stop: STOP }, used, limit: aiLimit(env), venues: { total: total!.n, sorted: kinds.reduce((n, k) => n + k.n, 0), kinds }, requests, pages, notes: notes ?? { n: 0, done: 0 }, topics: topics ?? [] };
+  return { connected: !!env.AI, used, limit: aiLimit(env), venues: { total: total!.n, sorted: kinds.reduce((n, k) => n + k.n, 0), kinds }, requests, pages, notes: notes ?? { n: 0, done: 0 }, topics: topics ?? [] };
 }
 
 const kindOf = (k: string): Kind => { if (!KINDS.includes(k as Kind)) throw badRequest("invalid_field", `kind must be one of ${KINDS.join(", ")}`); return k as Kind; };

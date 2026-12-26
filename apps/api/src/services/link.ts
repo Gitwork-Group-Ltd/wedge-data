@@ -10,6 +10,28 @@ import { allowed } from "./layered.js";
 
 export interface NewVenue { id: string; name: string; lat: number; lon: number }
 
+/** Everything a new venue of ours should be tied to: the provider's club, then its course map. */
+export async function linkNew(env: Env, venues: NewVenue[]): Promise<void> {
+  await linkProvider(env, venues);
+  await linkMaps(env, venues);
+}
+
+/** Gives a new venue the course map that's plainly its own, for the many places no provider's list covers. Only the id crosses over. */
+export async function linkMaps(env: Env, venues: NewVenue[]): Promise<number> {
+  if (!venues.length || !(await allowed(env, "osm"))) return 0;
+  const osm = new D1Adapter(env.OSM_DB);
+  const near = await osm.all<{ row: number; id: string; name: string; lat: number; lon: number }>(
+    `SELECT j.key AS row, c.id, c.name, c.latitude AS lat, c.longitude AS lon FROM json_each(?) j CROSS JOIN osm_courses c INDEXED BY osm_courses_loose
+     WHERE c.wedge_id IS NULL AND c.name IS NOT NULL AND c.latitude BETWEEN json_extract(j.value,'$[0]') - 0.018 AND json_extract(j.value,'$[0]') + 0.018 AND c.longitude BETWEEN json_extract(j.value,'$[1]') - 0.03 AND json_extract(j.value,'$[1]') + 0.03`,
+    [JSON.stringify(venues.map((v) => [v.lat, v.lon]))],
+  );
+  const taken = new Set<string>();
+  const same = near.map((c) => ({ c, v: venues[c.row]!, m: matchPlaces(venues[c.row]!, c) })).filter((p) => p.m.verdict === "same").sort((a, b) => b.m.score - a.m.score)
+    .filter((p) => !taken.has(p.c.id) && taken.add(p.c.id)).map((p) => ({ map: p.c.id, now: p.v.id }));
+  if (same.length) await osm.run("UPDATE osm_courses SET wedge_id = json_extract(j.value,'$.now'), link_reason = 'Same name, same place' FROM json_each(?) j WHERE osm_courses.id = json_extract(j.value,'$.map') AND wedge_id IS NULL", [JSON.stringify(same)]);
+  return same.length;
+}
+
 export async function linkProvider(env: Env, venues: NewVenue[]): Promise<number> {
   if (!venues.length || !env.LICENSED_DB || !(await allowed(env, "provider_reference"))) return 0;
   const lic = new D1Adapter(env.LICENSED_DB);

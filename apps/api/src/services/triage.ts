@@ -11,6 +11,7 @@ import type { Env } from "../env.js";
 import type { SqlDb } from "../lib/db.js";
 import { badRequest, conflict } from "../lib/errors.js";
 import { nowIso } from "../lib/ids.js";
+import { problem } from "../lib/problems.js";
 import { AuditRepo, auditStmt } from "../repo/audit.js";
 import { aiReady, askAi } from "./ai.js";
 import { autopilot, PILOT, venuesADay } from "./autopilot.js";
@@ -210,7 +211,7 @@ export async function adviseNext(env: Env, db: SqlDb): Promise<boolean> {
     const may = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM sources WHERE can_use_with_ai = 1 AND review_status = 'approved' AND id IN (SELECT value FROM json_each(?))", [JSON.stringify(used)]);
     const asks = choices(d).length + changes(d).length + d.issues.length;
     if (may!.n === used.length && asks > 0 && asks <= MOST && !d.issues.some((i) => i.severity === "error")) {
-      try { advice = readAdvice(d, await askAi(env, db, advicePrompt(d), SHAPE)); } catch (e) { console.error("no suggestion", e instanceof Error ? e.message : "unknown"); }
+      try { advice = readAdvice(d, await askAi(env, db, advicePrompt(d), SHAPE)); } catch (e) { problem("reader", "No suggestion for a change in Review", e); }
     }
   }
   await db.run("UPDATE review_sorts SET advice_json = ?, advised_at = ? WHERE proposal_id = ?", [advice && JSON.stringify(advice), nowIso(), next.id]);
