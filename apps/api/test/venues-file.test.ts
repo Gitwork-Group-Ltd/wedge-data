@@ -1,4 +1,4 @@
-import { tidyRow } from "../src/services/imports.js";
+import { isOtherSport, tidyRow } from "../src/services/imports.js";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error plain JavaScript, no types
 import { hubFile, phone, website } from "../scripts/venues-file.mjs";
@@ -13,6 +13,11 @@ it("tidies what public lists get wrong", () => {
   const row = (name: string, phone?: string) => tidyRow({ id: { system: "x", value: "1" }, values: { name, ...(phone && { phone }) } } as never).values;
   expect(row("⛳ Fictional Golf Club ⛳️", "+10515800300")).toEqual({ name: "Fictional Golf Club" });
   expect(row("Course No 1 Ⓡ 2", "+12125550100")).toEqual({ name: "Course No 1 Ⓡ 2", phone: "+12125550100" });
+});
+
+it("knows other sports with golf in the name", () => {
+  for (const n of ["Fictional Frisbeegolfklubb", "Pretend Disc Golf Course", "Swin-Golf Imaginaire", "Footgolfpark", "架空グラウンド・ゴルフ場", "架空マレットゴルフ場", "가상파크골프장"]) expect(isOtherSport(n), n).toBe(true);
+  for (const n of ["Fictional Golf and Footgolf", "Winged Foot Golf Club", "Pretendfoot Golf Club", "Swinford Golf Club", "Imaginary Heath", "架空パークゴルフ倶楽部ゴルフコース", "에스파크골프리조트"]) expect(isOtherSport(n), n).toBe(false);
 });
 
 describe("venue file", () => {

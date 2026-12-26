@@ -6,6 +6,7 @@
   python3 grounds.py fi page-1.json [more] out.json    LIPAS, type 1650
   python3 grounds.py us golf.json out.json             US Census TIGER/Line area landmarks, code K2561, as GeoJSON
   python3 grounds.py ca golf.json out.json             CanVec leisure areas, "Golf Course", as GeoJSON. Drawn decades ago, so the year is kept
+  python3 grounds.py no golf.json out.json             N50 Kartdata, "Golfbane" areas in latitude and longitude, as GeoJSON. No names
                                                        needs shapely and pyproj
 
 Writes half-degree squares of [name or null, hectares, outline to about 5 m, gates, year if old], as services/grounds.ts reads them.
@@ -21,7 +22,7 @@ from shapely.geometry import shape as from_json
 from shapely.ops import transform, unary_union
 from shapely.strtree import STRtree
 
-SAME_NAME_M, BESIDE_M, DETAIL_M, SMALLEST_HA, SIDE, NEAR = 1500, 30, 5, 1.5, 0.5, 0.005
+SAME_NAME_M, BESIDE_M, JOIN_M, DETAIL_M, SMALLEST_HA, SIDE, NEAR = 1500, 30, 150, 5, 1.5, 0.5, 0.005
 
 def shape(blob):
     """A GeoPackage geometry is a short header, then ordinary WKB."""
@@ -48,12 +49,20 @@ def greenspace(src):
         gates[ref].append((shape(g), "Motor" in kind))
     yield 27700, [(i, shape(g), n) for i, g, n in db.execute("SELECT id, geometry, distinctive_name_1 FROM greenspace_site WHERE function = 'Golf Course'")], gates
 
+def joined(features):
+    """Norway's map cuts a course up wherever trees or a road cross it, without a name to go by, so pieces close together are one."""
+    pieces = [x["geometry"] for x in features if x["properties"]["objtype"] == "Golfbane"]
+    metres = Transformer.from_crs(4326, 25833, always_xy=True).transform
+    flat = [make_valid(transform(metres, from_json(g))) for g in pieces]
+    for n, spread in enumerate(unary_union([g.buffer(JOIN_M / 2) for g in flat]).geoms):
+        yield {"properties": {"course": n, "pieces": [g for g, m in zip(pieces, flat) if spread.intersects(m)]}}
+
 def areas(country, files):
     """Each file's golf courses, in metres. A site is measured in its own UTM zone, so overseas ones come out right too."""
     zones, seen = defaultdict(list), set()
     for f in files:
         d = json.load(open(f))
-        for x in d if isinstance(d, list) else d.get("items") or d["features"]:
+        for x in joined(d["features"]) if country == "no" else d if isinstance(d, list) else d.get("items") or d["features"]:
             p = x.get("properties", {})
             if country == "fr":
                 # A box drawn round a pin isn't an outline, and neither is a range or a mini golf.
@@ -64,6 +73,7 @@ def areas(country, files):
                 if p["typefunctioneelgebied"] != "golfterrein": continue
                 i, name, shapes = p["lokaal_id"], p["naamnl"] or p["naamfries"], [x["geometry"]]
             elif country == "us": i, name, shapes = p["AREAID"], p["FULLNAME"], [x["geometry"]]
+            elif country == "no": i, name, shapes = p["course"], None, p["pieces"]
             elif country == "ca":
                 if p["dsc"] != "Golf Course": continue
                 i, name, shapes = p["id"], None, [x["geometry"]]

@@ -72,6 +72,10 @@ describe("bulk venue import", () => {
     expect(live).toMatchObject({ version: 2, values: { name: "Fictional Heath Golf Club", locality: "Testham", holes_total: 27, opened_year: 1901, designer: "A Made-up Architect" } });
   });
 
+  it("passes over other sports with golf in the name", async () => {
+    const b = await send("sports", [[row("s1", "Imaginary Disc Golf Course", 41), row("s2", "Imaginary Golf and Footgolf", 42)]]);
+    expect((await publish(b.body.id)).body).toMatchObject({ state: "done", published: 1, held: 0 });
+  });
   it("doesn't add a venue from a list that can only add to ones we have", async () => {
     const b = await send("known", [[{ ...row("k1", "Unheard Of Golf Club", 30), id: { system: "volunteers", value: "k1" }, only_known: true }, { ...row("k2", "Pretend Park", 4, { designer: "Nobody Real" }), id: { system: "volunteers", value: "k2" }, only_known: true }]]);
     expect((await publish(b.body.id)).body).toMatchObject({ published: 0, linked: 1, changed: 1, held: 0, state: "done" });
