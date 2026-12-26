@@ -7,9 +7,9 @@ import { badRequest } from "../lib/errors.js";
 interface Row { id: string; name: string | null; english_name: string | null; country_code: string | null; region: string | null; locality: string | null; latitude: number; longitude: number }
 const COLS = "v.id, v.name, v.english_name, v.country_code, v.region, v.locality, v.latitude, v.longitude";
 
-export function parsePoint(s: string): { lat: number; lon: number } {
+export function parsePoint(s: string, field = "near"): { lat: number; lon: number } {
   const [lat, lon, ...rest] = s.split(",").map((x) => (x.trim() === "" ? NaN : Number(x)));
-  if (rest.length || !(Math.abs(lat!) <= 90) || !(Math.abs(lon!) <= 180)) throw badRequest("invalid_field", "near must be latitude,longitude, such as 56.34,-2.80");
+  if (rest.length || !(Math.abs(lat!) <= 90) || !(Math.abs(lon!) <= 180)) throw badRequest("invalid_field", `${field} must be latitude,longitude, such as 56.34,-2.80`);
   return { lat: lat!, lon: lon! };
 }
 

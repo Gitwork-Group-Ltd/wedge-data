@@ -577,3 +577,8 @@ mark { background: var(--colour-fairway-light); color: var(--colour-deep-rough);
 .jobs time { white-space: nowrap; }
 .jobs .bad { color: var(--red-600); }
 @container (width < 640px) { .jobs { min-inline-size: 0; } .jobs tbody th { inline-size: auto; } }
+
+/* A course seen from above */
+.outline { display: block; inline-size: min(100%, 20rem); max-block-size: 20rem; margin-block-end: var(--space-4); }
+.outline path { fill: var(--green-500); fill-opacity: 0.15; stroke: var(--green-500); stroke-width: 2; stroke-linejoin: round; }
+.outline circle { fill: var(--green-800); stroke: var(--white); stroke-width: 2; }
