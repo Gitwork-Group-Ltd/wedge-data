@@ -33,6 +33,15 @@ v1.get("/openapi.json", (c) => c.json(openapi));
 const readKey = requireToken(["read_api"]);
 v1.use("*", (c, next) => (isInside(c.env) ? next() : readKey(c, next)));
 
+/** An id that was merged into another still works: it leads to the one that stayed. Only looked at when nothing was found. */
+v1.use("/venues/:id/*", leadOn);
+async function leadOn(c: Context<AppBindings>, next: () => Promise<void>) {
+  await next();
+  if (c.res.status !== 404) return;
+  const id = c.req.param("id")!, now = await new D1Adapter(c.env.CORE_DB).first<{ to: string }>("SELECT merged_into AS \"to\" FROM venues WHERE id = ? AND merged_into IS NOT NULL", [id]);
+  if (now) { const u = new URL(c.req.url); c.res = c.redirect(u.pathname.replace(id, now.to) + u.search, 308); }
+}
+
 /** Fictional fixtures never leave a production API. */
 
 async function send(c: Context<AppBindings>, body: unknown, etagSeed?: string) {
@@ -225,10 +234,13 @@ v1.get("/export/venues", async (c) => {
   });
 });
 
+/** Listings that turned out to be a second copy of a club, and the Wedge ID to use instead. Asking for an old id leads there too. */
+v1.get("/merged", async (c) => c.json({ data: await new D1Adapter(c.env.CORE_DB).all(`SELECT v.id, v.merged_into, v.updated_at AS at FROM venues v WHERE v.merged_into IS NOT NULL ${fixtureFilter(c.env, "v")} ORDER BY v.updated_at DESC LIMIT 5000`) }));
+
 /** Another system's id for a venue, turned into ours. */
 v1.get("/ids/:system/:value", async (c) => {
   const row = await new D1Adapter(c.env.CORE_DB).first<{ id: string; name: string | null; english_name: string | null }>(
-    `SELECT v.id, v.name, v.english_name FROM external_ids e JOIN venues v ON v.id = e.entity_id WHERE e.system = ? AND e.value = ? AND e.status = 'linked' AND e.entity_type = 'venue' AND v.status = 'published' ${fixtureFilter(c.env, "v")}`,
+    `SELECT v.id, v.name, v.english_name FROM external_ids e JOIN venues o ON o.id = e.entity_id JOIN venues v ON v.id = COALESCE(o.merged_into, o.id) WHERE e.system = ? AND e.value = ? AND e.status = 'linked' AND e.entity_type = 'venue' AND v.status = 'published' ${fixtureFilter(c.env, "v")}`,
     [c.req.param("system"), c.req.param("value")]);
   if (!row) throw notFound("We don't hold a venue with that id");
   return send(c, { venue_id: row.id, name: row.name, english_name: row.english_name });
