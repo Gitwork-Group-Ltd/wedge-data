@@ -1,6 +1,8 @@
 /** The hub's timers: what they note down, what the Jobs page says, and what they can read without a model. Everything here is fictional. */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { clubPhone } from "../../../agent/phone.mjs";
 import { plainFacts, usefulLinks } from "../../../agent/read.mjs";
+import { stands } from "../src/services/recheck.js";
 import { D1Adapter } from "../src/lib/db.js";
 import { problem } from "../src/lib/problems.js";
 import { bookable, readHtml } from "../src/lib/page.js";
@@ -92,19 +94,24 @@ describe("facts that don't need a model", () => {
     for (const t of [list(all.slice(0, 5), () => "7am - 6pm"), `<h2>Restaurant</h2>${list(all, () => "12pm - 9pm")}`, list(all, () => "9 - 5"), `<p>Mon - Sun 7am - 8pm</p><p>Lovely</p><p>Mon - Sun 9am - 5pm</p>`]) expect(facts(t), t).toEqual({});
   });
   it("offers a booking link only when it goes somewhere you can book", () => {
-    for (const url of ["https://visitors.brsgolf.com/dunes", "https://dunes.example.test/green-fees/visitor-booking/", "https://1a2b.play.teeitup.golf/", "https://dunes.intelligentgolf.example/visitorbooking/"]) expect(bookable(url), url).toBe(true);
-    for (const url of ["https://dunes.example.test/", "https://dunes.example.test/contact", "https://members.brsgolf.com/dunes/login", "https://dunes.example.test/book?ref=CRAZYGOLF", "https://cutt.ly/abc", "nonsense"]) expect(bookable(url), url).toBe(false);
+    for (const url of ["https://visitors.brsgolf.com/dunes", "https://dunes.example.test/green-fees/visitor-booking/", "https://1a2b.play.teeitup.golf/", "https://dunes.intelligentgolf.example/visitorbooking/", "https://members.dunes.example.test/visitorbooking/"]) expect(bookable(url), url).toBe(true);
+    for (const url of ["https://dunes.example.test/", "https://dunes.example.test/contact", "https://members.brsgolf.com/dunes/login", "https://dunes.example.test/book?ref=CRAZYGOLF", "https://cutt.ly/abc", "https://dunes.example.test/golf-days/", "https://dunes.example.test/tee-booking-help/", "https://www.brsgolf.com/dunes/members_home.php", "nonsense"]) expect(bookable(url), url).toBe(false);
   });
   it("takes the phone number from a link you can ring, when there's only one", () => {
     const facts = (t: string) => readHtml(t, "https://dunes.example.test/").facts;
     expect(facts('<a href="tel:01632 960000">Call</a><a href="tel:+441632960000">Ring us</a>').phone).toMatch(/1632 ?960000$/);
     expect(facts('<a href="tel:01632960000">Golf</a><a href="tel:01632960111">Bar</a>')).toEqual({});
   });
+  it("knows a club's number from a made-up one or somebody's mobile", () => {
+    for (const [n, cc] of [["01632 960000", "GB"], ["+44 (0)1632 960000", "GB"], ["028 9601 0000", "GB"], ["+353 1 496 0000", "IE"], ["(01) 496 0000", "IE"], ["020 7946 0000", null], ["+1 201 555 0100", "US"]] as const) expect(clubPhone(n, cc), n).toBe(true);
+    for (const [n, cc] of [["18408412569", "GB"], ["07700 900000", "GB"], ["083 000 0000", "IE"], ["123", null]] as const) expect(clubPhone(n, cc), n).toBe(false);
+    expect(stands("phone", "18408412569", "", "GB")).toBe(false);
+  });
   it("reads plain sentences, and says nothing when a page says two things", () => {
     const say = (t: string) => plainFacts(t, ["holes_total", "opened_year"]).map((f) => f.value);
     expect(say("Welcome to our 18-hole parkland course.\nDunes Golf Club was founded in 1895.")).toEqual([18, 1895]);
     expect(say("Est. 1902 | An 18 hole championship course")).toEqual([18, 1902]);
-    for (const t of ["Two 18 hole courses", "Our 18 hole course and a 9 hole par 3 course", "18 holes £30", "18 hole putting course", "The club's new clubhouse was opened in 1999", "The club was founded in 1895 and the course opened in 1901. Established 1899", "Copyright 2026"]) expect(say(t), t).toEqual([]);
+    for (const t of ["Two 18 hole courses", "Our 18 hole course and a 9 hole par 3 course", "18 holes £30", "18 hole putting course", "The club's new clubhouse was opened in 1999", "The club was founded in 1895 and the course opened in 1901. Established 1899", "Copyright 2026", "Our 18 Hole Adventure Golf Course", "9 Hole Academy Course", "Peter and I had 18 holes on the trackman", "The best value golf equipment. Founded in 1996, we first started trading online in 2004"]) expect(say(t), t).toEqual([]);
     expect(plainFacts("Founded in 1895", ["phone"])).toEqual([]);
   });
 });

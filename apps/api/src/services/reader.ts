@@ -10,6 +10,7 @@ import { problem } from "../lib/problems.js";
 import { HttpError } from "../lib/errors.js";
 import { nowIso } from "../lib/ids.js";
 import { AuditRepo } from "../repo/audit.js";
+import { clubPhone } from "../../../../agent/phone.mjs";
 import { READER, FACT_LINES, followLink, nextItem, skipItem, submitFindings } from "./agent.js";
 import { autopilot, PILOT, publishIfSafe } from "./autopilot.js";
 import { adviseNext } from "./triage.js";
@@ -63,6 +64,8 @@ export async function readOne(env: Env, db: SqlDb, first = true, withoutAi = fal
     try { if ((await followLink(db, item.id, ME, l.url)).queued) links++; } catch (e) { if (!(e instanceof HttpError)) throw e; }
   }
   if (!known || findTables(item.text).length) useful.push(...((known && readOwnCard(item)) || (await readPage(item, ask))).filter((v) => !known || v.type !== "venue"));
+  // A website builder's made-up number, or somebody's mobile, isn't the club's phone.
+  for (let i = useful.length - 1; i >= 0; i--) if (useful[i]!.field === "phone" && !clubPhone(useful[i]!.value, item.about?.country)) useful.splice(i, 1);
   // A course name alone isn't worth anyone's time to review.
   if (useful.some((v) => v.type !== "course" || v.field !== "name")) {
     const { proposals } = await submitFindings(db, ME, item.id, useful);

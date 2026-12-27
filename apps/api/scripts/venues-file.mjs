@@ -7,6 +7,8 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { distanceM, matchPlaces, nameScore, normaliseName } from "@hub/matching";
+import { phone } from "../../../agent/phone.mjs";
+export { phone };
 
 const NOT_A_VENUE = /\b(travel|tours?|holidays?|union|society|societies|trolleys?|repairs?|shop|store|superstore|lessons?|coach(ing)?|tuition|pga|professional|simulators?|indoor|crazy|mini|miniature|adventure|(?<!winged )foot ?golf|disc golf|frisbee|equipment|clothing|apparel|fitting|studio|magazine|swing|company|wedding|supplies|services?|consult\w*|construction|design|architects?|buggies|buggy|carts?|museum|american golf|association|charity|podcast|insurance|recruitment|car park|bus stop|junction|cottages?|caravans?)\b/i;
 /** Fine as part of a course's name, but not on their own: "Toft Golf Course and Driving Range" is a course. */
@@ -27,10 +29,6 @@ const REGION = {
   ...names("ZA", "GP=Gauteng|WC=Western Cape|KZN=KwaZulu-Natal|EC=Eastern Cape|FS=Free State|MP=Mpumalanga|LP=Limpopo|NW=North West|NC=Northern Cape"),
   ...names("US", "AL=Alabama|AK=Alaska|AZ=Arizona|AR=Arkansas|CA=California|CO=Colorado|CT=Connecticut|DE=Delaware|DC=District of Columbia|FL=Florida|GA=Georgia|HI=Hawaii|ID=Idaho|IL=Illinois|IN=Indiana|IA=Iowa|KS=Kansas|KY=Kentucky|LA=Louisiana|ME=Maine|MD=Maryland|MA=Massachusetts|MI=Michigan|MN=Minnesota|MS=Mississippi|MO=Missouri|MT=Montana|NE=Nebraska|NV=Nevada|NH=New Hampshire|NJ=New Jersey|NM=New Mexico|NY=New York|NC=North Carolina|ND=North Dakota|OH=Ohio|OK=Oklahoma|OR=Oregon|PA=Pennsylvania|RI=Rhode Island|SC=South Carolina|SD=South Dakota|TN=Tennessee|TX=Texas|UT=Utah|VT=Vermont|VA=Virginia|WA=Washington|WV=West Virginia|WI=Wisconsin|WY=Wyoming"),
 };
-/** How mobile numbers start, by country. In the US and Canada they look like any other number. */
-const MOBILE = { GB: /^(\+?447|07)/, IE: /^(\+?3538|08)/, AU: /^(\+?614|04)/, NZ: /^(\+?642|02)/, ZA: /^(\+?27[678]|0[678])/,
-  FR: /^(\+?33[67]|0[67])/, DE: /^(\+?491[567]|01[567])/, ES: /^(\+?34[67]|[67])/, PT: /^(\+?3519|9)/, IT: /^(\+?393|3)/, NL: /^(\+?316|06)/, BE: /^(\+?324|04)/, CH: /^(\+?417|07)/, AT: /^(\+?436|06)/, SE: /^(\+?467|07)/, FI: /^(\+?358(4|50)|04|050)/, NO: /^(\+?47)?[49]\d{7}$/, PL: /^(\+?48)?[4-8]\d{8}$/, CZ: /^(\+?420)?[67]\d{8}$/, TR: /^(\+?905|05)/, AE: /^(\+?9715|05)/, JP: /^(\+?81[789]0|0[789]0)/, KR: /^(\+?8210|010)/, TH: /^(\+?66[689]|0[689])/, MY: /^(\+?601|01)/, ID: /^(\+?628|08)/, IN: /^(\+?91)?[6-9]\d{9}$/, PH: /^(\+?639|09)/, VN: /^(\+?84[35789]|0[35789])/, CN: /^(\+?86)?1\d{10}$/, TW: /^(\+?8869|09)/, SG: /^(\+?65)?[89]\d{7}$/, HK: /^(\+?852)?[569]\d{7}$/ };
-
 const clean = (s) => { const t = (s ?? "").replace(/\s+/g, " ").replace(/^[\s,]+|[\s,]+$/g, ""); return t && t === t.toUpperCase() && /[A-Z]{4}/.test(t) ? t.toLowerCase().replace(/(^|[\s\-'/(])([a-z])/g, (_, a, b) => a + b.toUpperCase()).replace(/'S\b/g, "'s") : t; };
 
 export function website(u) {
@@ -39,13 +37,6 @@ export function website(u) {
     return /^https?:$/.test(x.protocol) && x.hostname.includes(".") && !SOCIAL.test(x.hostname) && !x.username && x.href.length <= 300 ? x.origin + (x.pathname === "/" ? "/" : x.pathname) : null;
   } catch { return null; }
 }
-/** A mobile number is more likely to be a person's than a club's, so it's left out. */
-export function phone(p, country) {
-  const d = (p ?? "").replace(/[^\d+]/g, "");
-  if (d.replace(/\D/g, "").length < 8 || d.length > 16) return null;
-  return MOBILE[country]?.test(d) ? null : d;
-}
-
 /** Headings where a golf club sometimes ends up. A shop, a range or a coach has its own heading, and isn't one of these. */
 const FILED_AS = /^(social_or_community_service|sports_and_recreation|sport_league|private_association|country_club|sport_or_fitness_facility|stadium_arena|park|resort|lodging|hotel|historic_site|arts_and_entertainment|event_venue|lake|gym|travel_service|tennis_court|restaurant|bar|swimming_pool|party_and_event_planning|amusement_park|real_estate_service|professional_service)$/;
 const CLUB_NAME = /golf\s*(&|and|\+|y|et|und)?\s*(country|yacht|tennis|racquet|beach|polo)?\s*(&|and)?\s*(country)?\s*(club|course|links|klubb?)\b|(club|campo|parcours|cancha)\s*(de|di|do)\s*golf|golf\s*(de|du|di|d')\b|golf-?(klubb?|bana|bane|platz|park|anlage|baan|kenttä|vereniging|club)|g\s*&\s*c\.?c|ゴルフ(倶楽部|クラブ|場|コース)|カントリー(クラブ|倶楽部)|(골프|컨트리)\s?(클럽|장)|高尔夫(球场|俱乐部|球会|球場)|高爾夫(球場|俱樂部)|гольф[- ]?(клуб|курорт|поле)/i;
