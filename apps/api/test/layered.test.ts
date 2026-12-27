@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 // @ts-expect-error plain JavaScript, no types
 import { cardProblems, SEARCH_SQL, toCard, wedgeId } from "../scripts/provider-file.mjs";
 // @ts-expect-error plain JavaScript, no types
-import { linkCourse } from "../scripts/osm-file.mjs";
+import { linkCourse, TOTALS_SQL } from "../scripts/osm-file.mjs";
 // @ts-expect-error plain JavaScript, no types
 import { readCsv, toOpenCard } from "../scripts/cards-file.mjs";
 // @ts-expect-error plain JavaScript, no types
@@ -123,6 +123,17 @@ describe("open scorecards", () => {
     expect(toOpenCard(holes.map((h: object) => ({ ...h, handicap: "1" })), [good.tee], good.lengths, []).si).toBeNull();
     expect(toOpenCard(holes.slice(1), [good.tee], good.lengths, [])).toBeNull();
     expect(toOpenCard(holes, [wrong.tee], wrong.lengths, [])).toBeNull();
+  });
+
+  it("counts the maps and the cards within D1's limits", async () => {
+    const h = await harness();
+    try {
+      const osm = new D1Adapter(h.env.OSM_DB);
+      await osm.run("INSERT INTO osm_courses (id, latitude, longitude, grade, holes, holes_par, holes_si, greens, tees, holes_json, shapes_json, data_date) VALUES ('way/1', 0.5, 0.5, 'A', 9, 9, 0, 9, 9, '[]', '{}', '2026-12-14')");
+      await osm.run("INSERT INTO open_cards VALUES ('c1', NULL, NULL, 'Imaginary', NULL, 0.5, 0.5, 9, 36, '{}', '2026-12-21')");
+      for (const sql of TOTALS_SQL.split(";\n").filter(Boolean)) await osm.run(sql);
+      expect(Object.fromEntries((await osm.all<{ k: string; n: number }>("SELECT k, n FROM osm_totals")).map((r) => [r.k, r.n]))).toEqual({ courses: 1, linked: 0, full: 1, holes: 9, greens: 9, cards: 1 });
+    } finally { await h.stop(); }
   });
 
   it("reads commas and quotes inside a name", () => {
