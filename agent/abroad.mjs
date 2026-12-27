@@ -14,7 +14,7 @@ const HOLES = [
   `${N}[\\s-]?håls?[\\s-]?(?:\\p{L}+\\s)?\\p{L}*ban`, `${N}[\\s-]?hull(?:er)?s?[\\s-]?(?:\\p{L}+\\s)?\\p{L}*ban`, `${N}[\\s-]?holes?[\\s-]?(?:\\p{L}+\\s)?\\p{L}*baan`,
   `${N}\\s?(?:ホールズ?|h)[\\s・、,/／（(]*(?:par|パー)`,
 ].map((p) => new RegExp(`(?<![\\d.,])${p}`, "giu"));
-const MANY = word("deux|trois|zwei|drei|dos|tres|due|tre|dois|três|två|to|twee|drie|deuxième|zweite[rn]?|segundo|secondo|segunda|andra|anden|tweede|autre|weitere[rn]?|kurz|übungs|compact|pitch");
+const MANY = word("mini|minigolf|adventure|deux|trois|zwei|drei|dos|tres|due|tre|dois|três|två|to|twee|drie|deuxième|zweite[rn]?|segundo|secondo|segunda|andra|anden|tweede|autre|weitere[rn]?|kurz|übungs|compact|pitch");
 /** How many holes a line says the course has: [18]. More than one course gives [null], which counts as "it doesn't say". */
 export function holesAbroad(line) {
   return HOLES.flatMap((re) => [...line.matchAll(re)]).map((m) => (MANY.test(line.slice(Math.max(0, m.index - 24), m.index + m[0].length)) ? { value: null, at: m.index } : { value: Number(m.slice(1).find(Boolean)), at: m.index, len: m[0].length }));
