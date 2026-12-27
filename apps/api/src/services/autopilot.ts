@@ -69,11 +69,20 @@ const WAITING = "FROM import_batches b JOIN sources s ON s.id = b.source_id WHER
 /** Whether a list with new venues is waiting, and today has room for them. Lists marked 1 only add facts to venues we have. */
 export async function venuesWaiting(env: Env, db: SqlDb): Promise<boolean> {
   if (!(await db.first(`SELECT 1 AS x ${WAITING} AND b.go_first <> 1 LIMIT 1`)) || !(await autopilot(db)).on) return false;
-  return (await madeToday(db)) < venuesADay(env);
+  return !(await fullToday(env, db));
 }
 
-/** A venue's id starts with when it was made, so today's can be counted without reading the rest. */
-const madeToday = async (db: SqlDb) => (await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM venues WHERE id >= ?", [firstIdOf(nowIso().slice(0, 10))]))!.n;
+/**
+ * Whether today has had its new venues. A venue's id starts with when it was made, so today's can be counted without
+ * reading the rest. That's still thousands of rows and this is asked every minute, so the answer is kept once it's yes.
+ */
+async function fullToday(env: Env, db: SqlDb): Promise<boolean> {
+  const day = nowIso().slice(0, 10), most = venuesADay(env), full = JSON.stringify({ day, most });
+  if ((await db.first<{ json: string }>("SELECT json FROM kept_answers WHERE k = 'venues_full'"))?.json === full) return true;
+  if ((await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM venues WHERE id >= ?", [firstIdOf(day)]))!.n < most) return false;
+  await db.run("INSERT INTO kept_answers (k, json, at) VALUES ('venues_full', ?, ?) ON CONFLICT(k) DO UPDATE SET json = excluded.json, at = excluded.at", [full, nowIso()]);
+  return true;
+}
 
 /** The next parts of the lists that are waiting. */
 export async function publishParts(env: Env, db: SqlDb, parts: number): Promise<string | null> {
@@ -81,7 +90,7 @@ export async function publishParts(env: Env, db: SqlDb, parts: number): Promise<
   const many = (n: number) => `${n} ${n === 1 ? "venue" : "venues"}`;
   const said = () => (done ? `Published ${many(done)}` : better ? `Added facts to ${many(better)}` : null);
   for (let n = 0; n < parts; n++) {
-    if ((await madeToday(db)) >= venuesADay(env)) return said() ?? (n ? null : "Today's venues are all published. More tomorrow.");
+    if (await fullToday(env, db)) return said() ?? (n ? null : "Today's venues are all published. More tomorrow.");
     const next = await db.first<{ id: string; published: number; changed: number }>(`SELECT b.id, b.published, b.changed ${WAITING} ORDER BY b.go_first DESC, b.state = 'publishing' DESC, b.created_at, b.id LIMIT 1`);
     if (!next) return said() ?? ((await lookAgain(db)) ? "Checking the fact lists again, now there are more venues to add to" : null);
     const now = await publishNextPart(db, PILOT, next.id, (v) => linkNew(env, v));

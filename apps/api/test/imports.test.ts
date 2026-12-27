@@ -2,7 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { D1Adapter } from "../src/lib/db.js";
 import worker from "../src/index.js";
 import { STOP } from "../src/lib/tally.js";
-import { autopilotTurn } from "../src/services/autopilot.js";
+import { autopilotTurn, venuesWaiting } from "../src/services/autopilot.js";
 import { ADMIN, fixtureSource, harness, post, put, REVIEWER, VIEWER, type Harness } from "./helpers.js";
 
 // Every venue here is made up, in the sea off West Africa.
@@ -138,6 +138,10 @@ describe("bulk venue import", () => {
     await db.run("DELETE FROM job_days");
     const list = await send("minute", [[row("m1", "Every Minute Links", 31)], [row("m2", "Another Minute Links", 32)], [row("m3", "Last Minute Links", 33)]]);
     const left = async () => (await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM import_parts WHERE batch_id = ? AND done = 0", [list.body.id]))!.n;
+    // Once today is full it's noted, so asking every minute doesn't count them all again. A higher limit makes room.
+    expect(await venuesWaiting({ ...h.env, VENUES_A_DAY: "1" }, db)).toBe(false);
+    expect(await db.first("SELECT json_extract(json, '$.most') AS most FROM kept_answers WHERE k = 'venues_full'")).toEqual({ most: 1 });
+    expect(await venuesWaiting(h.env, db)).toBe(true);
     await tick("* * * * *", 2); expect(await left()).toBe(2); expect(await runs()).toEqual({ autopilot: 1 });
     await tick("1-59/3 * * * *", 4); expect(await left()).toBe(2); expect(await runs()).toEqual({ autopilot: 1 });
     await tick("* * * * *", 7); expect(await left()).toBe(2); expect(await runs()).toEqual({ autopilot: 1, reader: 1 }); // the other timer publishes in this minute
