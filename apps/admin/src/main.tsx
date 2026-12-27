@@ -27,6 +27,7 @@ import { When } from "./pages/When.js";
 import { Tournaments } from "./pages/Tournaments.js";
 import { Jobs } from "./pages/Jobs.js";
 import { Audit } from "./pages/Audit.js";
+import { Share } from "./pages/Share.js";
 import "./styles.css";
 
 const NAV: [string, [path: string, label: string, icon: IconName][]][] = [
@@ -34,7 +35,7 @@ const NAV: [string, [path: string, label: string, icon: IconName][]][] = [
   ["Golf", [["courses", "Courses", "map"], ["equipment", "Equipment", "bag"], ["requests", "Requests", "golf-hole"], ["tournaments", "Tournaments", "groups"], ["when", "When to play", "globe"], ["guide", "Guide", "notes"]]],
   ["Brain", [["ask", "Ask", "search"], ["organised", "AI layer", "check"], ["knowledge", "Knowledge", "notes"]]],
   ["Data", [["sources", "Sources", "document"], ["integrations", "Integrations", "subscribe"], ["api", "Data API", "globe"], ["jobs", "Jobs", "hourglass"]]],
-  ["Records", [["business", "Business", "dashboard"], ["audit", "Audit", "notes"]]],
+  ["Records", [["business", "Business", "dashboard"], ["share", "Share", "groups"], ["audit", "Audit", "notes"]]],
 ];
 const ROLE = { viewer: "Viewer", reviewer: "Reviewer", admin: "Admin" } as const;
 
@@ -61,7 +62,7 @@ function Side({ section, me, waiting }: { section: string; me: Me | null; waitin
             <div key={group}>
               <p className="group" id={`nav-${group}`}>{group}</p>
               <ul aria-labelledby={`nav-${group}`}>
-                {links.filter(([path]) => path !== "business" || me?.role === "admin").map(([path, label, icon]) => (
+                {links.filter(([path]) => (path !== "business" && path !== "share") || me?.role === "admin").map(([path, label, icon]) => (
                   <li key={path}>
                     <a href={`#/${path}`} aria-current={(PARENT[section] ?? section) === path ? "page" : undefined} onClick={close}>
                       <Icon name={icon} />{label}
@@ -133,6 +134,7 @@ function App() {
           : section === "when" ? <When />
           : section === "guide" ? <Guide />
           : section === "business" && me.data.role === "admin" ? <Business />
+          : section === "share" && me.data.role === "admin" ? <Share me={me.data} />
           : section === "jobs" ? <Jobs />
           : section === "audit" ? <Audit />
           : <><Title>Page not found</Title><p><a href="#/">Go to the dashboard</a></p></>}

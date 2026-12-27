@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { roleAtLeast, SOURCE_KINDS, type SourceKind } from "@hub/schema";
 import { api, useLoad, type ApiError, type ImportBatch, type Me, type Source } from "../api.js";
-import { Dialog, Empty, fmtDate, Loaded, plural, Tag, Title } from "../ui.js";
+import { Dialog, Empty, fmtDate, Loaded, plural, Search, Tag, Title } from "../ui.js";
 import { BATCH_STATE, Upload } from "./Import.js";
 
 const KIND: Record<SourceKind, string> = { open_data: "Open data", venue_site: "Golf club or venue website", maker_site: "Equipment maker website", user_contributed: "Contributed by players", provider_reference: "Commercial provider", osm: "OpenStreetMap", fixture: "Fictional test data" };
@@ -15,6 +15,7 @@ export function Sources({ me }: { me: Me }) {
   const [error, setError] = useState("");
   const admin = roleAtLeast(me.role, "admin");
   const [many, setMany] = useState(false);
+  const [find, setFind] = useState("");
   const waiting = load.data?.sources.filter((s) => s.review_status === "unreviewed") ?? [];
   async function review(s: Source, status: "approved" | "rejected") {
     setError(""); setMessage("");
@@ -23,7 +24,7 @@ export function Sources({ me }: { me: Me }) {
   }
   return (
     <>
-      <Title sub="Nothing is imported from a source until its terms are recorded and approved here.">Sources</Title>
+      <Title sub="Every place the hub's data comes from. Nothing is imported from a source until its terms are recorded and approved here.">Sources</Title>
       <div aria-live="polite">{message && <p className="notice notice-good">{message}</p>}{error && <p className="notice notice-bad">{error}</p>}</div>
       <Upload me={me} onChange={() => Promise.all([load.reload(), imports.reload()])} />
       {!!imports.data?.imports.length && (
@@ -42,14 +43,20 @@ export function Sources({ me }: { me: Me }) {
       )}
       <div className="section-head list-head"><h2>Where data comes from</h2>{admin && <span className="actions-inline">{!!waiting.length && <button className="primary" onClick={() => setMany(true)}>Approve several</button>}<button onClick={() => setEditing("new")}>Add source</button></span>}</div>
       <Loaded load={load}>
-        {({ sources }) => sources.length === 0 ? <div className="panel"><Empty title="No sources yet">Add one with its licence and terms before importing anything.</Empty></div> : (
+        {({ sources }) => {
+          const words = find.toLowerCase().split(/\s+/).filter(Boolean);
+          const shown = sources.filter((s) => { const text = `${s.name} ${KIND[s.kind]} ${s.licence} ${s.notes ?? ""}`.toLowerCase(); return words.every((w) => text.includes(w)); });
+          return sources.length === 0 ? <div className="panel"><Empty title="No sources yet">Add one with its licence and terms before importing anything.</Empty></div> : (
+          <>
+          <section className="panel"><Search label="Find a source" hint="By name, licence or what it gives, such as weather or outlines." value={find} onChange={setFind} found={words.length ? `${plural(shown.length, "source")} found` : `${plural(sources.filter((s) => s.review_status === "approved").length, "source")} in use`} /></section>
           <ul className="sources">
-            {sources.map((s) => (
+            {shown.map((s) => (
               <li key={s.id} className="panel">
                 <div className="source-head">
                   <h2>{s.name}</h2>
                   <Tag tone={s.review_status === "approved" ? "good" : s.review_status === "rejected" ? "bad" : "warn"}>{s.review_status === "unreviewed" ? "Needs review" : s.review_status === "approved" ? "Approved" : "Rejected"}</Tag>
                 </div>
+                {s.notes && <p className="wrap">{s.notes}</p>}
                 <p className="muted">{KIND[s.kind]}. {s.licence}. Terms checked {fmtDate(s.date_checked)}. <a href={s.terms_url} target="_blank" rel="noreferrer noopener">Read terms<span className="visually-hidden"> for {s.name} (opens in a new tab)</span></a></p>
                 <ul className="rights">
                   {RIGHTS.slice(0, 3).map(([k, label]) => <li key={k} className={s[k] ? "yes" : "no"}>{s[k] ? "Can" : "Can't"} {label.replace(" it", "").replace(/^./, (x) => x.toLowerCase())}</li>)}
@@ -67,7 +74,9 @@ export function Sources({ me }: { me: Me }) {
               </li>
             ))}
           </ul>
-        )}
+          </>
+          );
+        }}
       </Loaded>
       {many && <ApproveMany sources={waiting} onClose={() => setMany(false)} onDone={async (text) => { setMany(false); await load.reload(); setMessage(text); }} />}
       {editing && <Edit source={editing === "new" ? null : editing} onClose={() => setEditing(null)} onDone={async (name) => { setEditing(null); await load.reload(); setMessage(`${name} saved. It needs review before use.`); }} />}
