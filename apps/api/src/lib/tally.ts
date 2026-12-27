@@ -7,7 +7,7 @@ import type { SqlDb } from "./db.js";
 
 export const LIMIT = { reads: 5_000_000, writes: 100_000 };
 /** Where the timers stop. Publishing does nearly all the writing, so it stops first and the light jobs carry on for longer. */
-export const STOP = { reads: 3_500_000, writes: 88_000, publishing: 70_000 };
+export const STOP = { reads: 4_200_000, writes: 92_000, publishing: 80_000 };
 const today = () => new Date().toISOString().slice(0, 10);
 /** Too few to be worth a write of its own. They're added to the next lot. */
 const SMALL = 500;

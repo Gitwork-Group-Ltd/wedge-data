@@ -23,8 +23,8 @@ const KEY = "autopilot";
 export const PILOT = "autopilot";
 /** New venues a day. Each costs about 17 writes once it's matched and sorted (measured), and the free plan allows 100,000 a day for everything. */
 export const venuesADay = (env: Env) => Math.max(0, Number(env.VENUES_A_DAY ?? 2000) || 0);
-/** It runs 96 times a day, and a part of a list holds up to 40. */
-const partsATurn = (env: Env) => Math.min(20, Math.max(1, Math.ceil(venuesADay(env) / (96 * PART_SIZE))));
+/** It runs 96 times a day, and a part of a list holds up to 40. At least two, because many lists only add facts to venues we have, and those don't count towards the day. */
+const partsATurn = (env: Env) => Math.min(20, Math.max(2, Math.ceil(venuesADay(env) / (96 * PART_SIZE))));
 /** Decisions of the AI's it acts on in a day, so a bad day is small enough to undo. */
 const DECISIONS = 100;
 export interface Autopilot { on: boolean; by: string | null; at: string | null }
@@ -63,14 +63,17 @@ export async function autopilotTurn(env: Env, db: SqlDb): Promise<string | null>
   if (await decideNext(db)) return "Acted on something the AI was sure of";
   // A venue's id starts with when it was made, so today's can be counted without reading the rest.
   const midnight = Date.parse(nowIso().slice(0, 10)).toString(16).padStart(12, "0");
-  let done = 0;
-  const said = () => (done ? `Published ${done} ${done === 1 ? "venue" : "venues"}` : null);
+  let done = 0, better = 0;
+  const many = (n: number) => `${n} ${n === 1 ? "venue" : "venues"}`;
+  const said = () => (done ? `Published ${many(done)}` : better ? `Added facts to ${many(better)}` : null);
   for (let n = 0; n < partsATurn(env); n++) {
     const today = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM venues WHERE id >= ?", [`${midnight.slice(0, 8)}-${midnight.slice(8)}`]);
     if (today!.n >= venuesADay(env)) return said() ?? (n ? null : "Today's venues are all published. More tomorrow.");
-    const next = await db.first<{ id: string; published: number }>("SELECT b.id, b.published FROM import_batches b JOIN sources s ON s.id = b.source_id WHERE b.state IN ('needs_review','publishing') AND s.review_status = 'approved' AND s.can_store = 1 ORDER BY b.go_first DESC, b.state = 'publishing' DESC, b.created_at, b.id LIMIT 1");
+    const next = await db.first<{ id: string; published: number; changed: number }>("SELECT b.id, b.published, b.changed FROM import_batches b JOIN sources s ON s.id = b.source_id WHERE b.state IN ('needs_review','publishing') AND s.review_status = 'approved' AND s.can_store = 1 ORDER BY b.go_first DESC, b.state = 'publishing' DESC, b.created_at, b.id LIMIT 1");
     if (!next) return said() ?? ((await lookAgain(db)) ? "Checking the fact lists again, now there are more venues to add to" : null);
-    done += (await publishNextPart(db, PILOT, next.id, (v) => linkNew(env, v))).published - next.published;
+    const now = await publishNextPart(db, PILOT, next.id, (v) => linkNew(env, v));
+    done += now.published - next.published;
+    better += now.changed - next.changed;
   }
   return said();
 }

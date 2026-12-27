@@ -110,10 +110,10 @@ async function sortOne(env: Env, db: SqlDb, id: string): Promise<Reason[]> {
 }
 
 const REST = "review-rest";
-const REST_MS = 30 * 60_000;
+const REST_MS = 2 * 60 * 60_000;
 /**
  * Checks a few that are new or have moved on. Returns how many it did. Looking means reading everything that waits,
- * so when there's nothing to do the timers leave it for half an hour, unless something new comes in.
+ * so when there's nothing to do the timers leave it for two hours, unless something new comes in.
  */
 export async function sortWaiting(env: Env, db: SqlDb, now = false): Promise<number> {
   const rest = now ? null : await db.first<{ at: string }>("SELECT at FROM kept_answers WHERE k = ?", [REST]);

@@ -111,13 +111,16 @@ describe("bulk venue import", () => {
   });
 
   it("puts a list of facts first, and looks at it again once the venues it was about are here", async () => {
-    const env = { ...h.env, VENUES_A_DAY: "20000" }, db = new D1Adapter(h.env.CORE_DB);
+    const env2 = { ...h.env, VENUES_A_DAY: "1000" }, db = new D1Adapter(h.env.CORE_DB);
     const facts = { ...row("f1", "Unlikely Sands Golf Club", 21, { holes_total: 18 }), id: { system: "madeup_facts", value: "f1" }, only_known: true };
     const late = await send("later", [[row("L1", "Unlikely Sands Golf Club", 21)]]), first = await send("facts", [[facts]]);
     await db.run("UPDATE import_batches SET go_first = 1 WHERE id = ?", [first.body.id]);
-    const order: string[] = [];
-    for (let i = 0; i < 8; i++) { const was = (await db.all<{ id: string }>("SELECT id FROM import_batches WHERE state = 'done'")).map((b) => b.id); await autopilotTurn({ ...env, VENUES_A_DAY: "1000" }, db); for (const b of await db.all<{ id: string }>("SELECT id FROM import_batches WHERE state = 'done'")) if (!was.includes(b.id)) order.push(b.id); }
-    expect(order.slice(0, 2)).toEqual([first.body.id, late.body.id]);
+    // Two parts a turn, so the first turn does both lists of facts and leaves the venues for the next.
+    const more = await send("facts2", [[{ ...facts, id: { system: "madeup_facts", value: "f2" }, values: { ...facts.values, name: "Nowhere Dunes Golf Club", latitude: 40 } }]]);
+    await db.run("UPDATE import_batches SET go_first = 1 WHERE id = ?", [more.body.id]);
+    const done = async () => (await db.all<{ id: string }>("SELECT id FROM import_batches WHERE state = 'done' AND id IN (?, ?, ?)", [first.body.id, more.body.id, late.body.id])).map((b) => b.id).sort();
+    await autopilotTurn(env2, db); expect(await done()).toEqual([first.body.id, more.body.id].sort());
+    for (let n = 0; n < 6; n++) await autopilotTurn(env2, db);
     expect(await db.first("SELECT holes_total, (SELECT go_first FROM import_batches WHERE id = ?) AS go_first FROM venues WHERE name = 'Unlikely Sands Golf Club'", [first.body.id])).toEqual({ holes_total: 18, go_first: 0 });
   });
 
