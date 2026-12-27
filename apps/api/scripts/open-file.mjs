@@ -52,6 +52,8 @@ const thisYear = new Date().getUTCFullYear();
 const year = (v) => { const y = Number(String(v ?? "").slice(0, 4)); return Number.isInteger(y) && y >= 1400 && y <= thisYear ? y : null; };
 const row = (system, value, v) => ({ id: { system, value: String(value) }, values: Object.fromEntries(Object.entries(v).filter(([, x]) => x !== null && x !== undefined && x !== "" && String(x).length <= 300)) });
 const at = (n) => Number(Number(n).toFixed(6));
+/** "Golf" or "Golf public" says what it is, not which. It can add to a club we have but doesn't make a new one. */
+const NAMELESS = /^(terrain de )?golf( (public|compact|municipal|blue green))?$/i;
 
 /** One line per course or practice area, so a venue is put back together from its lines. */
 export function france(lines, out) {
@@ -68,14 +70,35 @@ export function france(lines, out) {
     // Three or more lines are often the same nines counted in different pairs, so no total is claimed.
     const holes = courses.length <= 2 ? full.length * 18 + nine.length * 9 : null;
     const years = courses.map((l) => year(l.equip_service_date)).filter(Boolean);
-    return [row("data_es", id, {
+    return [{ ...(NAMELESS.test(s.inst_nom.trim()) && { only_known: true }), ...row("data_es", id, {
       name: tidy(s.inst_nom), country_code: "FR", latitude: at(lat), longitude: at(lon), address: tidy(s.inst_adresse), locality: s.new_name, region: s.reg_nom, postcode: s.inst_cp,
       website: website(courses.map((l) => l.equip_url).find(Boolean)), holes_total: holes, opened_year: years.length ? Math.min(...years) : null, driving_range: live.some((l) => l.equip_type_code === "1205") ? "yes" : null,
-    })];
+    }) }];
   });
 }
 
-export function finland(lines, out) {
+/** What several names all start with: "Aulanko Golf Hugo" and "Aulanko Golf Eversti" are both at Aulanko Golf. */
+function shared(names) {
+  const all = names.map((x) => x.split(/\s+/)), n = all[0].findIndex((w, i) => all.some((a) => a[i] !== w));
+  return (n < 0 ? all[0] : all[0].slice(0, n)).join(" ").replace(/[\s/,-]+$/, "").replace(/Golfin$/, "Golf");
+}
+
+/** Finland lists every course, so a club with three has three entries. They become one venue with the holes added up, under the name they share. */
+const site = (v) => (v.website ? new URL(v.website).hostname.replace(/^www\./, "") : null);
+export const finland = (lines, out) => oneEach(courses(lines, out), out);
+export function oneEach(rows, out) {
+  const clubs = [];
+  for (const r of rows) {
+    const v = r.values, club = clubs.find(([{ values: k }]) => site(k) && site(k) === site(v) && distanceM({ lat: k.latitude, lon: k.longitude }, { lat: v.latitude, lon: v.longitude }) < 4000 && /golf/i.test(shared([k.name, v.name])));
+    if (club) { club.push(r); out("another course at a club already here"); } else clubs.push([r]);
+  }
+  return clubs.map((all) => {
+    const [first] = all.sort((a, b) => (b.values.holes_total ?? 0) - (a.values.holes_total ?? 0)), holes = all.map((r) => r.values.holes_total), years = all.map((r) => r.values.opened_year).filter(Boolean);
+    return { ...first, values: { ...first.values, name: shared(all.map((r) => r.values.name)).split(" / ")[0], ...(holes.every(Boolean) && { holes_total: holes.reduce((a, b) => a + b, 0) }), ...(years.length && { opened_year: Math.min(...years) }), ...(all.some((r) => r.values.driving_range) && { driving_range: "yes" }) } };
+  });
+}
+
+function courses(lines, out) {
   return lines.flatMap((l) => {
     const p = l.location?.coordinates?.wgs84;
     if (l.type?.name !== "Golf course") return out("a training area");
