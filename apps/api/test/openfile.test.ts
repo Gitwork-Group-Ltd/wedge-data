@@ -29,6 +29,24 @@ describe("open lists of venues", () => {
     expect(file.venues[0].rows).toEqual([{ id: { system: "lipas", value: "1" }, values: { name: "Keksitty Golf", country_code: "FI", latitude: 0.3, longitude: 0.4, locality: "Testilä", website: "https://keksitty.example/", holes_total: 18, opened_year: 1999, driving_range: "yes" } }]);
   });
 
+  it("puts a Finnish club's courses together, and leaves its neighbours alone", () => {
+    const l = (sportsPlaceId: number, name: string, holesCount: number, lat: number, www = "https://keksitty.example/") => ({ sportsPlaceId, name, type: { name: "Golf course" }, properties: { holesCount }, www, location: { coordinates: { wgs84: { lat, lon: 0.4 } }, city: { name: "Testilä" } } });
+    const { file, left } = openFile("finland", [
+      l(1, "Keksitty Golf Pikku", 9, 0.3), l(2, "Keksitty Golf Iso", 18, 0.31, "http://www.keksitty.example/iso"),
+      l(3, "Toinen Golf", 18, 0.3), // the same website, but nothing of the name
+      l(4, "Keksitty Golf Kaukana", 18, 0.5), // too far off to be the same place
+      l(5, "Kuvitteellinen Golf / Golf course", 18, 0.7, "https://kuvitteellinen.example/"),
+    ], "2026-12-23");
+    expect(file.venues[0].rows.map((r: { id: { value: string }; values: Record<string, unknown> }) => [r.id.value, r.values.name, r.values.holes_total])).toEqual([["2", "Keksitty Golf", 27], ["3", "Toinen Golf", 18], ["4", "Keksitty Golf Kaukana", 18], ["5", "Kuvitteellinen Golf", 18]]);
+    expect(left).toEqual({ "another course at a club already here": 1 });
+  });
+
+  it("doesn't make a club out of a French entry that only says golf", () => {
+    const { file } = openFile("france", [fr("I1", "1204", { inst_nom: "GOLF PUBLIC" }), fr("I2", "1202", { inst_nom: "Golf de Fiction" })], "2026-12-23");
+    expect(file.venues[0].rows.map((r: { only_known?: true }) => r.only_known)).toEqual([true, undefined]);
+    expect(checkVenueRows(file.venues[0].rows)[0]!.only_known).toBe(true);
+  });
+
   it("only uses Wikidata for venues another list has, and leaves out closed ones", () => {
     const b = (q: string, name: string, lat: number, more: object = {}) => ({ i: { value: `http://x/${q}` }, iLabel: { value: name }, cc: { value: "GB" }, coord: { value: `Point(0.5 ${lat})` }, start: { value: "1901-01-01T00:00:00Z" }, ...more });
     const known = [{ name: "Fictional Heath Golf Club", lat: 1, lon: 0.5 }, { name: "Imaginary Downs", lat: 2, lon: 0.5 }];
