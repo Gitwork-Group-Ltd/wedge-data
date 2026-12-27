@@ -49,8 +49,9 @@ export async function nextItem(env: Env, db: SqlDb, tokenId: string, first = tru
     [nowIso(), stale],
   );
   const candidates = await db.all<WorkItem>(
-    `SELECT w.* FROM work_items w JOIN integrations i ON i.id = w.integration_id JOIN sources s ON s.id = i.source_id
-     WHERE w.state = 'queued' AND i.enabled = 1 AND s.review_status = 'approved' AND s.can_use_with_ai = 1
+    // This runs every minute, so the sources are looked up once and not for each page that waits.
+    `SELECT w.* FROM work_items w
+     WHERE w.state = 'queued' AND w.integration_id IN (SELECT i.id FROM integrations i JOIN sources s ON s.id = i.source_id WHERE i.enabled = 1 AND s.review_status = 'approved' AND s.can_use_with_ai = 1)
        ${withoutAi ? `AND w.parent_id IS NULL AND EXISTS (SELECT 1 FROM venues v WHERE v.id = w.venue_id AND v.country_code IN (${ABROAD}))` : ""} ORDER BY w.url LIKE '%score%card%' DESC, (w.parent_id IS NULL) <> ?, w.updated_at LIMIT 4`, [first ? 1 : 0],
   );
   const busySites = new Set<string>();
