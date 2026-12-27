@@ -130,7 +130,7 @@ export function bookable(url: string): boolean {
   const at = u.pathname + u.search, front = /^\/?$/.test(u.pathname) && !u.search;
   const sure = /visitor-?_?booking|book-?_?a-?_?tee/i.test(u.pathname) && !/log-?in/i.test(at);
   return sure || !(front && !(BOOKERS.test(u.hostname) && u.hostname.split(".").length > 2 && !u.hostname.startsWith("www."))) &&
-    !/contact|green-?_?fees?\b|prices|information|how-?to-?book|log-?in|returnurl|crazy|adventure|mini-?golf|foot-?golf|restaurant|lesson|simulator|enquir/i.test(at) &&
+    !/contact|green-?_?fees?\b|prices|information|how-?to-?book|log-?in|returnurl|crazy|adventure|mini-?golf|foot-?golf|restaurant|lesson|simulator|enquir|golf-?_?days?\b|societ|\bhelp\b|members?_|\/members?\b/i.test(at) &&
     !/^(www\.)?(cutt\.ly|bit\.ly|tinyurl\.com|t\.co|goo\.gl|ow\.ly|rb\.gy|linktr\.ee|(www\.)?facebook\.com|instagram\.com)$/i.test(u.hostname);
 }
 function bookingLink(found: { url: string; text: string }[]): string | null {

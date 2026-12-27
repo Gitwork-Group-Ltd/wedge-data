@@ -289,19 +289,21 @@ const YEARS = [new RegExp(`\\b(?:golf club|club|course|links)\\b[^.|\\n]{0,40}\\
 const HOLES = /\b(9|18|27|36|45|54)[\s-]*holes?\b/gi;
 
 /** Not a club's own start: a building, a railway line, somebody's business. */
-const NOT_START = /clubhouse|pavilion|extension|restaurant|redesign|railway|station|ceased|premises|compan|business|academy|school|hotel|\bwar\b|\bnew\b|\bmoved\b|\bltd\b/i;
+const NOT_START = /equipment|\bshop\b|clubhouse|pavilion|extension|restaurant|redesign|railway|station|ceased|premises|compan|business|academy|school|hotel|\bwar\b|\bnew\b|\bmoved\b|\bltd\b/i;
 /** The year a club or course opened, when the words just before it say so. */
 export function yearIn(line, year) {
   const at = line.search(new RegExp(`(?<!\\d)${year}(?!\\d)`));
   if (at < 0 || Number(year) < 1400 || Number(year) > new Date().getFullYear()) return false;
   const before = line.slice(Math.max(0, at - 90), at).split(/(?<!\best?)[.!?]\s/i).pop(), after = line.slice(at, at + 60);
   if (/^\d{4},? when the (club|course) (was )?(founded|opened|established|formed)\b/i.test(after)) return true;
-  return /\b(open(ed|ing)?|found(ed|ing)|establish(ed)?|est\.?(?!\w)|since|formed|instituted)(?!\w)[^.]{0,60}$/i.test(before) && !NOT_START.test(before) && !/railway|premises|compan|business|clubhouse/i.test(after);
+  return /\b(open(ed|ing)?|found(ed|ing)|establish(ed)?|est\.?(?!\w)|since|formed|instituted)(?!\w)[^.]{0,60}$/i.test(before) && !NOT_START.test(before) && !/railway|premises|compan|business|clubhouse|trading|online|retail/i.test(after);
 }
+/** Holes that aren't the course: crazy golf, a practice loop, or a round on a screen. */
+const NOT_COURSE = /adventure|crazy|mini\b|academy|putting|foot ?golf|disc|trackman|simulator|\bscreen/i;
 /** "An 18-hole course", but not the 18th hole, a green fee for 18, or nine holes that feel like 18. */
 export function holesIn(line, n) {
   return [...line.matchAll(new RegExp(`(?<![\\d.])${n}[\\s-]+(?:[a-z]+\\s){0,3}holes?\\b(?!\\s*(scorecard|green|round|putting|£|\\|))`, "gi"))]
-    .some((m) => !/\b(feel|like|play|equivalent|twice|remained|was|from|to)\b[^.]{0,30}$/i.test(line.slice(Math.max(0, m.index - 45), m.index)) && !/[£€$]|\bfees?\b/i.test(line.slice(m.index, m.index + 50)));
+    .some((m) => !NOT_COURSE.test(line.slice(m.index, m.index + m[0].length + 30).split(/[.!?;|,]/)[0]) && !/\b(had|did|feel|like|play|equivalent|twice|remained|was|from|to)\b[^.]{0,30}$/i.test(line.slice(Math.max(0, m.index - 45), m.index)) && !/[£€$]|\bfees?\b/i.test(line.slice(m.index, m.index + 50)));
 }
 
 const DAY = "(?:mon|tues?|wed(?:nes)?|thur?s?|fri|sat(?:ur)?|sun)(?:day)?s?";
@@ -399,8 +401,8 @@ export function plainFacts(text, want) {
   // "Two 18-hole courses" is 36, and "18 holes £30" is a price that says nothing about how many there are.
   only("holes_total", (l) => [...l.matchAll(HOLES)].flatMap((m) => {
     const before = l.slice(Math.max(0, m.index - 40), m.index), after = l.slice(m.index + m[0].length, m.index + m[0].length + 60);
-    if (/\b(putting|mini|adventure|crazy|foot ?golf|pitch)/i.test(after.slice(0, 30))) return [];
-    if (/\b(feel|like|if you|remained)\b/i.test(before)) return [];
+    if (NOT_COURSE.test(after.slice(0, 30).split(/[.!?;|,]/)[0]) || /\bpitch/i.test(after.slice(0, 30))) return [];
+    if (/\b(had|did|feel|like|if you|remained)\b/i.test(before)) return [];
     if (/\b(two|three|four|both|2|3|second|another|additional|extra|further|plus)\b/i.test(before) || /\bcourses\b/i.test(after)) return [{ value: "more than one" }];
     return /^[^.|]{0,45}\b(course|links|layout)\b/i.test(after) ? [{ value: Number(m[1]), quote: near(l, m.index, m[0].length) }] : /\b(9|27|36|45|54)/.test(m[1]) ? [{ value: Number(m[1]), quote: "" }] : [];
   }));

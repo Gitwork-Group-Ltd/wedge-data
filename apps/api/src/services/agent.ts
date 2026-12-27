@@ -129,7 +129,7 @@ async function about(db: SqlDb, item: WorkItem, i: IntegrationRow) {
   const row = id
     ? await db.first<{ course: string | null; venue: string | null; country_code: string | null }>("SELECT c.name AS course, v.name AS venue, v.country_code FROM courses c JOIN venues v ON v.id = c.venue_id WHERE c.id = ?", [id])
     : item.venue_id ? await db.first<{ course: string | null; venue: string | null; country_code: string | null }>("SELECT NULL AS course, name AS venue, country_code FROM venues WHERE id = ?", [item.venue_id]) : null;
-  return row && { course: row.course, venue: row.venue, usual_unit: usualUnit(row.country_code) };
+  return row && { course: row.course, venue: row.venue, country: row.country_code, usual_unit: usualUnit(row.country_code) };
 }
 
 async function mine(db: SqlDb, id: string, tokenId: string): Promise<WorkItem> {
