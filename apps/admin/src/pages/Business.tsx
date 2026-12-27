@@ -6,7 +6,7 @@ import { Dialog, Empty, fmtDate, Loaded, Title } from "../ui.js";
 interface Month { period: string; so_far: boolean; figures: Record<string, number>; revenue: number | null; spend: number | null; left: number | null }
 interface Cost { id: string; date: string; what: string; category: string; net: number; vat: number; ref: string | null; source: string }
 export interface BusinessData {
-  months: Month[]; costs: Cost[]; read_at: string | null; sources: string[];
+  months: Month[]; costs: Cost[]; read_at: string | null; sources: string[]; labels: Record<string, { label: string; unit: string | null }>;
   spend: { total: number; by: { category: string; net: number }[]; from: string | null; to: string | null };
 }
 const KIND: Record<string, string> = { development: "Development", support: "Support", design: "Design", data: "Data and APIs", hosting: "Hosting", marketing: "Marketing", legal: "Legal", other: "Other" };
@@ -62,6 +62,7 @@ export function Business() {
                 <p className="muted">{d.months.length > 0 && !both ? "No month has both its revenue and its costs yet, so there's no profit or loss to show." : "Left over is revenue less the costs recorded for that month."}{d.read_at && ` Figures last read ${fmtDate(d.read_at)}.`}</p></div></div>
               {d.months.length ? <Table caption="Monthly figures" cols={seen} rows={sorted(d.months, seen, sort)} id={(m) => m.period} sort={sort} onSort={setSort} /> : <Empty title="No figures yet">Monthly figures show up here once they're loaded.</Empty>}
             </section>
+            <Golf d={d} />
             <section className="panel" aria-labelledby="costs">
               <div className="section-head"><div><h2 id="costs">Costs</h2>
                 {d.spend.by.length > 0 && <p className="muted">{d.spend.by.map((b) => `${KIND[b.category] ?? b.category} ${money(b.net)}`).join(", ")}. All before VAT.</p>}</div>
@@ -74,6 +75,22 @@ export function Business() {
       {adding && <AddCost onClose={() => setAdding(false)} onDone={() => done("Cost added.")} />}
       {removing && <RemoveCost cost={removing} onClose={() => setRemoving(null)} onDone={() => done("Cost removed.")} />}
     </>
+  );
+}
+
+/** What golfers play, for the newest month that says. Names come from the labels, which are that month's. */
+function Golf({ d }: { d: BusinessData }) {
+  const of = (m: Month, start: string) => Object.entries(m.figures).filter(([k]) => k.startsWith(start)).map(([k, n]) => ({ name: d.labels[k]?.label ?? k, n })).sort((a, b) => b.n - a.n);
+  const month = d.months.find((m) => m.figures.course_1 !== undefined);
+  if (!month) return null;
+  return (
+    <section className="panel" aria-labelledby="played">
+      <div className="section-head"><div><h2 id="played">What golfers play</h2><p className="muted">In the Wedge app, {monthName(month.period)}{month.so_far && " so far"}.</p></div></div>
+      <div className="halves">
+        <div><h3>Most played courses</h3><ol className="tally">{of(month, "course_").map((x) => <li key={x.name}><span>{x.name}</span><span>{count(x.n)} rounds</span></li>)}</ol></div>
+        <div><h3>Kinds of game</h3><ul className="tally">{of(month, "mode_").map((x) => <li key={x.name}><span>{x.name}</span><span>{x.n}%</span></li>)}</ul></div>
+      </div>
+    </section>
   );
 }
 
