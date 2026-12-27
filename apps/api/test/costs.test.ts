@@ -33,7 +33,7 @@ beforeAll(async () => {
   h = await harness();
   await seedVenue(h);
   const n = `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${VENUES})`;
-  const vid = "printf('01a00000-0000-7000-8000-%012d', i)", pid = "printf('01a%05x-0000-7000-9000-%012d', i, i)", at = "strftime('%Y-%m-%dT%H:%M:%fZ', '2026-11-01', '+' || i || ' minutes')";
+  const vid = "printf('01a00000-0000-7000-8000-%012d', i)", pid = "(SELECT substr(h, 1, 8) || '-' || substr(h, 9, 4) || printf('-7000-9000-%012d', i) FROM (SELECT printf('%012x', (strftime('%s', '2026-11-01') + i * 60) * 1000) AS h))", at = "strftime('%Y-%m-%dT%H:%M:%fZ', '2026-11-01', '+' || i || ' minutes')";
   await h.db.run(`${n} INSERT INTO venues (id, status, name, normalised_name, locality, country_code, latitude, longitude, website, is_fixture, created_at, updated_at) SELECT ${vid}, 'published', 'Fictional ' || i, 'fictional ' || i, 'Town', CASE i % 3 WHEN 0 THEN 'GB' WHEN 1 THEN 'US' ELSE 'FR' END, ((i * 37) % 1700) / 10.0 - 85, ((i * 91) % 3590) / 10.0 - 179, 'https://' || i || '.example.test/', 1, ${at}, ${at} FROM n`);
   await h.db.run(`${n} INSERT INTO publications (id, root_type, root_id, version, snapshot_json, snapshot_hash, published_by, published_at, is_fixture) SELECT ${pid}, 'venue', ${vid}, 1, json_object('id', ${vid}, 'fields', json('{}')), 'x' || i, 'test', ${at}, 1 FROM n`);
   await h.db.run(`${n} INSERT INTO published_heads (root_type, root_id, publication_id, updated_at) SELECT 'venue', ${vid}, ${pid}, ${at} FROM n`);

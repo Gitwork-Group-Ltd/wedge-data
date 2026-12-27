@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { D1Adapter } from "../src/lib/db.js";
-import { autopilotTurn } from "../src/services/autopilot.js";
+import worker from "../src/index.js";
+import { STOP } from "../src/lib/tally.js";
+import { autopilotTurn, venuesWaiting } from "../src/services/autopilot.js";
 import { ADMIN, fixtureSource, harness, post, put, REVIEWER, VIEWER, type Harness } from "./helpers.js";
 
 // Every venue here is made up, in the sea off West Africa.
@@ -122,6 +124,36 @@ describe("bulk venue import", () => {
     await autopilotTurn(env2, db); expect(await done()).toEqual([first.body.id, more.body.id].sort());
     for (let n = 0; n < 6; n++) await autopilotTurn(env2, db);
     expect(await db.first("SELECT holes_total, (SELECT go_first FROM import_batches WHERE id = ?) AS go_first FROM venues WHERE name = 'Unlikely Sands Golf Club'", [first.body.id])).toEqual({ holes_total: 18, go_first: 0 });
+  });
+
+  it("publishes new venues every minute before anything is read, until the day's share is used", async () => {
+    const db = new D1Adapter(h.env.CORE_DB);
+    const tick = async (cron: string, minute: number) => {
+      const jobs: Promise<unknown>[] = [];
+      await worker.scheduled({ cron, scheduledTime: Date.UTC(2026, 11, 28, 1, minute) } as ScheduledController, h.env, { waitUntil: (p: Promise<unknown>) => jobs.push(p) } as unknown as ExecutionContext);
+      await Promise.all(jobs);
+    };
+    const runs = async () => Object.fromEntries((await db.all<{ job: string; runs: number }>("SELECT job, runs FROM job_days")).map((r) => [r.job, r.runs]));
+    await tick("* * * * *", 1); // the day's scores
+    await db.run("DELETE FROM job_days");
+    const list = await send("minute", [[row("m1", "Every Minute Links", 31)], [row("m2", "Another Minute Links", 32)], [row("m3", "Last Minute Links", 33)]]);
+    const left = async () => (await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM import_parts WHERE batch_id = ? AND done = 0", [list.body.id]))!.n;
+    // Once today is full it's noted, so asking every minute doesn't count them all again. A higher limit makes room.
+    expect(await venuesWaiting({ ...h.env, VENUES_A_DAY: "1" }, db)).toBe(false);
+    expect(await db.first("SELECT json_extract(json, '$.most') AS most FROM kept_answers WHERE k = 'venues_full'")).toEqual({ most: 1 });
+    expect(await venuesWaiting(h.env, db)).toBe(true);
+    await tick("* * * * *", 2); expect(await left()).toBe(2); expect(await runs()).toEqual({ autopilot: 1 });
+    await tick("1-59/3 * * * *", 4); expect(await left()).toBe(2); expect(await runs()).toEqual({ autopilot: 1 });
+    await tick("* * * * *", 7); expect(await left()).toBe(2); expect(await runs()).toEqual({ autopilot: 1, reader: 1 }); // the other timer publishes in this minute
+    // A list that only adds facts doesn't hold reading up.
+    await db.run("UPDATE import_batches SET go_first = 1 WHERE id = ?", [list.body.id]);
+    await tick("* * * * *", 8); expect(await left()).toBe(2); expect(await runs()).toEqual({ autopilot: 1, reader: 2 });
+    await db.run("UPDATE import_batches SET go_first = 2 WHERE id = ?", [list.body.id]);
+    await db.run("INSERT INTO usage_daily (day, metric, amount) VALUES (?, 'd1_writes', ?) ON CONFLICT(day, metric) DO UPDATE SET amount = excluded.amount", [new Date().toISOString().slice(0, 10), STOP.publishing]);
+    await tick("* * * * *", 9); expect(await left()).toBe(2); expect(await runs()).toEqual({ autopilot: 1, reader: 3 });
+    await db.run("DELETE FROM usage_daily");
+    await tick("* * * * *", 10); await tick("* * * * *", 11); expect(await left()).toBe(0);
+    await tick("* * * * *", 12); expect(await runs()).toEqual({ autopilot: 3, reader: 4 });
   });
 
   it("rejects a list without publishing any of it", async () => {

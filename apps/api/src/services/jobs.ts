@@ -1,7 +1,7 @@
 /** The hub's own timers: what each one is for, when it runs, how it's doing, and what went wrong. */
 import type { Env } from "../env.js";
 import { D1Adapter, type SqlDb } from "../lib/db.js";
-import { nowIso, uuidv7 } from "../lib/ids.js";
+import { idAt, nowIso, uuidv7 } from "../lib/ids.js";
 import { reason, takeProblems, type JobId } from "../lib/problems.js";
 import { LIMIT, outOf, STOP, usedToday } from "../lib/tally.js";
 import { aiLimit, aiUsed } from "./ai.js";
@@ -9,13 +9,13 @@ import { autopilot, venuesADay } from "./autopilot.js";
 
 /** Must match wrangler.toml. */
 export const CRON = { collect: "*/15 * * * *", publish: "7,22,37,52 * * * *", read: "* * * * *", pages: "1-59/3 * * * *" } as const;
-const MINUTES: Record<string, number[]> = { [CRON.collect]: [0, 15, 30, 45], [CRON.publish]: [7, 22, 37, 52], [CRON.read]: Array.from({ length: 60 }, (_, i) => i), [CRON.pages]: Array.from({ length: 20 }, (_, i) => i * 3 + 1) };
+export const MINUTES: Record<string, number[]> = { [CRON.collect]: [0, 15, 30, 45], [CRON.publish]: [7, 22, 37, 52], [CRON.read]: Array.from({ length: 60 }, (_, i) => i), [CRON.pages]: Array.from({ length: 20 }, (_, i) => i * 3 + 1) };
 
 interface Job { name: string; what: string; cron: string; every: number; often: string; /** Runs even when the day's allowance is nearly used. */ always?: true }
 export const JOBS = {
-  autopilot: { name: "Autopilot", what: "Publishes new venues, and anything in Review that passed every check", cron: CRON.publish, every: 15, often: "Every 15 minutes" },
-  reader: { name: "AI reader and sorter", what: "Reads club websites, says what each venue is, matches requests and sums up notes", cron: CRON.read, every: 1, often: "Every minute" },
-  pages: { name: "Page reader", what: "Reads the next page on the list, while the AI reader is busy sorting", cron: CRON.pages, every: 3, often: "Every 3 minutes" },
+  autopilot: { name: "Autopilot", what: "Publishes new venues, and anything in Review that passed every check", cron: CRON.publish, every: 15, often: "Every 15 minutes, or every minute while new courses are waiting" },
+  reader: { name: "AI reader and sorter", what: "Reads club websites, says what each venue is, matches requests and sums up notes", cron: CRON.read, every: 1, often: "Every minute, once the day's new courses are in" },
+  pages: { name: "Page reader", what: "Reads the next page on the list, while the AI reader is busy sorting", cron: CRON.pages, every: 3, often: "Every 3 minutes, once the day's new courses are in" },
   collect: { name: "Connections", what: "Visits each connected website, feed or API that's due", cron: CRON.collect, every: 15, often: "Every 15 minutes" },
   photos: { name: "Photo finder", what: "Looks for free photos of each venue on Wikimedia Commons", cron: CRON.collect, every: 15, often: "Every 15 minutes" },
   hooks: { name: "Updates to other platforms", what: "Tells connected platforms what was published", cron: CRON.publish, every: 15, often: "Every 15 minutes", always: true },
@@ -50,7 +50,6 @@ export async function runJobs(db: SqlDb, jobs: Partial<Record<JobId, () => Promi
     { sql: "DELETE FROM job_errors WHERE id < ?", params: [idAt(Date.now() - KEEP_DAYS * 86_400_000)] },
   ]);
 }
-const idAt = (ms: number) => { const h = ms.toString(16).padStart(12, "0"); return `${h.slice(0, 8)}-${h.slice(8)}`; };
 
 /** The next time a timer goes off. */
 export function nextRun(minutes: number[], from: Date): string {
