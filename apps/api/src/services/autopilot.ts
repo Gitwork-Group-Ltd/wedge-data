@@ -21,8 +21,8 @@ import { acceptAdvice, passes, PUBLISHABLE, sortWaiting } from "./triage.js";
 
 const KEY = "autopilot";
 export const PILOT = "autopilot";
-/** New venues a day. Each costs about 17 writes once it's matched and sorted (measured), and the free plan allows 100,000 a day for everything. */
-export const venuesADay = (env: Env) => Math.max(0, Number(env.VENUES_A_DAY ?? 2000) || 0);
+/** New venues a day. Each costs 17 writes to publish (measured), and the free plan allows 100,000 a day for everything. */
+export const venuesADay = (env: Env) => Math.max(0, Number(env.VENUES_A_DAY ?? 4500) || 0);
 /** It runs 96 times a day, and a part of a list holds up to 40. At least two, because many lists only add facts to venues we have, and those don't count towards the day. */
 const partsATurn = (env: Env) => Math.min(20, Math.max(2, Math.ceil(venuesADay(env) / (96 * PART_SIZE))));
 /** Decisions of the AI's it acts on in a day, so a bad day is small enough to undo. */
@@ -61,15 +61,28 @@ export async function autopilotTurn(env: Env, db: SqlDb): Promise<string | null>
   if (twins) return `Merged ${twins} second ${twins === 1 ? "listing" : "listings"} of clubs we already have`;
   for (const { id } of await db.all<{ id: string }>(`SELECT p.id FROM review_sorts t CROSS JOIN proposals p ON p.id = t.proposal_id WHERE p.state = 'needs_review' AND t.pile = 'ready' AND ${PUBLISHABLE} ORDER BY p.created_at, p.id LIMIT 5`)) if (await publishIfSafe(env, db, id)) return "Published a change that passed every check";
   if (await decideNext(db)) return "Acted on something the AI was sure of";
-  // A venue's id starts with when it was made, so today's can be counted without reading the rest.
-  const midnight = Date.parse(nowIso().slice(0, 10)).toString(16).padStart(12, "0");
+  return publishParts(env, db, partsATurn(env));
+}
+
+const WAITING = "FROM import_batches b JOIN sources s ON s.id = b.source_id WHERE b.state IN ('needs_review','publishing') AND s.review_status = 'approved' AND s.can_store = 1";
+
+/** Whether a list with new venues is waiting, and today has room for them. Lists marked 1 only add facts to venues we have. */
+export async function venuesWaiting(env: Env, db: SqlDb): Promise<boolean> {
+  if (!(await db.first(`SELECT 1 AS x ${WAITING} AND b.go_first <> 1 LIMIT 1`)) || !(await autopilot(db)).on) return false;
+  return (await madeToday(db)) < venuesADay(env);
+}
+
+/** A venue's id starts with when it was made, so today's can be counted without reading the rest. */
+const madeToday = async (db: SqlDb) => (await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM venues WHERE id >= ?", [firstIdOf(nowIso().slice(0, 10))]))!.n;
+
+/** The next parts of the lists that are waiting. */
+export async function publishParts(env: Env, db: SqlDb, parts: number): Promise<string | null> {
   let done = 0, better = 0;
   const many = (n: number) => `${n} ${n === 1 ? "venue" : "venues"}`;
   const said = () => (done ? `Published ${many(done)}` : better ? `Added facts to ${many(better)}` : null);
-  for (let n = 0; n < partsATurn(env); n++) {
-    const today = await db.first<{ n: number }>("SELECT COUNT(*) AS n FROM venues WHERE id >= ?", [`${midnight.slice(0, 8)}-${midnight.slice(8)}`]);
-    if (today!.n >= venuesADay(env)) return said() ?? (n ? null : "Today's venues are all published. More tomorrow.");
-    const next = await db.first<{ id: string; published: number; changed: number }>("SELECT b.id, b.published, b.changed FROM import_batches b JOIN sources s ON s.id = b.source_id WHERE b.state IN ('needs_review','publishing') AND s.review_status = 'approved' AND s.can_store = 1 ORDER BY b.go_first DESC, b.state = 'publishing' DESC, b.created_at, b.id LIMIT 1");
+  for (let n = 0; n < parts; n++) {
+    if ((await madeToday(db)) >= venuesADay(env)) return said() ?? (n ? null : "Today's venues are all published. More tomorrow.");
+    const next = await db.first<{ id: string; published: number; changed: number }>(`SELECT b.id, b.published, b.changed ${WAITING} ORDER BY b.go_first DESC, b.state = 'publishing' DESC, b.created_at, b.id LIMIT 1`);
     if (!next) return said() ?? ((await lookAgain(db)) ? "Checking the fact lists again, now there are more venues to add to" : null);
     const now = await publishNextPart(db, PILOT, next.id, (v) => linkNew(env, v));
     done += now.published - next.published;

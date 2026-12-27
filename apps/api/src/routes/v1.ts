@@ -7,7 +7,7 @@ import { fixtureFilter, isInside, type AppBindings, type Env } from "../env.js";
 import { jsonBody, str } from "../lib/body.js";
 import { D1Adapter, type SqlDb } from "../lib/db.js";
 import { badRequest, errorResponse, forbidden, notFound } from "../lib/errors.js";
-import { sha256Hex, stableStringify } from "../lib/ids.js";
+import { idAt, sha256Hex, stableStringify } from "../lib/ids.js";
 import { normaliseName } from "../lib/normalise.js";
 import { openapi } from "../openapi.js";
 import { EDITION, findGuide, GUIDE, GUIDE_NOTE } from "../content/guide.js";
@@ -404,10 +404,13 @@ v1.get("/changes", async (c) => {
   if (!since || Number.isNaN(Date.parse(since))) throw badRequest("missing_field", "since must be an ISO date");
   const db = new D1Adapter(c.env.CORE_DB);
   const cursor = c.req.query("cursor") ?? "";
+  const from = new Date(since);
+  // An id starts with when it was made, so the ids are already in order. A little early, as a version gets its id just before it's published.
+  const start = idAt(Math.max(0, from.getTime() - 60_000));
   const rows = await db.all<{ id: string }>(
     `SELECT id, root_type, root_id, version, published_at, CASE WHEN rollback_of IS NULL THEN 'published' ELSE 'rolled_back' END AS change
-     FROM publications p WHERE (published_at, id) > (COALESCE((SELECT published_at FROM publications WHERE id = ?1), ?2), ?1) ${fixtureFilter(c.env, "p")} ORDER BY published_at, id LIMIT 201`,
-    [cursor, new Date(since).toISOString()],
+     FROM publications p WHERE p.id > ? AND p.published_at >= ? ${fixtureFilter(c.env, "p")} ORDER BY p.id LIMIT 201`,
+    [cursor > start ? cursor : start, from.toISOString()],
   );
   const page = rows.slice(0, 200);
   return send(c, { data: page, next_cursor: rows.length > 200 ? page[page.length - 1]!.id : null });
