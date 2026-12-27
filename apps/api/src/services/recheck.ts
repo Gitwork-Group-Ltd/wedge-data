@@ -11,7 +11,7 @@ import { nowIso } from "../lib/ids.js";
 import { withdraw } from "./publish.js";
 
 /** Goes up by one whenever the checks in agent/read.mjs change. */
-const RULES = 3;
+const RULES = 4;
 const KEY = "reader:rules", TAKE = 25, FIX = 3;
 
 /** Whether today's rules would still accept a fact, going by the words it was read from. */

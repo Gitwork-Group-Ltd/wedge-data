@@ -123,14 +123,16 @@ const BOOK = /\btee[-\s]?(times?|off times?|bookings?|reservations?)\b|\b(book|r
 const NOT_GOLF = /lesson|coach|table|restaurant|event|wedding|room|hotel|stay|simulator|society|venue hire|member|log ?in|competition|voucher|range|foot ?golf|mini ?golf|adventure/i;
 /** Companies whose sites do nothing but take golf bookings. A plain "Book" is enough for these. */
 const BOOKERS = /(^|\.)(brsgolf\.com|golfnow\.[a-z.]+|teeofftimes\.co\.uk|chronogolf\.[a-z.]+|teesnap\.net|foreupsoftware\.com|ezlinksgolf\.com|cps\.golf|quick18\.com|miclub\.com\.au|teeitup\.(com|golf)|nexxchange\.com)$/i;
+/** An address that says it's for booking, in the languages we read. "La Reserve" is a course and "functions" is a wedding page. */
+const SAYS_BOOK = /book|tee-?_?(?:time|sheet|off)|reserv(?:a|er\b|e-?(?:a|your|now|online)|ier)|buch(?:en|ung)|startzeit|prenota|bok(?:a|ning)|bestill|\bportal\b|elitelive|albaplay/i;
 /** Somewhere a golfer can really book: not a front page, a login, a price list, a contact form, crazy golf or a shortened link. */
 export function bookable(url: string): boolean {
   let u: URL;
   try { u = new URL(url); } catch { return false; }
   const at = u.pathname + u.search, front = /^\/?$/.test(u.pathname) && !u.search;
   const sure = /visitor-?_?booking|book-?_?a-?_?tee/i.test(u.pathname) && !/log-?in/i.test(at);
-  return sure || !(front && !(BOOKERS.test(u.hostname) && u.hostname.split(".").length > 2 && !u.hostname.startsWith("www."))) &&
-    !/contact|green-?_?fees?\b|prices|information|how-?to-?book|log-?in|returnurl|crazy|adventure|mini-?golf|foot-?golf|restaurant|lesson|simulator|enquir|golf-?_?days?\b|societ|\bhelp\b|members?_|\/members?\b/i.test(at) &&
+  return sure || (BOOKERS.test(u.hostname) || SAYS_BOOK.test(u.hostname + at)) && !(front && !(BOOKERS.test(u.hostname) && u.hostname.split(".").length > 2 && !u.hostname.startsWith("www."))) &&
+    !/contact|green-?_?fees?\b|prices|information|how-?to-?book|log-?in|returnurl|crazy|adventure|mini-?golf|foot-?golf|restaurant|lesson|simulator|enquir|golf-?_?days?\b|societ|\bhelp\b|accommodation|functions?\b|wedding|members?_|\/members?\b/i.test(at) &&
     !/^(www\.)?(cutt\.ly|bit\.ly|tinyurl\.com|t\.co|goo\.gl|ow\.ly|rb\.gy|linktr\.ee|(www\.)?facebook\.com|instagram\.com)$/i.test(u.hostname);
 }
 function bookingLink(found: { url: string; text: string }[]): string | null {
@@ -138,7 +140,7 @@ function bookingLink(found: { url: string; text: string }[]): string | null {
   const best = found.map((l) => ({ l, n: score(l) })).filter((x) => x.n).sort((a, b) => b.n - a.n)[0];
   if (!best) return null;
   const u = new URL(best.l.url);
-  for (const k of [...u.searchParams.keys()]) if (/^utm_|^(fbclid|gclid|_ga|_gl|phpsessid|session|sid|token)$/i.test(k)) u.searchParams.delete(k);
+  for (const k of [...u.searchParams.keys()]) if (/^utm_|^(fbclid|gclid|_ga|_gl|date|phpsessid|session|sid|token)$/i.test(k)) u.searchParams.delete(k);
   return u.username || u.password || u.href.length > 500 ? null : u.href;
 }
 

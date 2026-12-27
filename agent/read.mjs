@@ -289,7 +289,7 @@ const YEARS = [new RegExp(`\\b(?:golf club|club|course|links)\\b[^.|\\n]{0,40}\\
 const HOLES = /\b(9|18|27|36|45|54)[\s-]*holes?\b/gi;
 
 /** Not a club's own start: a building, a railway line, somebody's business. */
-const NOT_START = /equipment|\bshop\b|clubhouse|pavilion|extension|restaurant|redesign|railway|station|ceased|premises|compan|business|academy|school|hotel|\bwar\b|\bnew\b|\bmoved\b|\bltd\b/i;
+const NOT_START = /\bi(?:['’]\w+)?\b|\brange\b|\bbays?\b|adventure|simulator|equipment|\bshop\b|clubhouse|pavilion|extension|restaurant|redesign|railway|station|ceased|premises|compan|business|academy|school|hotel|\bwar\b|\bnew\b|\bmoved\b|\bltd\b/i;
 /** The year a club or course opened, when the words just before it say so. */
 export function yearIn(line, year) {
   const at = line.search(new RegExp(`(?<!\\d)${year}(?!\\d)`));
@@ -299,11 +299,14 @@ export function yearIn(line, year) {
   return /\b(open(ed|ing)?|found(ed|ing)|establish(ed)?|est\.?(?!\w)|since|formed|instituted)(?!\w)[^.]{0,60}$/i.test(before) && !NOT_START.test(before) && !/railway|premises|compan|business|clubhouse|trading|online|retail/i.test(after);
 }
 /** Holes that aren't the course: crazy golf, a practice loop, or a round on a screen. */
-const NOT_COURSE = /adventure|crazy|mini\b|academy|putting|foot ?golf|disc|trackman|simulator|\bscreen/i;
+const NOT_COURSE = /adventure|pirate|crazy|mini\b|mini-?golf|committee|academy|putting|foot ?golf|disc|trackman|simulator|\bscreen/i;
+/** A page that has more courses than the one it's counting: "home to two courses", "our 9 hole Copse Course", "get ready for the main course". */
+const ONE_OF = /\b(?:two|three|both|2|3) (?:\w+ ){0,2}courses\b|\bmain course\b|\boriginal(?:ly)? (?:\w+ )?(?:course|holes?|links)\b/i;
+const NAMED = /^\d+[\s-]+[Hh]oles?\s+(?!(?:Golf|Championship|Parkland|Links|Heathland|Moorland|Woodland|Pay|Public|Private|Par|Proprietary|Municipal|Members|Course)\b)(?:[A-Z][\w'’]*\s){1,2}Course\b/;
 /** "An 18-hole course", but not the 18th hole, a green fee for 18, or nine holes that feel like 18. */
 export function holesIn(line, n) {
   return [...line.matchAll(new RegExp(`(?<![\\d.])${n}[\\s-]+(?:[a-z]+\\s){0,3}holes?\\b(?!\\s*(scorecard|green|round|putting|£|\\|))`, "gi"))]
-    .some((m) => !NOT_COURSE.test(line.slice(m.index, m.index + m[0].length + 30).split(/[.!?;|,]/)[0]) && !/\b(had|did|feel|like|play|equivalent|twice|remained|was|from|to)\b[^.]{0,30}$/i.test(line.slice(Math.max(0, m.index - 45), m.index)) && !/[£€$]|\bfees?\b/i.test(line.slice(m.index, m.index + 50)));
+    .some((m) => !ONE_OF.test(line.slice(Math.max(0, m.index - 120), m.index + 160)) && !NAMED.test(line.slice(m.index)) && !/pirate|(?:mini|crazy|adventure)[\s-]?golf|\bhours?\b[^.]{0,12}$/i.test(line.slice(Math.max(0, m.index - 45), m.index)) && !NOT_COURSE.test(line.slice(m.index, m.index + m[0].length + 30).split(/[.!?;|,]/)[0]) && !/\b(?:had|did|feel|like|equivalent|twice|remained|originally)\b[^.]{0,30}$|\b(?:was|from|to)\s(?:(?:an?|only|just)\s)?$/i.test(line.slice(Math.max(0, m.index - 45), m.index)) && !(/\bplay\w*\b[^.]{0,30}$/i.test(line.slice(Math.max(0, m.index - 45), m.index)) && !/^\s(?:[\w-]+\s){0,2}course\b/i.test(line.slice(m.index + m[0].length))) && !/[£€$]|\bfees?\b/i.test(line.slice(m.index, m.index + 50)));
 }
 
 const DAY = "(?:mon|tues?|wed(?:nes)?|thur?s?|fri|sat(?:ur)?|sun)(?:day)?s?";
@@ -323,7 +326,7 @@ const TITLES = /^(mr|dr|major|colonel|col|captain|capt|messrs)\.?$/i;
 /** Capitalised words that sit in front of a name without being part of it. */
 const NOT_NAME = new Set("the our this a an open champion champions championship winner golf golfer course courses club links architect architects designer designers professional pro pga usga u.s. us uk ryder cup captain masters major world famous renowned legendary designed design original twice former founder both architecte architekt golfplatzarchitekt platzarchitekt golfarchitekt arquitecto architetto arkitekt banarkitekt herr monsieur señor".split(" "));
 /** A web agency, a building standard or a committee isn't a course architect. */
-const NOT_PERSON = /\b(digital|online|media|web|website|websites|studios?|ltd|limited|inc|llc|agency|marketing|creative|designs|solutions|standards?|specifications?|committee|council|members|company|group|host(ed|ing)?|software|webseite|agentur|gmbh|agence|nature|promotions?|print(ing)?|technolog(y|ies)|systems)\b/i;
+const NOT_PERSON = /\b(county|digital|online|media|web|website|websites|studios?|ltd|limited|inc|llc|agency|marketing|creative|designs|solutions|standards?|specifications?|committee|council|members|company|group|host(ed|ing)?|software|webseite|agentur|gmbh|agence|nature|promotions?|print(ing)?|technolog(y|ies)|systems)\b/i;
 /** The people named in some words, as the page writes them: "legendary Open Champion Sir Henry Cotton" is Sir Henry Cotton. */
 export function peopleIn(text) {
   const out = [];
@@ -370,7 +373,8 @@ export function designerIn(line, said = null) {
   for (const [at, words] of tries) {
     if (at < 0) continue;
     const near = line.slice(Math.max(0, at - 130), at + words.length + 60);
-    const said_so = /design|architect|laid out|crafted|created/i.test(near) || DESIGNED_BY.test(near);
+    if (/designer of\b|among(?:st)? others|prolific/i.test(near)) continue;
+    const said_so = /design(?!ed (?:to|for|with)\b)|architect|laid out|crafted|created/i.test(near) || DESIGNED_BY.test(near);
     if (!said_so || !(KNOWN.test(words) || /\b(course|courses|links|holes?|layout|champion|architect|in 1[89]\d\d)\b/i.test(near) || COURSE_WORD.test(near))) continue;
     if (/©|copyright|proudly|website|\blogo\b|re-?design|influence|inspir|styled|\b(greens|bunkers|clubhouse) (were|was) /i.test(near)) continue;
     const people = peopleIn(words);

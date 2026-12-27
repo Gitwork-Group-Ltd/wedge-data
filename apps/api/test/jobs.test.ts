@@ -114,6 +114,21 @@ describe("facts that don't need a model", () => {
     for (const t of ["Two 18 hole courses", "Our 18 hole course and a 9 hole par 3 course", "18 holes £30", "18 hole putting course", "The club's new clubhouse was opened in 1999", "The club was founded in 1895 and the course opened in 1901. Established 1899", "Copyright 2026", "Our 18 Hole Adventure Golf Course", "9 Hole Academy Course", "Peter and I had 18 holes on the trackman", "The best value golf equipment. Founded in 1996, we first started trading online in 2004"]) expect(say(t), t).toEqual([]);
     expect(plainFacts("Founded in 1895", ["phone"])).toEqual([]);
   });
+  it("holds what's read to the same rules as what's checked again later", () => {
+    const no: [string, unknown, string][] = [
+      ["holes_total", 18, "Captain Dune's Pirate Golf is an 18 hole fun and exciting game"], ["holes_total", 18, "In 1991 an 18 hole committee considered buying land"], ["holes_total", 9, "As a guide, 2 players need 1 hour for 9 holes"],
+      ["holes_total", 9, "The original course was 9 holes laid out on the links"], ["holes_total", 18, "Home to two courses. The Dunes Course offers 18 holes"], ["holes_total", 9, "Our 9 hole Copse Course is a great way to prepare for the main course"],
+      ["holes_total", 9, "The challenging 9 hole King's Course"], ["holes_total", 9, "Véritable Mini-Golf 9 Trous en famille"], ["opened_year", 2020, "We are proud to have opened our driving range on 3rd December 2020"], ["opened_year", 2019, "I've been working with Sam since 2019"],
+      ["designer", "County Dunes", "The course's landscape is designed to reflect the countryside of County Dunes"], ["designer", "James Braid", "James Braid - 5-time Open Champion and a prolific course designer."],
+      ["booking_url", "https://dunes.example.test/functions/", ""], ["booking_url", "https://dunes.example.test/la-reserve-golf-links/", ""], ["booking_url", "https://dunes.example.test/our-course/", ""],
+    ];
+    for (const [f, v, words] of no) expect(stands(f, v, words), words || String(v)).toBe(false);
+    const yes: [string, unknown, string][] = [
+      ["holes_total", 9, "Come and play our scenic and challenging 9-Hole Parkland Course"], ["holes_total", 9, "Visitors are welcome to enjoy our challenging 9 hole course"], ["holes_total", 9, "Have you tried our new Pay & Play 9 hole course?"],
+      ["designer", "James Braid", "The James Braid designed course"], ["booking_url", "https://dunes.example.test/teetimes/", ""], ["booking_url", "https://dunes.example.test/reserver", ""],
+    ];
+    for (const [f, v, words] of yes) expect(stands(f, v, words), words || String(v)).toBe(true);
+  });
 });
 
 describe("what a page is worth", () => {
