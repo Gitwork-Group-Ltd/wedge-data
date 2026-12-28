@@ -29,7 +29,8 @@ export async function linkMaps(env: Env, venues: NewVenue[]): Promise<number> {
   const taken = new Set<string>();
   const same = near.map((c) => ({ c, v: venues[c.row]!, m: matchPlaces(venues[c.row]!, c) })).filter((p) => p.m.verdict === "same").sort((a, b) => b.m.score - a.m.score)
     .filter((p) => !taken.has(p.c.id) && taken.add(p.c.id)).map((p) => ({ map: p.c.id, now: p.v.id }));
-  if (same.length) await osm.run("UPDATE osm_courses SET wedge_id = json_extract(j.value,'$.now'), link_reason = 'Same name, same place' FROM json_each(?) j WHERE osm_courses.id = json_extract(j.value,'$.map') AND wedge_id IS NULL", [JSON.stringify(same)]);
+  // The plus keeps it to the maps named here. Without it SQLite reads every map nobody has, thousands of them, for each batch.
+  if (same.length) await osm.run("UPDATE osm_courses SET wedge_id = json_extract(j.value,'$.now'), link_reason = 'Same name, same place' FROM json_each(?) j WHERE osm_courses.id = json_extract(j.value,'$.map') AND +wedge_id IS NULL", [JSON.stringify(same)]);
   return same.length;
 }
 
@@ -52,7 +53,7 @@ export async function linkCards(env: Env, venues: NewVenue[]): Promise<number> {
     if (score > (best.get(c.id)?.score ?? 0)) best.set(c.id, { now: v.id, score });
   }
   const same = [...best].map(([card, { now }]) => ({ card, now }));
-  if (same.length) await osm.run("UPDATE open_cards SET wedge_id = json_extract(j.value,'$.now') FROM json_each(?) j WHERE open_cards.id = json_extract(j.value,'$.card') AND wedge_id IS NULL", [JSON.stringify(same)]);
+  if (same.length) await osm.run("UPDATE open_cards SET wedge_id = json_extract(j.value,'$.now') FROM json_each(?) j WHERE open_cards.id = json_extract(j.value,'$.card') AND +wedge_id IS NULL", [JSON.stringify(same)]);
   return same.length;
 }
 
@@ -84,11 +85,11 @@ export async function linkProvider(env: Env, venues: NewVenue[]): Promise<number
     await new D1Adapter(env.OSM_DB).batch(["osm_courses", "open_cards"].map((t) => ({ sql: `UPDATE ${t} SET wedge_id = ${g("now")} FROM json_each(?) j WHERE ${t}.wedge_id = ${g("was")}`, params: [JSON.stringify(same)] })));
     const less = JSON.stringify(same.flatMap((s) => (s.cc ? [`country:${s.cc}`] : [])));
     await lic.batch([
-      { sql: `UPDATE lic_clubs SET wedge_id = ${g("now")}, linked = 1, maybe_id = NULL FROM json_each(?) j WHERE lic_clubs.id = ${g("club")} AND linked = 0`, params: [JSON.stringify(same)] },
+      { sql: `UPDATE lic_clubs SET wedge_id = ${g("now")}, linked = 1, maybe_id = NULL FROM json_each(?) j WHERE lic_clubs.id = ${g("club")} AND +linked = 0`, params: [JSON.stringify(same)] },
       { sql: "UPDATE lic_totals SET n = n + ? WHERE k = 'linked'", params: [same.length] },
       { sql: "UPDATE lic_totals SET n = MAX(0, n - (SELECT COUNT(*) FROM json_each(?) j WHERE j.value = lic_totals.k)) WHERE k IN (SELECT value FROM json_each(?))", params: [less, less] },
     ]);
   }
-  if (maybe.length) await lic.run(`UPDATE lic_clubs SET maybe_id = ${g("now")} FROM json_each(?) j WHERE lic_clubs.id = ${g("club")} AND linked = 0`, [JSON.stringify(maybe)]);
+  if (maybe.length) await lic.run(`UPDATE lic_clubs SET maybe_id = ${g("now")} FROM json_each(?) j WHERE lic_clubs.id = ${g("club")} AND +linked = 0`, [JSON.stringify(maybe)]);
   return same.length;
 }

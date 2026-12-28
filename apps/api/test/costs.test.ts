@@ -10,6 +10,7 @@ import { mergeTwins } from "../src/services/twins.js";
 import { noteCoverage } from "../src/services/coverage.js";
 import { deliverDue } from "../src/services/hooks.js";
 import { collectDue } from "../src/services/integrations.js";
+import { linkCards, linkMaps } from "../src/services/link.js";
 import { findPhotos } from "../src/services/photos.js";
 import { ADMIN, harness, post, seedVenue, type Harness } from "./helpers.js";
 
@@ -125,3 +126,14 @@ it("pages through what changed without missing or repeating any", async () => {
   do { const r = await h.json(`/v1/changes?since=2026-11-01&cursor=${cursor}`, { token: h.tokens.read_api }); seen.push(...r.body.data.map((x: { id: string }) => x.id)); cursor = r.body.next_cursor; } while (cursor);
   expect(seen).toHaveLength(VENUES + 1); expect(new Set(seen).size).toBe(VENUES + 1);
 }, 60_000);
+
+it("gives new venues their maps and cards without reading the ones nobody has", async () => {
+  const at = "'2026-11-01'", n = "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 3000)";
+  await h.db.run(`INSERT INTO sources (id, name, kind, licence, terms_url, date_checked, attribution, can_store, can_redistribute, can_use_with_ai, share_alike, review_status, created_by, created_at, updated_at) SELECT k, k, 'osm', 'None', 'https://example.test/', ${at}, 'Fictional', 1, 0, 0, 0, 'approved', 'test', ${at}, ${at} FROM (SELECT 'Fictional map' AS k UNION SELECT 'yardage-hub')`);
+  const osm = new D1Adapter(h.env.OSM_DB);
+  await osm.run(`${n} INSERT INTO osm_courses (id, name, latitude, longitude, grade, holes, holes_par, holes_si, greens, tees, holes_json, shapes_json, data_date) SELECT 'way/' || i, 'Fictional Heath ' || i, i * 0.05 - 75, i * 0.1 - 150, 'A', 18, 18, 0, 18, 18, '[]', '{}', ${at} FROM n`);
+  await osm.run(`${n} INSERT INTO open_cards SELECT 'c' || i, NULL, NULL, 'Fictional Heath ' || i, NULL, i * 0.05 - 75, i * 0.1 - 150, 9, 36, '{}', ${at} FROM n`);
+  const env = { ...h.env, OSM_DB: counted(h.env.OSM_DB) }, venues = [100, 200].map((i) => ({ id: `new${i}`, name: `Fictional Heath ${i}`, lat: i * 0.05 - 75, lon: i * 0.1 - 150 }));
+  read = 0; expect(await linkMaps(env, venues)).toBe(2); expect(read, "maps").toBeLessThan(100);
+  read = 0; expect(await linkCards(env, venues)).toBe(2); expect(read, "cards").toBeLessThan(100);
+});
