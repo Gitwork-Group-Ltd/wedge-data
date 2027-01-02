@@ -15,6 +15,22 @@ describe("telling a second listing from another club", () => {
     expect(found(at("a", "Imaginary Heath Golf Club"), at("b", "Imaginary Heath Golf Club", { latitude: 53 }))).toEqual([]);
     expect(found(at("a", "Imaginary Heath Golf Club"), at("b", "Imaginary Heath Golf Club", { country_code: "IE" }))).toEqual([]);
   });
+  it("allows for a spare word, a place or a letter when they're close together", () => {
+    const pair = (a: string, b: string, over: Partial<Listing> = {}) => found(at("a", a, { website: "https://x.example.test" }), at("b", b, { latitude: 51.02, ...over }));
+    expect(pair("Imaginary Heath Golf Club", "Imaginary Heath Town & Country Club")).toEqual(["b>a"]);
+    expect(pair("Imaginary Heath Golf Club", "Imaginary Heath Golf Club Ltd")).toEqual(["b>a"]);
+    expect(pair("ImaginaryHeath Golf Club", "Imaginery Heath Golf Course")).toEqual(["b>a"]);
+    expect(pair("Imaginary Golf Club", "Imaginary Golf Club at Nowhere", { locality: "Nowhere" })).toEqual(["b>a"]);
+    // Too far for a place, or for anything that isn't word for word.
+    expect(pair("Imaginary Golf Club", "Imaginary Golf Club at Nowhere", { locality: "Nowhere", latitude: 51.04 })).toEqual([]);
+    expect(pair("Imaginary Heath Golf Club", "Imaginary Heath Town & Country Club", { latitude: 51.1 })).toEqual([]);
+    // Another course or another club, run from one office.
+    expect(pair("Imaginary Heath Golf Club", "Imaginary Dunes Golf Club")).toEqual([]);
+    expect(pair("Imaginary Heath East Golf Course", "Imaginary Heath West Golf Course")).toEqual([]);
+    expect(pair("Imaginary Heath Golf Course", "Imaginary Heath Executive Golf Course")).toEqual([]);
+    expect(pair("Imaginary Resort Golf Club", "Imaginary Resort - Nowhere Golf Course", { locality: "Nowhere" })).toEqual([]);
+    expect(pair("Imaginary Town Golf Club", "Fictional Town Golf Club", { locality: "Fictional" })).toEqual([]);
+  });
   it("leaves chains, one with its own scorecard, and one somebody brought back", () => {
     const n = "Imaginary Heath Golf Club";
     expect(found(...["a", "b", "c", "d"].map((i) => at(i, n)))).toEqual([]);
